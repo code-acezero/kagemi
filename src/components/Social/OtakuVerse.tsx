@@ -875,7 +875,7 @@ export default function OtakuVerse({ user, onAuthRequired, highlightId, initialN
         {/* CENTER STREAM — Borderless Editorial Community Feed */}
         <main className="relative flex min-w-0 flex-1 flex-col gap-5">
           {/* Mobile Header */}
-          <div className="sticky top-0 z-40 flex items-center justify-between rounded-[22px] bg-[#121216]/85 px-3 py-2.5 backdrop-blur-2xl sm:hidden">
+          <div className="sticky top-0 z-40 flex items-center justify-between rounded-[22px] bg-[#121216] px-3 py-2.5 sm:hidden">
             <button
               type="button"
               onClick={() => {

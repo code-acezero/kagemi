@@ -398,8 +398,9 @@ export default function NholmPostCard({
   return (
     <article
       id={`post-${post.id}`}
+      style={{ contain: 'layout style' }}
       className={cn(
-        'w-full overflow-hidden rounded-[28px] bg-white/[0.03] transition-colors duration-200 hover:bg-white/[0.042]',
+        'w-full overflow-hidden rounded-[28px] bg-[#101014] transition-colors duration-150 hover:bg-[#141419]',
         highlightId === post.id && 'ring-1 ring-[#f3e6cc]/45'
       )}
     >

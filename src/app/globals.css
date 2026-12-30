@@ -456,15 +456,15 @@ img {
     will-change: transform;
   }
 
-  /* Native GPU Scroll-Driven Liquid Reveal (zero JS overhead) */
+  /* Keep scrolling crisp with zero opacity/scale ghosting on tall feed sections */
   @keyframes ios-liquid-enter {
     from {
-      opacity: 0.72;
-      transform: translate3d(0, 22px, 0) scale(0.985);
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
     }
     to {
       opacity: 1;
-      transform: translate3d(0, 0, 0) scale(1);
+      transform: translate3d(0, 0, 0);
     }
   }
 
