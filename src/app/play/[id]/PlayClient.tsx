@@ -2023,7 +2023,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
                 )}
               </div>
 
-              <div className="flex w-full flex-wrap items-center justify-end gap-3 md:justify-start">
+              <div className="flex w-full flex-wrap items-center justify-center gap-3 md:justify-start">
                 {/* Watchlist Dropdown */}
                 <div ref={listMenuRef} className="relative">
                   <button
@@ -2098,7 +2098,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
                 </div>
 
                 {/* Inline 5-Level Cute Mood Rating Bar (mobile/tablet — desktop sits flush right in title row) */}
-                <div className="ml-auto lg:hidden">
+                <div className="flex w-full justify-center md:w-auto md:ml-auto lg:hidden">
                   <KagemiRatingWidget
                     mediaType={isDonghua ? 'donghua' : 'anime'}
                     mediaId={String(media.id || rawId)}
