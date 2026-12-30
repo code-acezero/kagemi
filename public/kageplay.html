@@ -7088,7 +7088,7 @@ totalEmissiveRadiance*=rTm;`);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
       ctx.font = '600 22px Fredoka, ui-rounded, system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('Now Playing · Big Buck Bunny (3D)   •   Click screen to enter Kagemi', W / 2, 36);
+      ctx.fillText('Now Playing · Big Buck Bunny (Full 3D Movie)   •   Click screen to enter Kagemi', W / 2, 36);
       ctx.restore();
     }
 
@@ -7177,7 +7177,15 @@ totalEmissiveRadiance*=rTm;`);
       // 3. LIVE 3D BILLBOARD DEMO VIDEO (replaces legacy landing page canvas)
       // =====================================================================
       const demoVideo = document.createElement('video');
-      demoVideo.src = '/videos/kageplay-demo.mp4';
+      demoVideo.src = '/api/proxy?url=' + encodeURIComponent('https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4');
+      // Skip slow opening credits and jump straight into the fun 3D cartoon action
+      demoVideo.addEventListener('loadedmetadata', () => {
+        try {
+          if (demoVideo.duration > 65 && demoVideo.currentTime < 5) {
+            demoVideo.currentTime = 56;
+          }
+        } catch {}
+      }, { once: true });
       demoVideo.muted = true;
       demoVideo.defaultMuted = true;
       demoVideo.loop = true;
