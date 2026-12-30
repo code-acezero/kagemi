@@ -1105,14 +1105,15 @@ export default function FlixverseWatchClient() {
             </div>
           </div>
 
-          {/* Episodes Sidebar (Series & Dramas only) */}
+          {/* Episodes Sidebar (Series & Dramas only — symmetrically matches Player + Toolbox height on desktop) */}
           {!isMovie && (
-            <aside
-              className="relative z-10 flex max-h-[540px] flex-col rounded-[28px] p-4 backdrop-blur-xl lg:col-span-4"
-              style={{
-                backgroundColor: `color-mix(in srgb, ${palette.surfaceLow} 72%, transparent)`,
-              }}
-            >
+            <div className="relative z-10 lg:col-span-4">
+              <aside
+                className="flex max-h-[540px] flex-col rounded-[28px] p-4 backdrop-blur-xl lg:absolute lg:inset-0 lg:max-h-none"
+                style={{
+                  backgroundColor: `color-mix(in srgb, ${palette.surfaceLow} 72%, transparent)`,
+                }}
+              >
               <div className="shrink-0 space-y-3 pb-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -1286,7 +1287,8 @@ export default function FlixverseWatchClient() {
                   </div>
                 )}
               </div>
-            </aside>
+              </aside>
+            </div>
           )}
         </div>
 
