@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import './cinema-m3.css';
 import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = buildPageMetadata({

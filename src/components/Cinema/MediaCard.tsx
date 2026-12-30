@@ -81,7 +81,7 @@ const MediaCard = memo(({ item, priority = false }: MediaCardProps) => {
             src={glowSrc}
             alt=""
             aria-hidden="true"
-            className="m3-poster-glow w-full h-full"
+            className="m3-poster-glow pointer-events-none absolute inset-0 h-full w-full"
             loading={priority ? 'eager' : 'lazy'}
             decoding="async"
           />
