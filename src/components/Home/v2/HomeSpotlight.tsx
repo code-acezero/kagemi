@@ -718,7 +718,26 @@ export default function HomeSpotlight({
         {/* Bottom Always-Visible Arrows + Centered Dot Progress Bar + Next Title Cue */}
         {len > 1 && (
           <div className="relative z-20 grid grid-cols-1 items-center gap-4 pt-6 lg:grid-cols-[1fr_auto_1fr]">
-            <div className="hidden lg:block" />
+            {(() => {
+              const prevItem = safe[(activeIdx - 1 + len) % len]?.item;
+              return prevItem ? (
+                <div className="hidden justify-start lg:flex">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playGummyTap();
+                      go(index - 1, -1);
+                    }}
+                    className="inline-flex max-w-[220px] items-center gap-1.5 truncate text-[12.5px] font-medium text-zinc-400 transition-colors hover:text-[color:var(--exp-cream)] cursor-pointer"
+                  >
+                    <KagemiIcon name="chevron-left" size={13} className="shrink-0" />
+                    <span className="truncate">{cleanTitle(prevItem.title)}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="hidden lg:block" />
+              );
+            })()}
 
             <div className="flex items-center justify-center gap-3">
               <button
@@ -792,7 +811,26 @@ export default function HomeSpotlight({
                 </button>
               </div>
             ) : (
-              <div className="hidden lg:block" />
+              {(() => {
+              const prevItem = safe[(activeIdx - 1 + len) % len]?.item;
+              return prevItem ? (
+                <div className="hidden justify-start lg:flex">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playGummyTap();
+                      go(index - 1, -1);
+                    }}
+                    className="inline-flex max-w-[220px] items-center gap-1.5 truncate text-[12.5px] font-medium text-zinc-400 transition-colors hover:text-[color:var(--exp-cream)] cursor-pointer"
+                  >
+                    <KagemiIcon name="chevron-left" size={13} className="shrink-0" />
+                    <span className="truncate">{cleanTitle(prevItem.title)}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="hidden lg:block" />
+              );
+            })()}
             )}
           </div>
         )}
