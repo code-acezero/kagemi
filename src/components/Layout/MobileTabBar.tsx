@@ -30,7 +30,7 @@ export default function MobileTabBar() {
       className="md:hidden fixed bottom-0 inset-x-0 w-full z-[99999] pointer-events-none px-3 sm:px-6 pb-safe"
       style={{ paddingBottom: 'max(10px, env(safe-area-inset-bottom, 0px))' }}
     >
-      <nav aria-label="Mobile Navigation" className="pointer-events-auto mx-auto w-full max-w-[560px]">
+      <nav aria-label="Mobile Navigation" className="pointer-events-auto mx-auto w-full max-w-[600px]">
         <LiquidDock variant="mobile" />
       </nav>
     </div>

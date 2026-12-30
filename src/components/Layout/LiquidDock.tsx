@@ -392,7 +392,7 @@ export default function LiquidDock({ variant }: LiquidDockProps) {
                 'relative z-10 flex items-center justify-center rounded-full outline-none select-none ios-tap',
                 isDesktop
                   ? cn('h-12 transition-[padding,color] duration-[360ms] ease-[cubic-bezier(0.22,1,0.36,1)]', isActive ? 'px-5' : 'px-4')
-                  : 'flex-1 h-12',
+                  : cn('h-12 flex-1 sm:flex-initial transition-[padding,color] duration-[360ms] ease-[cubic-bezier(0.22,1,0.36,1)]', isActive ? 'sm:px-4' : 'sm:px-3.5'),
                 isActive
                   ? isLight ? 'text-white' : 'text-[#09090b]'
                   : isLight
@@ -411,12 +411,20 @@ export default function LiquidDock({ variant }: LiquidDockProps) {
                 />
               </span>
 
-              {isDesktop && (
+              {isDesktop ? (
                 <DockLabel
                   label={item.label}
                   active={isActive}
                   displayFont={displayFont}
                 />
+              ) : (
+                <span className="hidden sm:inline-flex">
+                  <DockLabel
+                    label={item.label}
+                    active={isActive}
+                    displayFont={displayFont}
+                  />
+                </span>
               )}
             </Link>
           );
