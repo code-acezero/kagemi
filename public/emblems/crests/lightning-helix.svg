@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#181426"/>
+      <stop offset="58%" stop-color="#08060f"/>
+      <stop offset="100%" stop-color="#050507"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="50%" cy="46%" r="50%">
+      <stop offset="0%" stop-color="#a855f7" stop-opacity="0.34"/>
+      <stop offset="58%" stop-color="#6b21a8" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#08060f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="metal" x1="12%" y1="0%" x2="88%" y2="100%">
+      <stop offset="0%" stop-color="#f3e8ff"/>
+      <stop offset="48%" stop-color="#d8b4fe"/>
+      <stop offset="100%" stop-color="#6b21a8"/>
+    </linearGradient>
+    <filter id="glow" x="-16%" y="-16%" width="132%" height="132%">
+      <feDropShadow dx="0" dy="0" stdDeviation="10" flood-color="#a855f7" flood-opacity="0.46"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <circle cx="256" cy="242" r="208" fill="url(#halo)"/>
+  <rect x="20" y="20" width="472" height="472" rx="80" fill="none" stroke="#d8b4fe" stroke-opacity="0.22" stroke-width="2"/>
+  <g transform="translate(64 64) scale(0.75)" filter="url(#glow)" fill="url(#metal)" color="#d8b4fe">
+    <path fill="url(#metal)" d="M20.72 19.34v39.72L151.6 132.9l94.9-45.12L151 19.34zm196.98.1L313 76.78C226.5 118 135.1 161.4 57.53 198.3l161.57 86.1l59.6-39.2l-39.4-34.9c82.3-40.6 168.3-83.5 241.8-119.93l-93.6-70.93zM361.9 170.5l-76.5 37.9l44.9 25.3c-54.2 35.6-111.8 73.6-160.6 105.7l325.2 154.8L307.5 347c57.6-32.3 117.5-65.9 168.8-94.6zm13.2 160.1l-33.9 18.9l139.3 74.3c-35.1-31.1-70.3-62.2-105.4-93.2"/>
+  </g>
+</svg>

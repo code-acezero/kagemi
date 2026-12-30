@@ -310,7 +310,7 @@ export async function getHepDramaDetail(idOrSlug: string): Promise<ShortDramaDet
       source: 'hepdrama',
       sourceName: studio,
       title,
-      cover: cover || 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?w=600',
+      cover: cover || '/images/no-poster.png',
       poster: cover,
       banner: cover,
       description: description || `Watch all ${totalEpisodes} full episodes of ${title} in HD with zero interruptions.`,

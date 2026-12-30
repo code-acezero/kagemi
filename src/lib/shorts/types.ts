@@ -17,10 +17,21 @@ export type ShortDramaSource =
   | 'hepdrama'
   | 'narto'
   | 'dramadunyam'
+  | 'dramafren'
+  | 'dailymotion'
   | 'maccms_ikun' 
   | 'maccms_ffzy' 
   | 'maccms_bfzy'
   | 'maccms_wujin'
+  | 'maccms_modu'
+  | 'maccms_subo'
+  | 'maccms_lzi'
+  | 'maccms_snzy'
+  | 'maccms_jszy'
+  | 'maccms_tyyszy'
+  | 'maccms_hdzy'
+  | 'maccms_dyttzy'
+  | 'maccms_sdzy'
   | 'vertical_drama'
   | 'dramabox' 
   | 'shortmax'
@@ -63,15 +74,20 @@ export interface ShortDramaItem {
 export interface ShortDramaEpisode {
   episodeNumber: number;
   title: string;
-  streamUrl: string;               // Direct HLS (.m3u8), resolver URL (/api/shorts/stream?...) or MP4
-  type: 'hls' | 'mp4';
+  streamUrl: string;               // Direct HLS (.m3u8), resolver URL (/api/shorts/stream?...), MP4, or embed URL
+  type: 'hls' | 'mp4' | 'embed';
   duration?: string;
   thumbnail?: string;
   source?: ShortDramaSource;
+  subtitles?: Array<{
+    lang: string;
+    label: string;
+    url: string;
+  }>;
   alternativeStreams?: Array<{
     source: ShortDramaSource;
     streamUrl: string;
-    type: 'hls' | 'mp4';
+    type: 'hls' | 'mp4' | 'embed';
   }>;
 }
 

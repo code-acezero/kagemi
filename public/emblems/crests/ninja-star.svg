@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1d1216"/>
+      <stop offset="58%" stop-color="#090608"/>
+      <stop offset="100%" stop-color="#050507"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="50%" cy="46%" r="50%">
+      <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.34"/>
+      <stop offset="58%" stop-color="#9f1239" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#090608" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="metal" x1="12%" y1="0%" x2="88%" y2="100%">
+      <stop offset="0%" stop-color="#ffe4e6"/>
+      <stop offset="48%" stop-color="#fb7185"/>
+      <stop offset="100%" stop-color="#9f1239"/>
+    </linearGradient>
+    <filter id="glow" x="-16%" y="-16%" width="132%" height="132%">
+      <feDropShadow dx="0" dy="0" stdDeviation="10" flood-color="#f43f5e" flood-opacity="0.46"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <circle cx="256" cy="242" r="208" fill="url(#halo)"/>
+  <rect x="20" y="20" width="472" height="472" rx="80" fill="none" stroke="#fb7185" stroke-opacity="0.22" stroke-width="2"/>
+  <g transform="translate(64 64) scale(0.75)" filter="url(#glow)" fill="url(#metal)" color="#fb7185">
+    <path fill="url(#metal)" d="M277.95 333.754c-18.707 5.27-39.12 3.777-57.213-5.024c-8.2 15.105-12.253 34.398-14.837 55.104L24.977 477.958c41.176-120.353 94.123-176.934 153.265-200.01c-5.278-18.693-3.76-39.107 5.024-57.207c-15.113-8.19-34.397-12.236-55.12-14.843L34.038 24.973c120.345 41.192 176.92 94.13 199.987 153.273c18.7-5.27 39.115-3.753 57.214 5.008c8.215-15.09 12.253-34.374 14.844-55.112l180.94-94.116c-41.193 120.37-94.148 176.95-153.29 200.02c5.27 18.7 3.777 39.113-5.016 57.213c15.113 8.215 34.398 12.236 55.112 14.828l94.14 180.94c-120.392-41.208-176.95-94.132-200.02-153.274zm-16.66-36.538c22.752-2.916 38.837-23.756 35.922-46.51c-2.924-22.768-23.74-38.83-46.517-35.922c-22.745 2.916-38.83 23.733-35.907 46.493c2.908 22.76 23.733 38.846 46.5 35.94z"/>
+  </g>
+</svg>

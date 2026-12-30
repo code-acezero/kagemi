@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { HDMOVIES_MIRRORS } from '@/lib/extractors/hdMoviesExtractor';
+import { resolveFlixBundle } from '@/lib/extractors/flixServerEngine';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -114,7 +116,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ endp
   if (cached) return NextResponse.json(cached);
 
   try {
-    // 1. HOME: Rich multi-category curated movie rows
+    // ── 1. HOME: Rich multi-category curated movie rows ──
     if (action === 'home') {
       const [trending, popular, topRated, bollywood, animation] = await Promise.all([
         fetchTmdb('/trending/movie/week').catch(() => ({ results: [] })),
@@ -277,75 +279,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ endp
       const poster = movie.poster_path ? `${TMDB_IMAGE_BASE}${movie.poster_path}` : '';
       const backdrop = movie.backdrop_path ? `${TMDB_BACKDROP_BASE}${movie.backdrop_path}` : poster;
 
-      // Verified Live Multi-Server High Speed Embed Players
-      const isIndianNative = ['hi', 'ta', 'te', 'ml', 'kn', 'bn', 'pa', 'mr'].includes((movie.original_language || '').toLowerCase());
+      // Unified live multi-source + smart HLS/MP4 extraction & verification engine
+      const bundle = await resolveFlixBundle({
+        id: String(movie.id),
+        title: movie.title || movie.original_title || '',
+        year: movie.release_date ? movie.release_date.split('-')[0] : undefined,
+        isMovie: true,
+        originalLanguage: movie.original_language || '',
+      });
 
-      // Real-time server availability verification: tests if embed URL is live and functioning
-      const checkServerAvailable = async (server: { name: string; url: string; type: string }): Promise<boolean> => {
-        if (!server || !server.url) return false;
-        if (server.type === 'hls') return true;
-
-        const ck = `srv_avail_check_${server.name}_${encodeURIComponent(server.url)}`;
-        const cached = getCached<boolean>(ck);
-        if (cached !== null) return cached;
-
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 2500);
-          const res = await fetch(server.url, {
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-              'Referer': 'https://kagemi.flixverse.com/'
-            },
-            signal: controller.signal
-          });
-          clearTimeout(timeoutId);
-
-          if (!res.ok) {
-            setCached(ck, false, 600);
-            return false;
-          }
-
-          const html = await res.text();
-          if (
-            html.includes('404 Not Found') ||
-            html.includes('Video not found') ||
-            html.includes('Video is not available') ||
-            html.includes('could not be found') ||
-            html.includes('No stream found') ||
-            (server.name === 'Super Player' && !html.includes('let p3 =') && !html.includes('HDVBPlayer'))
-          ) {
-            setCached(ck, false, 600);
-            return false;
-          }
-
-          setCached(ck, true, 1800);
-          return true;
-        } catch {
-          return false;
-        }
-      };
-
-      const superPlayer = /^tt\d+$/i.test(imdbId)
-        ? { name: 'Super Player', url: `https://slast430did.com/play/${imdbId}`, type: 'iframe' }
-        : null;
-      const vidLink = { name: 'VidLink Pro', url: `https://vidlink.pro/movie/${movie.id}`, type: 'embed' };
-      const twoEmbed = { name: '2Embed', url: `https://www.2embed.cc/embed/${movie.id}`, type: 'embed' };
-      const smashyStream = { name: 'SmashyStream', url: `https://embed.smashystream.com/playere.php?tmdb=${movie.id}`, type: 'embed' };
-      const autoEmbed = { name: 'AutoEmbed', url: `https://autoembed.co/movie/tmdb/${movie.id}`, type: 'embed' };
-      const cinemaOs = { name: 'CinemaOS', url: `https://cinemaos.tech/player/${movie.id}`, type: 'embed' };
-
-      const candidateStreams = (
-        isIndianNative
-          ? [superPlayer, twoEmbed, smashyStream, vidLink, autoEmbed, cinemaOs]
-          : [superPlayer, vidLink, twoEmbed, smashyStream, autoEmbed, cinemaOs]
-      ).filter((s): s is { name: string; url: string; type: string } => Boolean(s));
-
-      const verifiedStreams = (
-        await Promise.all(candidateStreams.map(async (s) => (await checkServerAvailable(s)) ? s : null))
-      ).filter((s): s is { name: string; url: string; type: string } => Boolean(s));
-
-      const streams = verifiedStreams.length > 0 ? verifiedStreams : candidateStreams;
+      const streams = bundle.ogServers;
+      const downloadLinks = bundle.downloadLinks;
 
       const related = (movie.recommendations?.results || []).map(mapTmdbToCard).filter(Boolean).slice(0, 12);
 
@@ -389,7 +333,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ endp
         })),
         streams: streams,
         related: related,
-        downloadLinks: []
+        downloadLinks: downloadLinks,
+        hdMoviesDomains: HDMOVIES_MIRRORS,
       };
 
       setCached(cacheKey, result, 900);

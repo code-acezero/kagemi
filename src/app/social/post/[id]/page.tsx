@@ -1,16 +1,13 @@
-"use client";
+'use client';
 
 import React, { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-// ✅ FIXED: Import from the correct singleton file
 import { supabase } from '@/lib/supabase';
-import { ArrowLeft } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge'; 
+import KagemiIcon from '@/components/UIx/KagemiIcons';
 import OtakuVerse from '@/components/Social/OtakuVerse';
 import Footer from '@/components/Anime/Footer';
-import { toast } from '@/lib/toast';
 import { PageSkeleton } from '@/components/UIx/SkeletonLoaders';
+import { playTapSound } from '@/lib/audioManager';
 
 export default function SinglePostPage() {
   const params = useParams();
@@ -22,31 +19,31 @@ export default function SinglePostPage() {
 
   useEffect(() => {
     async function getInitialData() {
-      // 1. Get current session to pass to OtakuVerse
-      const { data: { session } } = await supabase.auth.getSession();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
       setUser(session?.user ?? null);
       setIsReady(true);
 
-      // 2. Fetch the specific post to verify it exists before loading the feed
       if (params.id) {
         try {
           const { data, error } = await supabase
             .from('social_posts')
-            .select(`
+            .select(
+              `
               *,
               user:profiles(username, avatar_url, role, level, admin_title, title, frame_id, show_level)
-            `)
+            `
+            )
             .eq('id', params.id)
             .single();
 
           if (error) {
-            console.error("Supabase error:", error);
             setPost(null);
           } else {
             setPost(data);
           }
-        } catch (err) {
-          console.error("Error fetching post:", err);
+        } catch {
           setPost(null);
         } finally {
           setIsLoading(false);
@@ -63,65 +60,68 @@ export default function SinglePostPage() {
 
   if (!post) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-black text-white p-4">
-        <div className="absolute inset-0 bg-[url('/noise.png')] opacity-5 pointer-events-none" />
-        <h1 className="text-4xl font-black mb-4 font-lemon text-primary-600 tracking-tighter">
-          SIGNAL_DISRUPTED
+      <div className="flex min-h-screen w-full flex-col items-center justify-center bg-[#09090b] px-4 text-center text-white font-sans">
+        <KagemiIcon name="message" size={46} className="mb-3 text-white/25" />
+        <h1 className="pb-1 text-[28px] font-semibold leading-[1.15] tracking-tight text-white">
+          Post not found
         </h1>
-        <p className="text-zinc-500 mb-8 max-w-md text-center text-sm uppercase tracking-widest leading-relaxed">
-          The requested broadcast does not exist or has been permanently erased from the neural network.
+        <p className="mt-1.5 max-w-sm text-[14px] leading-relaxed text-white/48">
+          This post may have been deleted or the link is no longer valid.
         </p>
-        <Button 
-          onClick={() => router.push('/social')} 
-          className="bg-primary-600 hover:bg-primary-700 text-white font-black rounded-full shadow-[0_0_20px_rgba(220,38,38,0.4)] transition-all"
+        <button
+          type="button"
+          onClick={() => {
+            playTapSound();
+            router.push('/social');
+          }}
+          className="mt-6 inline-flex h-11 items-center gap-2 rounded-full bg-white px-6 text-[14px] font-semibold text-[#09090b] transition-transform hover:bg-white/90 active:scale-95 cursor-pointer"
         >
-          RETURN TO GLOBAL FEED
-        </Button>
+          <KagemiIcon name="chevron-left" size={16} />
+          <span>Back to Social</span>
+        </button>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-black text-white">
-      {/* Dynamic Header for Single Post View */}
-      <div className="sticky top-0 z-[100] bg-black/80 backdrop-blur-md border-b border-white/5 p-4">
-        <div className="flex items-center justify-between w-full">
-          <div className="flex items-center gap-4">
-            <Button 
-              variant="ghost" 
-              size="icon" 
-              onClick={() => router.push('/social')} 
-              className="text-zinc-400 hover:text-white hover:bg-white/10 rounded-full"
-            >
-              <ArrowLeft />
-            </Button>
-            <div>
-              <h2 className="font-lemon text-sm md:text-lg tracking-[0.2em] text-primary-500 uppercase leading-none">
-                Transmission_Log
-              </h2>
-              <p className="text-[10px] text-zinc-600 font-bold uppercase tracking-tighter mt-1">
-                Point_Origin: {post.user?.username || 'Unknown_Agent'}
-              </p>
-            </div>
+    <div className="flex min-h-screen w-full flex-col bg-[#09090b] text-white font-sans safe-top">
+      {/* Slim Frosted Post Header */}
+      <header className="sticky top-0 z-40 flex w-full items-center justify-between gap-3 bg-[#09090b]/82 px-3 py-3 backdrop-blur-2xl sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              playTapSound();
+              router.push('/social');
+            }}
+            aria-label="Back to Social"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-white transition-colors hover:bg-white/[0.12] active:scale-95 cursor-pointer"
+          >
+            <KagemiIcon name="chevron-left" size={18} />
+          </button>
+          <div className="flex min-w-0 flex-col justify-center">
+            <h1 className="truncate pb-0.5 text-[18px] sm:text-[20px] font-semibold leading-[1.1] text-white">
+              Post
+            </h1>
+            <p className="truncate text-[12.5px] leading-none text-white/46">
+              @{post.user?.username || 'member'}
+            </p>
           </div>
-          
-          <Badge variant="outline" className="border-primary-900/50 text-primary-600 animate-pulse font-black text-[10px]">
-            LIVE_SIGNAL
-          </Badge>
         </div>
-      </div>
+      </header>
 
-      <main className="relative">
-        <div className="absolute top-0 left-0 w-full h-96 bg-gradient-to-b from-primary-600/5 to-transparent pointer-events-none" />
-        
-        {/* Pass the current post ID as highlightId */}
-        <OtakuVerse 
-          user={user} 
-          onAuthRequired={() => router.push('/login')} 
+      <main className="relative flex-1 w-full">
+        <OtakuVerse
+          user={user}
+          onAuthRequired={() =>
+            window.dispatchEvent(
+              new CustomEvent('shadow-open-auth', { detail: { view: 'SIGN_IN' } })
+            )
+          }
           highlightId={params.id as string}
         />
       </main>
-      <Footer />
+      <Footer compact hideAds />
     </div>
   );
 }

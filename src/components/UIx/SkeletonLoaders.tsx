@@ -4,80 +4,157 @@ import { AscendingOmniPlayerLoader } from '@/components/Player/AscendingOmniPlay
 
 // ─── HARDWARE-ACCELERATED SHIMMER LAYER ───
 export const PulseLayer = () => (
-  <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/[0.06] to-transparent -translate-x-full animate-shimmer pointer-events-none" />
+  <div
+    aria-hidden="true"
+    className="pointer-events-none absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/[0.05] to-transparent"
+  />
 );
 
 export const ShimmerBar = PulseLayer;
 
-// ─── ATOMIC SKELETON BLOCKS ───
+// ─── ATOMIC NHOLM UI SKELETON BLOCKS (Borderless, plump, single GPU shimmer) ───
 export const SkeletonBox = ({ className, style }: { className?: string; style?: React.CSSProperties }) => (
-  <div className={cn("relative overflow-hidden bg-white/[0.04] border border-white/[0.05] rounded-xl", className)} style={style}>
+  <div
+    className={cn('relative overflow-hidden rounded-[22px] bg-white/[0.042]', className)}
+    style={style}
+  >
     <PulseLayer />
   </div>
 );
 
-export const SkeletonText = ({ className, width = "w-full", height = "h-4" }: { className?: string; width?: string; height?: string }) => (
-  <div className={cn("relative overflow-hidden bg-white/[0.05] rounded-lg", height, width, className)}>
+export const SkeletonText = ({ className, width = 'w-full', height = 'h-4' }: { className?: string; width?: string; height?: string }) => (
+  <div className={cn('relative overflow-hidden rounded-full bg-white/[0.05]', height, width, className)}>
     <PulseLayer />
   </div>
 );
 
 export const CardSkeleton = ({ className }: { className?: string }) => (
-  <div className={cn("relative w-full aspect-[2/3] bg-white/[0.03] rounded-2xl md:rounded-3xl overflow-hidden border border-white/[0.05]", className)}>
+  <div
+    className={cn(
+      'relative aspect-[3/4] w-full overflow-hidden rounded-[22px] bg-white/[0.042] sm:rounded-[26px]',
+      className
+    )}
+  >
     <PulseLayer />
-    <div className="absolute bottom-2.5 left-2.5 right-2.5 space-y-1.5">
-      <div className="h-3.5 w-4/5 bg-white/[0.06] rounded-md relative overflow-hidden"><PulseLayer /></div>
-      <div className="h-2.5 w-1/2 bg-white/[0.04] rounded-md relative overflow-hidden"><PulseLayer /></div>
+    <div className="absolute inset-x-3.5 bottom-3.5 flex flex-col items-center gap-1.5">
+      <div className="h-3.5 w-3/4 rounded-full bg-white/[0.06]" />
+      <div className="h-2.5 w-2/5 rounded-full bg-white/[0.04]" />
     </div>
   </div>
 );
 
 export const LandscapeCardSkeleton = ({ className }: { className?: string }) => (
-  <div className={cn("relative w-full aspect-video bg-white/[0.03] rounded-2xl md:rounded-3xl overflow-hidden border border-white/[0.05]", className)}>
+  <div
+    className={cn(
+      'relative aspect-video w-full overflow-hidden rounded-[22px] bg-white/[0.042] sm:rounded-[26px]',
+      className
+    )}
+  >
     <PulseLayer />
-    <div className="absolute bottom-3 left-3 right-3 space-y-1.5">
-      <div className="h-4 w-3/4 bg-white/[0.08] rounded-md relative overflow-hidden"><PulseLayer /></div>
-      <div className="h-3 w-1/3 bg-white/[0.04] rounded-md relative overflow-hidden"><PulseLayer /></div>
+    <div className="absolute inset-x-4 bottom-3.5 space-y-1.5">
+      <div className="h-4 w-3/5 rounded-full bg-white/[0.06]" />
+      <div className="h-3 w-1/3 rounded-full bg-white/[0.04]" />
     </div>
   </div>
 );
 
-// ─── LEGACY PLAYER LOADERS (PRESERVED FOR COMPATIBILITY) ───
-export const RunHappyPlayerLoader = ({ text = "LOADING STREAM...", className, transparent = false }: { text?: string; className?: string; transparent?: boolean }) => (
-  <div className={cn(
-    "w-full h-full flex flex-col items-center justify-center select-none overflow-hidden relative",
-    transparent
-      ? "bg-transparent backdrop-blur-none border-none shadow-none"
-      : "bg-black/85 rounded-2xl md:rounded-3xl border border-white/10 shadow-[0_8px_32px_0_rgba(0,0,0,0.45)] min-h-[190px]",
-    className
-  )}>
-    <style>{`
-      @keyframes grass-scrolling {
-        0% { transform: translate3d(-50%, 0, 0); }
-        100% { transform: translate3d(0, 0, 0); }
-      }
-    `}</style>
-    <div className="relative flex flex-col items-center justify-center">
-      <div className="relative z-20 w-16 h-16 sm:w-20 sm:h-20 flex items-center justify-center -translate-x-1.5 sm:-translate-x-2">
-        <img src="/run-happy.gif" alt="Loading..." className="w-full h-full object-contain drop-shadow-[0_0_16px_rgba(168,85,247,0.7)]" />
-      </div>
-      <div className="relative -mt-2.5 w-36 sm:w-44 h-4 overflow-hidden pointer-events-none z-10 flex items-end [mask-image:linear-gradient(to_right,transparent_0%,black_18%,black_82%,transparent_100%)]">
-        <div className="absolute inset-x-4 bottom-1 h-2 rounded-full bg-black/60 blur-[2px] -translate-x-1.5 sm:-translate-x-2" />
-        <div className="flex w-[200%] h-full shrink-0 transform-gpu will-change-transform" style={{ animation: 'grass-scrolling 1.8s linear infinite' }}>
-          <svg className="w-1/2 h-full text-violet-500/80" viewBox="0 0 160 16" preserveAspectRatio="none">
-            <path d="M0,16 L0,8 Q5,2 8,8 Q12,0 16,8 Q20,3 24,9 Q28,1 32,8 Q36,4 40,9 Q44,0 48,8 Q52,3 56,9 Q60,1 64,8 Q68,4 72,9 Q76,0 80,8 Q84,3 88,9 Q92,1 96,8 Q100,4 104,9 Q108,0 112,8 Q116,3 120,9 Q124,1 128,8 Q132,4 136,9 Q140,0 144,8 Q148,3 152,9 Q156,2 160,8 L160,16 Z" fill="currentColor" />
-          </svg>
-          <svg className="w-1/2 h-full text-violet-500/80" viewBox="0 0 160 16" preserveAspectRatio="none">
-            <path d="M0,16 L0,8 Q5,2 8,8 Q12,0 16,8 Q20,3 24,9 Q28,1 32,8 Q36,4 40,9 Q44,0 48,8 Q52,3 56,9 Q60,1 64,8 Q68,4 72,9 Q76,0 80,8 Q84,3 88,9 Q92,1 96,8 Q100,4 104,9 Q108,0 112,8 Q116,3 120,9 Q124,1 128,8 Q132,4 136,9 Q140,0 144,8 Q148,3 152,9 Q156,2 160,8 L160,16 Z" fill="currentColor" />
-          </svg>
+// ─── NHOLM UI RUN HAPPY PLAYER LOADER ───
+export const RunHappyPlayerLoader = ({
+  text = "Loading stream...",
+  className,
+  transparent = false,
+  accentColor,
+}: {
+  text?: string;
+  className?: string;
+  transparent?: boolean;
+  accentColor?: string;
+}) => {
+  const accent = accentColor || '#c8102e';
+  return (
+    <div
+      className={cn(
+        "relative flex h-full w-full flex-col items-center justify-center overflow-hidden select-none font-sans",
+        transparent ? "bg-transparent" : "bg-transparent min-h-[190px]",
+        className
+      )}
+    >
+      <style>{`
+        @keyframes nholm-grass-scroll {
+          0% { transform: translate3d(-50%, 0, 0); }
+          100% { transform: translate3d(0, 0, 0); }
+        }
+        @keyframes nholm-runner-bob {
+          0%, 100% { transform: translate3d(-4px, 0, 0); }
+          50% { transform: translate3d(-4px, -3px, 0); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .nholm-grass-track,
+          .nholm-runner-bob {
+            animation: none !important;
+          }
+        }
+      `}</style>
+
+      {/* Subtle ambient Monet/accent aura directly behind runner */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute h-40 w-40 sm:h-48 sm:w-48 rounded-full opacity-28 blur-[46px]"
+        style={{
+          background: `radial-gradient(circle, ${accent} 0%, rgba(147,51,234,0.45) 55%, transparent 75%)`,
+        }}
+      />
+
+      <div className="relative z-10 flex flex-col items-center justify-center">
+        {/* Runner Sprite */}
+        <div
+          className="nholm-runner-bob relative z-20 flex h-20 w-20 sm:h-24 sm:w-24 items-center justify-center"
+          style={{ animation: 'nholm-runner-bob 0.65s ease-in-out infinite' }}
+        >
+          <img
+            src="/run-happy.gif"
+            alt="Loading..."
+            className="h-full w-full object-contain drop-shadow-[0_10px_24px_rgba(0,0,0,0.6)]"
+          />
+        </div>
+
+        {/* Feathered Scrolling Turf Track */}
+        <div className="relative z-10 -mt-3 flex h-4 w-44 sm:w-52 items-end overflow-hidden pointer-events-none [mask-image:linear-gradient(to_right,transparent_0%,black_20%,black_80%,transparent_100%)]">
+          <div className="absolute inset-x-8 bottom-0.5 h-2 rounded-full bg-black/55 blur-[3px]" />
+          <div
+            className="nholm-grass-track flex h-full w-[200%] shrink-0 transform-gpu will-change-transform"
+            style={{ animation: 'nholm-grass-scroll 1.6s linear infinite' }}
+          >
+            {[0, 1].map((idx) => (
+              <svg
+                key={idx}
+                className="h-full w-1/2"
+                viewBox="0 0 160 16"
+                preserveAspectRatio="none"
+                style={{ color: accent, opacity: 0.72 }}
+              >
+                <path
+                  d="M0,16 L0,10 Q5,4 9,10 Q13,2 17,10 Q21,5 25,10 Q29,2 33,10 Q37,6 41,10 Q45,2 49,10 Q53,5 57,10 Q61,3 65,10 Q69,6 73,10 Q77,2 81,10 Q85,5 89,10 Q93,3 97,10 Q101,6 105,10 Q109,2 113,10 Q117,5 121,10 Q125,3 129,10 Q133,6 137,10 Q141,2 145,10 Q149,5 153,10 Q157,4 160,10 L160,16 Z"
+                  fill="currentColor"
+                />
+              </svg>
+            ))}
+          </div>
         </div>
       </div>
+
+      {/* Rounded Puffed Label */}
+      <span
+        className={cn(
+          "relative z-10 mt-3.5 text-[14px] sm:text-[15px] font-semibold leading-none tracking-tight text-white/92",
+          transparent && "rounded-full bg-black/[0.38] px-4 py-1.5 backdrop-blur-xl"
+        )}
+      >
+        {text}
+      </span>
     </div>
-    <p className="mt-3 font-lemon text-transparent bg-clip-text bg-gradient-to-r from-violet-300 via-purple-300 to-fuchsia-300 tracking-[0.28em] text-[9.5px] sm:text-[10.5px] font-bold uppercase drop-shadow-[0_0_12px_rgba(168,85,247,0.7)] text-center px-4">
-      {text}
-    </p>
-  </div>
-);
+  );
+};
 
 export const LiquidPlayerSkeleton = ({ text = "Ascending Omni Player", className }: { text?: string; className?: string }) => (
   <div className={cn("w-full h-full absolute inset-0 bg-[#020512] overflow-hidden flex flex-col items-center justify-center", className)}>
@@ -104,36 +181,32 @@ export const TextSkeleton = ({ className, lines = 3 }: { className?: string; lin
 );
 
 export const SimpleGridSkeleton = () => (
-  <div className="w-full grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4 md:gap-5 py-6">
+  <div className="grid w-full grid-cols-2 gap-x-4 gap-y-6 py-6 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-7 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
     {Array.from({ length: 12 }).map((_, i) => <CardSkeleton key={i} />)}
   </div>
 );
 
 export const HeroSliderSkeleton = () => (
-  <div className="relative w-full aspect-[21/9] max-h-[460px] min-h-[220px] rounded-2xl md:rounded-3xl bg-white/[0.03] border border-white/[0.06] overflow-hidden flex flex-col justify-end p-4 sm:p-8">
+  <div className="relative flex min-h-[280px] w-full flex-col justify-end overflow-hidden rounded-[32px] bg-white/[0.038] p-6 sm:min-h-[360px] sm:rounded-[38px] sm:p-8 lg:min-h-[420px]">
     <PulseLayer />
-    <div className="space-y-3 max-w-xl">
-      <div className="h-5 w-32 bg-white/[0.08] rounded-full relative overflow-hidden"><PulseLayer /></div>
-      <div className="h-8 sm:h-12 w-3/4 bg-white/[0.08] rounded-2xl relative overflow-hidden"><PulseLayer /></div>
-      <div className="flex gap-2">
-        <div className="h-5 w-16 bg-white/[0.05] rounded-md relative overflow-hidden"><PulseLayer /></div>
-        <div className="h-5 w-20 bg-white/[0.05] rounded-md relative overflow-hidden"><PulseLayer /></div>
-        <div className="h-5 w-14 bg-white/[0.05] rounded-md relative overflow-hidden"><PulseLayer /></div>
-      </div>
-      <div className="flex gap-3 pt-2">
-        <div className="h-10 w-32 bg-white/[0.1] rounded-full relative overflow-hidden"><PulseLayer /></div>
-        <div className="h-10 w-28 bg-white/[0.05] rounded-full relative overflow-hidden"><PulseLayer /></div>
+    <div className="max-w-xl space-y-3">
+      <div className="h-4 w-28 rounded-full bg-white/[0.06]" />
+      <div className="h-9 w-3/4 rounded-full bg-white/[0.07] sm:h-12" />
+      <div className="h-4 w-2/3 rounded-full bg-white/[0.045]" />
+      <div className="flex gap-2.5 pt-2">
+        <div className="h-11 w-32 rounded-full bg-white/[0.07]" />
+        <div className="h-11 w-11 rounded-full bg-white/[0.05]" />
       </div>
     </div>
   </div>
 );
 
 export const MoviePageSkeleton = () => (
-  <div className="w-full px-2 sm:px-4 md:px-6 pt-0 pb-20 flex flex-col gap-8">
+  <div className="flex w-full flex-col gap-10 px-3 pb-20 pt-2 sm:px-5 sm:pt-3">
     <HeroSliderSkeleton />
     <div className="flex flex-col gap-4">
-      <div className="w-48 h-7 bg-white/[0.06] rounded-xl relative overflow-hidden"><PulseLayer /></div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4 md:gap-5">
+      <div className="relative h-7 w-44 overflow-hidden rounded-full bg-white/[0.055]"><PulseLayer /></div>
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-5 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
         {Array.from({ length: 6 }).map((_, i) => <CardSkeleton key={i} />)}
       </div>
     </div>
@@ -141,8 +214,8 @@ export const MoviePageSkeleton = () => (
 );
 
 export const PageSkeleton = () => (
-  <div className="w-full px-2 sm:px-4 md:px-6 pt-0 pb-20 flex flex-col gap-6">
-    <div className="w-1/3 h-9 bg-white/[0.06] rounded-2xl relative overflow-hidden"><PulseLayer /></div>
+  <div className="flex w-full flex-col gap-6 px-3 pb-20 pt-4 sm:px-5">
+    <div className="relative h-9 w-48 overflow-hidden rounded-full bg-white/[0.055]"><PulseLayer /></div>
     <SimpleGridSkeleton />
   </div>
 );

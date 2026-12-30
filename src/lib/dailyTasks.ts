@@ -46,7 +46,7 @@ const DEFAULT_DAILY_TASKS: Omit<DailyTask, 'progress' | 'completed' | 'claimed'>
   {
     id: 'daily_checkin',
     title: 'Daily Check-in',
-    desc: 'Log in and claim your daily streak reward',
+    desc: 'Claim daily streak bonus',
     category: 'daily',
     reward: 5,
     target: 1,
@@ -55,7 +55,7 @@ const DEFAULT_DAILY_TASKS: Omit<DailyTask, 'progress' | 'completed' | 'claimed'>
   {
     id: 'watch_anime',
     title: 'Anime Session',
-    desc: 'Watch anime episodes for 10 minutes',
+    desc: 'Watch 10 min of anime',
     category: 'daily',
     reward: 15,
     target: 10,
@@ -64,7 +64,7 @@ const DEFAULT_DAILY_TASKS: Omit<DailyTask, 'progress' | 'completed' | 'claimed'>
   {
     id: 'explore_catalog',
     title: 'Realm Explorer',
-    desc: 'Browse and explore 3 new anime titles',
+    desc: 'Browse 3 anime titles',
     category: 'daily',
     reward: 5,
     target: 3,
@@ -73,7 +73,7 @@ const DEFAULT_DAILY_TASKS: Omit<DailyTask, 'progress' | 'completed' | 'claimed'>
   {
     id: 'boop_pet',
     title: 'Companion Care',
-    desc: 'Boop your pet 5 times in Whisper Island',
+    desc: 'Boop your pet 5 times',
     category: 'daily',
     reward: 5,
     target: 5,
@@ -82,7 +82,7 @@ const DEFAULT_DAILY_TASKS: Omit<DailyTask, 'progress' | 'completed' | 'claimed'>
   {
     id: 'social_comment',
     title: 'Guild Voice',
-    desc: 'Drop an insightful comment on an episode or post',
+    desc: 'Post 1 comment anywhere',
     category: 'daily',
     reward: 10,
     target: 1,
@@ -91,7 +91,7 @@ const DEFAULT_DAILY_TASKS: Omit<DailyTask, 'progress' | 'completed' | 'claimed'>
   {
     id: 'create_post',
     title: 'Chronicle Scribe',
-    desc: 'Publish your thoughts in OtakuVerse community',
+    desc: 'Share a post in OtakuVerse',
     category: 'daily',
     reward: 15,
     target: 1,
@@ -100,7 +100,7 @@ const DEFAULT_DAILY_TASKS: Omit<DailyTask, 'progress' | 'completed' | 'claimed'>
   {
     id: 'save_anime',
     title: 'Vault Keeper',
-    desc: 'Save a title to your private watchlist library',
+    desc: 'Save 1 title to watchlist',
     category: 'daily',
     reward: 5,
     target: 1,
@@ -113,7 +113,7 @@ const WEEKLY_ROUTINES: Record<number, Omit<DailyTask, 'progress' | 'completed' |
   0: {
     id: 'weekly_routine_sun',
     title: 'Sunday Serenity',
-    desc: 'Interact with companion pet 10 times',
+    desc: 'Pet your companion 10 times',
     category: 'routine',
     reward: 15,
     target: 10,
@@ -123,7 +123,7 @@ const WEEKLY_ROUTINES: Record<number, Omit<DailyTask, 'progress' | 'completed' |
   1: {
     id: 'weekly_routine_mon',
     title: 'Monday Expedition',
-    desc: 'Discover 5 new anime titles in explore',
+    desc: 'Explore 5 anime titles',
     category: 'routine',
     reward: 10,
     target: 5,
@@ -133,7 +133,7 @@ const WEEKLY_ROUTINES: Record<number, Omit<DailyTask, 'progress' | 'completed' |
   2: {
     id: 'weekly_routine_tue',
     title: 'Tuesday Discussion',
-    desc: 'Participate with 2 comments across episodes',
+    desc: 'Drop 2 episode comments',
     category: 'routine',
     reward: 10,
     target: 2,
@@ -143,7 +143,7 @@ const WEEKLY_ROUTINES: Record<number, Omit<DailyTask, 'progress' | 'completed' |
   3: {
     id: 'weekly_routine_wed',
     title: 'Midweek Marathon',
-    desc: 'Watch 20 minutes of your favorite series',
+    desc: 'Watch 20 min of anime',
     category: 'routine',
     reward: 15,
     target: 20,
@@ -153,7 +153,7 @@ const WEEKLY_ROUTINES: Record<number, Omit<DailyTask, 'progress' | 'completed' |
   4: {
     id: 'weekly_routine_thu',
     title: 'Thursday Camaraderie',
-    desc: 'Explore 4 community posts in OtakuVerse',
+    desc: 'Browse 4 community posts',
     category: 'routine',
     reward: 10,
     target: 4,
@@ -163,7 +163,7 @@ const WEEKLY_ROUTINES: Record<number, Omit<DailyTask, 'progress' | 'completed' |
   5: {
     id: 'weekly_routine_fri',
     title: 'Friday Vault Build',
-    desc: 'Add 2 new recommendations to your Saved list',
+    desc: 'Save 2 titles to library',
     category: 'routine',
     reward: 10,
     target: 2,
@@ -173,7 +173,7 @@ const WEEKLY_ROUTINES: Record<number, Omit<DailyTask, 'progress' | 'completed' |
   6: {
     id: 'weekly_routine_sat',
     title: 'Saturday Prime Feast',
-    desc: 'Share a post & watch 15 minutes of anime',
+    desc: 'Watch 15 min & share a post',
     category: 'routine',
     reward: 20,
     target: 15,

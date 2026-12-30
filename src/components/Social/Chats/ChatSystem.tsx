@@ -1,23 +1,23 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { 
-  MessageSquare, Send, Users, User, Image as ImageIcon, Search, Shield, 
-  Loader2, MessageSquarePlus, Heart, ArrowLeft, Plus, Check, CheckCheck, X, Circle, MoreVertical, Trash2, Mic, Square, Ban, Smile, Globe, Play, Pause, Volume2, ChevronRight, Info, Edit3
-} from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Loader2, Image as ImageIcon, Smile, CornerUpLeft, Pencil, Copy } from 'lucide-react';
+import KagemiIcon from '@/components/UIx/KagemiIcons';
 import ProfileAvatar from '@/components/User/ProfileAvatar';
 import ClanAvatar from '@/components/Social/Clans/ClanAvatar';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { toast } from '@/lib/toast';
-import { formatDistanceToNow } from 'date-fns';
+import { format, formatDistanceToNow, isToday, isYesterday, isSameDay } from 'date-fns';
 import { ImageAPI } from '@/lib/api';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import AuthModal from '@/components/Auth/AuthModal';
 import { RoleTitleBadge } from '@/components/ui/RoleTitleBadge';
-import { getUserTitle } from '@/components/ui/UserTitleBadge';
+import { UserTitleBadge, getUserTitle } from '@/components/ui/UserTitleBadge';
+import { getDisplayName } from '@/lib/identity';
 import { useMentions } from '@/hooks/useMentions';
 import MentionDropdown from '@/components/ui/MentionDropdown';
 import { cn } from '@/lib/utils';
@@ -33,10 +33,14 @@ export interface ChatMessage {
   gif_url?: string;
   created_at: string;
   updated_at?: string;
+  edited_at?: string | null;
+  is_deleted?: boolean;
+  reply_to_id?: string | null;
   reply_to_message?: any;
   reactions?: Record<string, string[]>;
   sender?: {
     username: string;
+    full_name?: string;
     avatar_url: string;
     frame_id?: string;
     level?: number;
@@ -157,25 +161,32 @@ function VoiceMessagePlayer({ audioUrl, isMe }: { audioUrl: string; isMe: boolea
   const progress = duration > 0 ? (currentTime / duration) : 0;
 
   return (
-    <div className={cn(
-      "flex items-center gap-2.5 px-3.5 py-2 rounded-2xl select-none max-w-xs",
-      isMe 
-        ? "bg-white/10 text-white" 
-        : "bg-white/[0.08] text-white"
-    )}>
+    <div
+      className={cn(
+        'flex max-w-[260px] select-none items-center gap-3 rounded-[22px] px-3.5 py-2.5',
+        isMe ? 'bg-white text-[#09090b]' : 'bg-white/[0.08] text-white'
+      )}
+    >
       <button
         type="button"
         onClick={togglePlay}
+        aria-label={isPlaying ? 'Pause voice message' : 'Play voice message'}
         className={cn(
-          "w-8 h-8 rounded-full flex items-center justify-center transition-all shrink-0 active:scale-95",
-          isMe ? "bg-white text-primary-600 hover:bg-white/90" : "bg-primary-500 text-white hover:bg-primary-600"
+          'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-transform active:scale-95 cursor-pointer',
+          isMe
+            ? 'bg-[#09090b] text-white hover:bg-[#1f1f26]'
+            : 'bg-white text-[#09090b] hover:bg-white/90'
         )}
       >
-        {isPlaying ? <Pause size={14} className="fill-current" /> : <Play size={14} className="fill-current ml-0.5" />}
+        {isPlaying ? (
+          <KagemiIcon name="pause" size={14} active />
+        ) : (
+          <KagemiIcon name="play" size={14} active className="ml-0.5" />
+        )}
       </button>
 
-      <div className="flex-1 flex flex-col justify-center min-w-[120px] gap-1">
-        <div className="flex items-center gap-0.5 h-6">
+      <div className="flex min-w-[126px] flex-1 flex-col justify-center gap-1.5">
+        <div className="flex h-6 items-center gap-[3px]">
           {waveformPeaks.map((h, i) => {
             const barProgress = i / waveformPeaks.length;
             const isPlayed = barProgress <= progress;
@@ -183,10 +194,14 @@ function VoiceMessagePlayer({ audioUrl, isMe }: { audioUrl: string; isMe: boolea
               <div
                 key={i}
                 className={cn(
-                  "flex-1 rounded-full transition-all duration-150",
-                  isPlayed 
-                    ? (isMe ? "bg-white" : "bg-primary-400") 
-                    : (isMe ? "bg-white/30" : "bg-white/20")
+                  'flex-1 rounded-full transition-colors duration-150',
+                  isPlayed
+                    ? isMe
+                      ? 'bg-[#0d9488]'
+                      : 'bg-[#5eead4]'
+                    : isMe
+                      ? 'bg-[#09090b]/20'
+                      : 'bg-white/22'
                 )}
                 style={{ height: `${h}%` }}
               />
@@ -194,7 +209,12 @@ function VoiceMessagePlayer({ audioUrl, isMe }: { audioUrl: string; isMe: boolea
           })}
         </div>
 
-        <div className="flex justify-between items-center text-[10px] opacity-70 font-mono">
+        <div
+          className={cn(
+            'flex items-center justify-between text-[10.5px] font-medium tabular-nums',
+            isMe ? 'text-[#09090b]/55' : 'text-white/50'
+          )}
+        >
           <span>{formatSecs(currentTime)}</span>
           <span>{formatSecs(duration)}</span>
         </div>
@@ -221,50 +241,49 @@ function SharedMediaCard({ data, isMe }: { data: any; isMe: boolean }) {
   };
 
   return (
-    <div 
+    <button
+      type="button"
       onClick={handleClick}
       className={cn(
-        "cursor-pointer my-1 rounded-2xl border p-2.5 transition-all text-left max-w-sm group",
-        isMe 
-          ? "bg-white/10 border-white/20 text-white hover:bg-white/15" 
-          : "bg-white/[0.06] border-white/10 hover:bg-white/[0.09] text-white"
+        'group my-1 flex w-full max-w-sm items-center gap-3 rounded-[22px] p-2.5 text-left transition-colors cursor-pointer',
+        isMe
+          ? 'bg-white/[0.12] text-white hover:bg-white/[0.16]'
+          : 'bg-white/[0.06] text-white hover:bg-white/[0.1]'
       )}
     >
-      <div className="flex gap-2.5 items-center">
-        {data.poster ? (
-          <div className="w-12 h-16 shrink-0 rounded-xl overflow-hidden relative border border-white/10 shadow-sm bg-zinc-900">
-            <img 
-              src={data.poster} 
-              alt={data.title || ''} 
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" 
-            />
-          </div>
-        ) : (
-          <div className="w-12 h-16 shrink-0 rounded-xl bg-primary-950/40 border border-primary-500/30 flex items-center justify-center text-primary-400">
-            <MessageSquare size={18} />
-          </div>
-        )}
-
-        <div className="flex-1 min-w-0">
-          <span className="text-[9px] font-bold uppercase tracking-wider text-primary-400 block mb-0.5">
-            {isPost ? 'Shared Post' : 'Shared Anime'}
-          </span>
-          <h4 className="text-xs font-bold text-white truncate group-hover:text-primary-300 transition-colors">
-            {data.title || 'View Content'}
-          </h4>
-          {data.synopsis && (
-            <p className="text-[10px] text-zinc-400 line-clamp-1 mt-0.5">
-              {data.synopsis}
-            </p>
-          )}
-          <span className="text-[10px] font-semibold text-primary-400 flex items-center gap-1 mt-1">
-            <span>{isPost ? 'View Post' : 'Watch Now'}</span>
-            <ChevronRight size={11} />
-          </span>
+      {data.poster ? (
+        <div className="relative h-16 w-12 shrink-0 overflow-hidden rounded-[14px] bg-black/50">
+          <img
+            src={data.poster}
+            alt={data.title || ''}
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+          />
         </div>
+      ) : (
+        <div className="flex h-16 w-12 shrink-0 items-center justify-center rounded-[14px] bg-white/[0.07] text-[#f3e6cc]">
+          <KagemiIcon name="message" size={18} />
+        </div>
+      )}
+
+      <div className="min-w-0 flex-1">
+        <span className="mb-0.5 block text-[10.5px] font-medium text-[#5eead4]">
+          {isPost ? 'Shared post' : 'Shared anime'}
+        </span>
+        <h4 className="truncate text-[13.5px] font-semibold text-white transition-colors group-hover:text-[#f3e6cc]">
+          {data.title || 'View Content'}
+        </h4>
+        {data.synopsis && (
+          <p className="mt-0.5 line-clamp-1 text-[11.5px] text-white/48">
+            {data.synopsis}
+          </p>
+        )}
+        <span className="mt-1 inline-flex items-center gap-1 text-[11.5px] font-semibold text-white/75 group-hover:text-white">
+          <span>{isPost ? 'Open post' : 'Watch now'}</span>
+          <KagemiIcon name="chevron-right" size={12} />
+        </span>
       </div>
-    </div>
+    </button>
   );
 }
 
@@ -287,6 +306,7 @@ export default function ChatSystem() {
   const [imageUrl, setImageUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [searchFilter, setSearchFilter] = useState('');
+  const [inboxFilter, setInboxFilter] = useState<'all' | 'unread' | 'clans'>('all');
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showNewChatModal, setShowNewChatModal] = useState(false);
   const [searchUserQuery, setSearchUserQuery] = useState('');
@@ -330,6 +350,15 @@ export default function ChatSystem() {
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
+  const audioPreviewUrl = useMemo(
+    () => (audioBlob ? URL.createObjectURL(audioBlob) : null),
+    [audioBlob]
+  );
+  useEffect(() => {
+    return () => {
+      if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
+    };
+  }, [audioPreviewUrl]);
   const mediaRecorderRef = useRef<any>(null);
 
   // Message Actions & Reply State
@@ -427,7 +456,7 @@ export default function ChatSystem() {
     }
   }, [markAsRead]);
 
-  // 1. Fetch User Conversations (Single Fast Query - No Promise.all Flooding!)
+  // 1. Fetch User Conversations with Real Unread Counts, Pin & Mute State
   const fetchConversations = useCallback(async () => {
     if (!user || !supabase) return;
     try {
@@ -436,6 +465,9 @@ export default function ChatSystem() {
         .select(`
           conversation_id,
           last_read_at,
+          is_muted,
+          is_pinned,
+          last_cleared_at,
           conversation:chat_conversations(
             id,
             type,
@@ -443,9 +475,10 @@ export default function ChatSystem() {
             last_message_preview,
             updated_at,
             created_at,
-            clan:clans(name, avatar_url, level),
+            clan:clans(id, name, avatar_url, level),
             participants:chat_participants(
-              user:profiles(id, username, avatar_url, last_seen_at, frame_id, level, show_level, title, role, admin_title)
+              last_read_at,
+              user:profiles(id, username, full_name, avatar_url, last_seen_at, frame_id, level, show_level, title, role, admin_title)
             )
           )
         `)
@@ -457,10 +490,46 @@ export default function ChatSystem() {
         const conv = p.conversation;
         if (conv) {
           conv.participant_last_read = p.last_read_at;
+          conv.is_muted = Boolean(p.is_muted);
+          conv.is_pinned = Boolean(p.is_pinned);
+          conv.last_cleared_at = p.last_cleared_at || null;
           conv.unread_count = 0;
         }
         return conv;
-      }).filter(Boolean).sort((a: any, b: any) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
+      }).filter(Boolean).sort((a: any, b: any) => {
+        if (a.is_pinned !== b.is_pinned) return a.is_pinned ? -1 : 1;
+        return new Date(b.updated_at || b.created_at).getTime() - new Date(a.updated_at || a.created_at).getTime();
+      });
+
+      // Real unread count calculation per conversation (batch single query)
+      const convIds = rawConvs.map((c: any) => c.id);
+      if (convIds.length > 0) {
+        const { data: recentIncoming } = await supabase
+          .from('chat_messages')
+          .select('conversation_id, sender_id, created_at')
+          .in('conversation_id', convIds)
+          .neq('sender_id', user.id)
+          .eq('is_deleted', false)
+          .order('created_at', { ascending: false })
+          .limit(300);
+
+        if (recentIncoming && recentIncoming.length > 0) {
+          const unreadMap: Record<string, number> = {};
+          const readMap: Record<string, number> = {};
+          for (const c of rawConvs) {
+            readMap[c.id] = c.participant_last_read ? new Date(c.participant_last_read).getTime() : 0;
+          }
+          for (const m of recentIncoming) {
+            const msgTime = new Date(m.created_at).getTime();
+            if (msgTime > (readMap[m.conversation_id] || 0)) {
+              unreadMap[m.conversation_id] = (unreadMap[m.conversation_id] || 0) + 1;
+            }
+          }
+          for (const c of rawConvs) {
+            c.unread_count = unreadMap[c.id] || 0;
+          }
+        }
+      }
 
       // Deduplicate direct conversations by other user ID
       const uniqueConvs: any[] = [];
@@ -496,7 +565,7 @@ export default function ChatSystem() {
             created_at,
             clan:clans(name, avatar_url, level),
             participants:chat_participants(
-              user:profiles(id, username, avatar_url, last_seen_at, frame_id, level, show_level, title, role, admin_title)
+              user:profiles(id, username, full_name, avatar_url, last_seen_at, frame_id, level, show_level, title, role, admin_title)
             )
           `)
           .eq('id', targetChatId)
@@ -550,11 +619,16 @@ export default function ChatSystem() {
     }
 
     try {
-      let { data, error } = await supabase
+      const clearedAt = activeConvRef.current?.last_cleared_at || null;
+      let msgQuery = supabase
         .from('chat_messages')
-        .select(`*, sender:profiles(*)`)
+        .select(`*, sender:profiles(id, username, full_name, avatar_url, frame_id, level, show_level, title, role, admin_title)`)
         .eq('conversation_id', convId)
         .order('created_at', { ascending: true });
+      if (clearedAt) {
+        msgQuery = msgQuery.gt('created_at', clearedAt);
+      }
+      let { data, error } = await msgQuery;
 
       if (error) {
         console.warn('Primary fetch messages error, fallback select:', error.message);
@@ -659,6 +733,30 @@ export default function ChatSystem() {
           }
         }
       )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'chat_messages', filter: `conversation_id=eq.${activeId}` },
+        (payload: any) => {
+          if (!payload.new) return;
+          setMessages(prev => {
+            const next = prev.map(m => m.id === payload.new.id ? { ...m, ...payload.new } : m);
+            messagesCacheRef.current[activeId] = next;
+            return next;
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'chat_messages', filter: `conversation_id=eq.${activeId}` },
+        (payload: any) => {
+          if (!payload.old?.id) return;
+          setMessages(prev => {
+            const next = prev.filter(m => m.id !== payload.old.id);
+            messagesCacheRef.current[activeId] = next;
+            return next;
+          });
+        }
+      )
       .subscribe(async (status: any) => {
         if (status === 'SUBSCRIBED' && user) {
           try {
@@ -722,26 +820,50 @@ export default function ChatSystem() {
     return publicUrl;
   };
 
-  // Double-Tap Heart Reaction (Instagram Style)
-  const handleHeartReaction = useCallback((msgId: string) => {
+  // Persisted Heart Reaction (stored in chat_messages.reactions JSONB + realtime broadcast)
+  const handleHeartReaction = useCallback(async (msgId: string) => {
+    if (!user || !supabase || msgId.startsWith('temp-')) return;
     playGummyPop(0.3);
+
+    const target = messages.find(m => m.id === msgId);
+    const currentMap: Record<string, string[]> = { ...(target?.reactions || {}) };
+    const existing = Array.isArray(currentMap['❤️']) ? [...currentMap['❤️']] : [];
+    const hasReacted = existing.includes(user.id);
+    const nextList = hasReacted ? existing.filter(id => id !== user.id) : [...existing, user.id];
+
+    if (nextList.length > 0) currentMap['❤️'] = nextList;
+    else delete currentMap['❤️'];
+
+    // Optimistic update
     setLikedMessageIds(prev => {
       const next = new Set(prev);
-      const isLiked = !next.has(msgId);
-      if (isLiked) next.add(msgId);
+      if (!hasReacted) next.add(msgId);
       else next.delete(msgId);
-
-      // Broadcast reaction to channel
-      if (chatChannel) {
-        chatChannel.send({
-          type: 'broadcast',
-          event: 'message_reaction',
-          payload: { messageId: msgId, liked: isLiked }
-        });
-      }
       return next;
     });
-  }, [chatChannel]);
+    setMessages(prev => {
+      const next = prev.map(m => m.id === msgId ? { ...m, reactions: currentMap } : m);
+      if (activeConvRef.current?.id) messagesCacheRef.current[activeConvRef.current.id] = next;
+      return next;
+    });
+
+    if (chatChannel) {
+      chatChannel.send({
+        type: 'broadcast',
+        event: 'message_reaction',
+        payload: { messageId: msgId, liked: !hasReacted }
+      });
+    }
+
+    try {
+      await supabase
+        .from('chat_messages')
+        .update({ reactions: currentMap, updated_at: new Date().toISOString() })
+        .eq('id', msgId);
+    } catch (err) {
+      console.error('Reaction persist error:', err);
+    }
+  }, [chatChannel, messages, user]);
 
   // Instant Send Heart Message (Instagram Heart Button)
   const sendHeartMessage = useCallback(() => {
@@ -866,15 +988,27 @@ export default function ChatSystem() {
 
     // If Editing Existing Message
     if (targetEditId) {
-      setMessages(prev => prev.map(m => m.id === targetEditId ? { ...m, content: txt, updated_at: new Date().toISOString() } : m));
+      const nowIso = new Date().toISOString();
+      setMessages(prev => {
+        const next = prev.map(m => m.id === targetEditId ? { ...m, content: txt, edited_at: nowIso, updated_at: nowIso } : m);
+        messagesCacheRef.current[currentConvId] = next;
+        return next;
+      });
       try {
-        await supabase.from('chat_messages').update({
-          content: txt,
-          updated_at: new Date().toISOString()
-        }).eq('id', targetEditId);
+        const { error: editErr } = await supabase
+          .from('chat_messages')
+          .update({
+            content: txt,
+            edited_at: nowIso,
+            updated_at: nowIso
+          })
+          .eq('id', targetEditId)
+          .eq('sender_id', user.id);
+        if (editErr) throw editErr;
         toast.success('Message updated');
       } catch (err) {
         toast.error('Failed to update message');
+        fetchMessages(currentConvId);
       }
       return;
     }
@@ -935,35 +1069,28 @@ export default function ChatSystem() {
         sender_id: user.id,
         content: txt,
         image_url: img || null,
+        audio_url: uploadedAudioUrl || null,
+        gif_url: gifUrl || null,
+        reply_to_id: replyingTo?.id && !String(replyingTo.id).startsWith('temp-') ? replyingTo.id : null,
+        reply_to_message: currentReplyObj || null,
       };
-
-      if (uploadedAudioUrl) mainInsertPayload.audio_url = uploadedAudioUrl;
-      if (gifUrl) mainInsertPayload.gif_url = gifUrl;
-      if (currentReplyObj) mainInsertPayload.reply_to_message = currentReplyObj;
 
       const res = await supabase
         .from('chat_messages')
         .insert(mainInsertPayload)
-        .select(`*, sender:profiles(*)`)
+        .select(`*, sender:profiles(id, username, full_name, avatar_url, frame_id, level, show_level, title, role, admin_title)`)
         .maybeSingle();
 
-      let insertedMsg = res.data;
-      let insertErr = res.error;
-
-      if (insertErr) {
-        const fallbackRes = await supabase
-          .from('chat_messages')
-          .insert({
-            conversation_id: currentConvId,
-            sender_id: user.id,
-            content: txt,
-            image_url: img || null
-          })
-          .select(`*, sender:profiles(*)`)
-          .maybeSingle();
-
-        insertedMsg = fallbackRes.data;
-        insertErr = fallbackRes.error;
+      const insertedMsg = res.data;
+      if (res.error) {
+        console.error('Insert message error:', res.error.message);
+        toast.error('Message failed to send');
+        setMessages(prev => {
+          const next = prev.filter(m => m.id !== tempId);
+          messagesCacheRef.current[currentConvId] = next;
+          return next;
+        });
+        return;
       }
 
       if (insertedMsg) {
@@ -1119,26 +1246,114 @@ export default function ChatSystem() {
   };
 
   const deleteMessage = async (msgId: string) => {
-    if (!supabase || !confirm("Delete this message?")) return;
+    if (!supabase || !user || msgId.startsWith('temp-')) return;
     try {
-      await supabase.from('chat_messages').delete().eq('id', msgId);
-      setMessages(prev => prev.filter(m => m.id !== msgId));
-      toast.success('Message deleted');
-    } catch (e: any) {
-      toast.error('Failed to delete message');
+      const nowIso = new Date().toISOString();
+      const { error } = await supabase
+        .from('chat_messages')
+        .update({
+          is_deleted: true,
+          content: '',
+          image_url: null,
+          audio_url: null,
+          gif_url: null,
+          updated_at: nowIso,
+        })
+        .eq('id', msgId);
+      if (error) throw error;
+      setMessages(prev => {
+        const next = prev.map(m =>
+          m.id === msgId
+            ? { ...m, is_deleted: true, content: '', image_url: undefined, audio_url: undefined, gif_url: undefined }
+            : m
+        );
+        if (activeConvRef.current?.id) messagesCacheRef.current[activeConvRef.current.id] = next;
+        return next;
+      });
+      toast.success('Message unsent');
+    } catch {
+      toast.error('Failed to unsend message');
     }
   };
 
-  const handleClearChat = async () => {
-    if (!activeConv || !supabase || !confirm("Are you sure you want to clear this entire chat?")) return;
+  // Copy message text
+  const copyMessage = async (text: string) => {
     try {
-      await supabase.from('chat_messages').delete().eq('conversation_id', activeConv.id);
+      await navigator.clipboard.writeText(text);
+      toast.success('Copied to clipboard');
+    } catch {
+      toast.error('Could not copy text');
+    }
+  };
+
+  // Pin / Unpin conversation (persisted per user)
+  const handleTogglePin = async () => {
+    if (!activeConv || !user || !supabase) return;
+    const nextVal = !activeConv.is_pinned;
+    try {
+      await supabase
+        .from('chat_participants')
+        .update({ is_pinned: nextVal })
+        .eq('conversation_id', activeConv.id)
+        .eq('user_id', user.id);
+
+      setActiveConv((prev: any) => prev ? { ...prev, is_pinned: nextVal } : prev);
+      setConversations(prev =>
+        prev
+          .map(c => c.id === activeConv.id ? { ...c, is_pinned: nextVal } : c)
+          .sort((a: any, b: any) => {
+            if (Boolean(a.is_pinned) !== Boolean(b.is_pinned)) return a.is_pinned ? -1 : 1;
+            return new Date(b.updated_at || b.created_at).getTime() - new Date(a.updated_at || a.created_at).getTime();
+          })
+      );
+      toast.success(nextVal ? 'Conversation pinned' : 'Conversation unpinned');
+      setShowOptions(false);
+    } catch {
+      toast.error('Failed to update pin state');
+    }
+  };
+
+  // Mute / Unmute conversation (persisted per user)
+  const handleToggleMute = async () => {
+    if (!activeConv || !user || !supabase) return;
+    const nextVal = !activeConv.is_muted;
+    try {
+      await supabase
+        .from('chat_participants')
+        .update({ is_muted: nextVal })
+        .eq('conversation_id', activeConv.id)
+        .eq('user_id', user.id);
+
+      setActiveConv((prev: any) => prev ? { ...prev, is_muted: nextVal } : prev);
+      setConversations(prev =>
+        prev.map(c => c.id === activeConv.id ? { ...c, is_muted: nextVal } : c)
+      );
+      toast.success(nextVal ? 'Notifications muted' : 'Notifications unmuted');
+      setShowOptions(false);
+    } catch {
+      toast.error('Failed to update mute state');
+    }
+  };
+
+  // Clear chat FOR YOU ONLY (preserves the other participant's history!)
+  const handleClearChat = async () => {
+    if (!activeConv || !user || !supabase) return;
+    try {
+      const nowIso = new Date().toISOString();
+      const { error } = await supabase
+        .from('chat_participants')
+        .update({ last_cleared_at: nowIso, last_read_at: nowIso })
+        .eq('conversation_id', activeConv.id)
+        .eq('user_id', user.id);
+      if (error) throw error;
+      setActiveConv((prev: any) => prev ? { ...prev, last_cleared_at: nowIso } : prev);
+      setConversations(prev => prev.map(c => c.id === activeConv.id ? { ...c, last_cleared_at: nowIso, unread_count: 0 } : c));
       setMessages([]);
       messagesCacheRef.current[activeConv.id] = [];
-      toast.success("Chat cleared");
+      toast.success('Cleared from your inbox');
       setShowOptions(false);
-    } catch (e) {
-      toast.error("Failed to clear chat");
+    } catch {
+      toast.error('Failed to clear chat');
     }
   };
 
@@ -1161,8 +1376,8 @@ export default function ChatSystem() {
     try {
       const { data } = await supabase
         .from('profiles')
-        .select('id, username, avatar_url, role, frame_id, level, show_level, title, admin_title')
-        .ilike('username', `%${query}%`)
+        .select('id, username, full_name, avatar_url, role, frame_id, level, show_level, title, admin_title')
+        .or(`full_name.ilike.%${query}%,username.ilike.%${query}%`)
         .neq('id', user?.id || '')
         .limit(6);
       setSearchResults(data || []);
@@ -1176,41 +1391,51 @@ export default function ChatSystem() {
   const startDirectChat = async (targetUser: any) => {
     if (!user || !supabase) return;
     try {
-      // 1. Check if direct chat already in memory
-      const existingConv = conversations.find((c: any) => {
-        if (c.type !== 'direct') return false;
-        return c.participants?.some((p: any) => p.user?.id === targetUser.id || p.user?.username?.toLowerCase() === targetUser.username?.toLowerCase());
-      });
+      // Atomic server-side lookup-or-create (prevents duplicate DM threads!)
+      const { data: convId, error: rpcError } = await supabase
+        .rpc('get_or_create_direct_conversation', { p_other_user_id: targetUser.id });
 
+      if (rpcError || !convId) {
+        throw rpcError || new Error('Could not open conversation');
+      }
+
+      const existingConv = conversations.find((c: any) => c.id === convId);
       if (existingConv) {
         setShowNewChatModal(false);
         handleSelectConv(existingConv);
         return;
       }
 
-      // 2. Create brand new conversation
-      const { data: conv, error } = await supabase
+      const { data: convData } = await supabase
         .from('chat_conversations')
-        .insert({ type: 'direct' })
-        .select()
-        .single();
+        .select(`
+          id,
+          type,
+          clan_id,
+          last_message_preview,
+          updated_at,
+          created_at,
+          clan:clans(id, name, avatar_url, level),
+          participants:chat_participants(
+            last_read_at,
+            user:profiles(id, username, full_name, avatar_url, last_seen_at, frame_id, level, show_level, title, role, admin_title)
+          )
+        `)
+        .eq('id', convId)
+        .maybeSingle();
 
-      if (error) throw error;
-
-      await supabase.from('chat_participants').insert([
-        { conversation_id: conv.id, user_id: user.id },
-        { conversation_id: conv.id, user_id: targetUser.id }
-      ]);
-
-      const newConv = {
-        ...conv,
+      const newConv = convData || {
+        id: convId,
+        type: 'direct',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
         participants: [
-          { user: { id: user.id, username: user.user_metadata?.username, avatar_url: user.user_metadata?.avatar_url } },
-          { user: { id: targetUser.id, username: targetUser.username, avatar_url: targetUser.avatar_url, level: targetUser.level, frame_id: targetUser.frame_id } }
+          { user: { id: user.id, username: profile?.username || user.user_metadata?.username, full_name: profile?.full_name, avatar_url: profile?.avatar_url || user.user_metadata?.avatar_url } },
+          { user: targetUser }
         ]
       };
 
-      setConversations(prev => [newConv, ...prev]);
+      setConversations(prev => [newConv, ...prev.filter(c => c.id !== convId)]);
       setShowNewChatModal(false);
       handleSelectConv(newConv);
     } catch (err: any) {
@@ -1218,30 +1443,54 @@ export default function ChatSystem() {
     }
   };
 
-  // Filtered Conversations for Instant Search
+  // Filtered Conversations for Instant Search + Inbox Tabs
   const filteredConversations = useMemo(() => {
-    if (!searchFilter.trim()) return conversations;
-    const q = searchFilter.toLowerCase();
+    const q = searchFilter.trim().toLowerCase();
     return conversations.filter(c => {
+      if (inboxFilter === 'unread' && !(c.unread_count > 0)) return false;
+      if (inboxFilter === 'clans' && c.type !== 'clan') return false;
+      if (!q) return true;
       if (c.type === 'clan') {
         return c.clan?.name?.toLowerCase().includes(q);
       }
       const other = c.participants?.find((p: any) => p.user?.id !== user?.id)?.user;
-      return other?.username?.toLowerCase().includes(q);
+      const dName = getDisplayName(other, '').toLowerCase();
+      return dName.includes(q) || other?.username?.toLowerCase().includes(q);
     });
-  }, [conversations, searchFilter, user?.id]);
+  }, [conversations, searchFilter, inboxFilter, user?.id]);
+
+  // Lock background page scroll when New Chat modal is open
+  useEffect(() => {
+    if (!showNewChatModal) return;
+    const prevBody = document.body.style.overflow;
+    const prevDoc = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBody;
+      document.documentElement.style.overflow = prevDoc;
+    };
+  }, [showNewChatModal]);
+
+  const scrollMaskStyle: React.CSSProperties = {
+    maskImage: 'linear-gradient(to bottom, transparent 0px, black 20px, black calc(100% - 24px), transparent 100%)',
+    WebkitMaskImage: 'linear-gradient(to bottom, transparent 0px, black 20px, black calc(100% - 24px), transparent 100%)',
+  };
 
   if (!user) {
     return (
-      <div className="w-full h-full bg-[#050508] flex flex-col items-center justify-center p-6 text-center select-none">
-        <div className="w-16 h-16 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-primary-400 mb-4 shadow-xl">
-          <MessageSquare size={28} />
-        </div>
-        <h3 className="text-lg font-bold text-white mb-2">Direct Messages</h3>
-        <p className="text-xs text-zinc-400 max-w-xs mb-6">Sign in to message your friends, send anime reviews, and chat with Clan members.</p>
+      <div className="flex h-full w-full flex-col items-center justify-center rounded-[32px] bg-white/[0.025] p-8 text-center font-sans select-none">
+        <KagemiIcon name="message" size={48} className="mb-4 text-[#f3e6cc]/85" />
+        <h3 className="mb-2 text-[22px] font-semibold tracking-tight text-white">
+          Messages
+        </h3>
+        <p className="mb-7 max-w-xs text-[14px] leading-relaxed text-white/50">
+          Sign in to chat privately with friends, share anime, and stay connected with your clan.
+        </p>
         <button
+          type="button"
           onClick={() => setShowAuthModal(true)}
-          className="px-6 py-2.5 rounded-full bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg active:scale-95 cursor-pointer"
+          className="h-11 rounded-full bg-white px-7 text-[13.5px] font-semibold text-[#09090b] transition-transform hover:bg-white/90 active:scale-95 cursor-pointer"
         >
           Sign In
         </button>
@@ -1251,185 +1500,258 @@ export default function ChatSystem() {
   }
 
   return (
-    <div className="w-full h-full bg-[#000000] sm:border sm:border-white/[0.08] sm:rounded-3xl overflow-hidden flex flex-col md:flex-row shadow-2xl">
-      
-      {/* ===================== LEFT SIDEBAR: INBOX / DIRECT LIST ===================== */}
-      <div className={cn(
-        "w-full md:w-[340px] lg:w-[380px] border-b md:border-b-0 md:border-r border-white/[0.08] flex flex-col bg-[#050508] shrink-0 h-full",
-        activeConv ? "hidden md:flex" : "flex"
-      )}>
-        
-        {/* Instagram Direct Header */}
-        <div className="h-16 px-4 border-b border-white/[0.06] flex items-center justify-between shrink-0 bg-[#050508]">
-          <div className="flex items-center gap-2.5 min-w-0">
+    <div className="flex h-full w-full flex-col gap-3 overflow-hidden font-sans md:flex-row md:gap-4">
+      {/* ===================== LEFT RAIL: INBOX ===================== */}
+      <aside
+        className={cn(
+          'flex h-full w-full shrink-0 flex-col overflow-hidden rounded-[30px] bg-white/[0.028] md:w-[332px] lg:w-[372px]',
+          activeConv ? 'hidden md:flex' : 'flex'
+        )}
+      >
+        {/* Pinned Inbox Header */}
+        <div className="flex shrink-0 items-center justify-between gap-3 px-5 pt-5 pb-3">
+          <div className="flex min-w-0 items-center gap-2.5">
             <Link
               href="/social"
-              className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white flex items-center justify-center shrink-0 transition-colors"
-              title="Back to Otakuverse"
+              aria-label="Back to OtakuVerse"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-white/75 transition-colors hover:bg-white/[0.11] hover:text-white"
             >
-              <ArrowLeft size={16} />
+              <KagemiIcon name="chevron-left" size={18} />
             </Link>
-            <span className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
-              {profile?.username || user.user_metadata?.username || 'Messages'}
-            </span>
+            <div className="min-w-0">
+              <h1 className="truncate text-[20px] font-semibold leading-tight tracking-tight text-white">
+                Messages
+              </h1>
+              <p className="truncate text-[12px] text-white/42">
+                {getDisplayName(profile || { username: user.user_metadata?.username }, 'Inbox')}
+              </p>
+            </div>
           </div>
 
           <button
+            type="button"
             onClick={() => {
               playGummyTap();
               setShowNewChatModal(true);
             }}
-            className="w-9 h-9 rounded-full bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-            title="New Message"
+            aria-label="New message"
+            title="New message"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#09090b] transition-transform hover:bg-white/90 active:scale-95 cursor-pointer"
           >
-            <Plus size={18} />
+            <KagemiIcon name="plus" size={18} strokeWidth={2.5} />
           </button>
         </div>
 
-        {/* Minimal Instagram Search Bar */}
-        <div className="px-3.5 py-2.5 border-b border-white/[0.04]">
+        {/* Borderless Capsule Search + Inbox Filters */}
+        <div className="shrink-0 space-y-2.5 px-4 pb-3">
           <div className="relative flex items-center">
-            <Search size={14} className="absolute left-3 text-zinc-500 pointer-events-none" />
+            <span className="pointer-events-none absolute left-3.5 text-white/38">
+              <KagemiIcon name="search" size={15} />
+            </span>
             <input
               type="text"
               value={searchFilter}
               onChange={(e) => setSearchFilter(e.target.value)}
-              placeholder="Search chats..."
-              className="w-full bg-white/[0.05] hover:bg-white/[0.08] focus:bg-white/[0.09] text-xs text-white placeholder-zinc-500 rounded-xl pl-9 pr-3 py-2 border border-white/5 focus:outline-none transition-colors"
+              placeholder="Search conversations..."
+              className="h-10 w-full rounded-full bg-white/[0.055] pl-10 pr-9 text-[13px] text-white placeholder-white/38 outline-none transition-colors focus:bg-white/[0.095]"
             />
             {searchFilter && (
-              <button 
+              <button
+                type="button"
                 onClick={() => setSearchFilter('')}
-                className="absolute right-2.5 text-zinc-400 hover:text-white p-0.5"
+                aria-label="Clear search"
+                className="absolute right-2.5 flex h-6 w-6 items-center justify-center rounded-full text-white/45 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
               >
-                <X size={12} />
+                <KagemiIcon name="close" size={12} />
               </button>
             )}
           </div>
+
+          <div className="flex items-center gap-1.5">
+            {([
+              { id: 'all', label: 'All' },
+              { id: 'unread', label: 'Unread' },
+              { id: 'clans', label: 'Clans' },
+            ] as const).map((tab) => {
+              const active = inboxFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setInboxFilter(tab.id)}
+                  className={cn(
+                    'rounded-full px-3.5 py-1 text-[12px] font-medium transition-colors cursor-pointer',
+                    active
+                      ? 'bg-white text-[#09090b] font-semibold'
+                      : 'text-white/50 hover:bg-white/[0.07] hover:text-white'
+                  )}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Conversations List */}
-        <div className="flex-1 overflow-y-auto no-scrollbar py-1">
+        {/* Feathered Scrollable Conversation List */}
+        <div
+          className="flex-1 overflow-y-auto overscroll-contain px-2.5 pt-2 pb-4 custom-scrollbar"
+          style={scrollMaskStyle}
+        >
           {loading ? (
-            <div className="p-8 text-center text-zinc-500 text-xs flex items-center justify-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-primary-500" />
-              <span>Loading messages...</span>
+            <div className="flex items-center justify-center gap-2 py-12 text-[13px] text-white/45">
+              <Loader2 className="h-4 w-4 animate-spin text-[#5eead4]" />
+              <span>Loading conversations...</span>
             </div>
           ) : filteredConversations.length === 0 ? (
-            <div className="p-8 text-center text-zinc-500 text-xs space-y-3">
-              <p>{searchFilter ? 'No conversations found' : 'No messages yet'}</p>
+            <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
+              <KagemiIcon name="message" size={30} className="text-white/25" />
+              <p className="text-[13px] text-white/45">
+                {searchFilter ? 'No conversations match your search.' : 'No messages yet.'}
+              </p>
               <button
-                onClick={() => setShowNewChatModal(true)}
-                className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-white font-semibold text-xs transition-colors cursor-pointer"
+                type="button"
+                onClick={() => {
+                  playGummyTap();
+                  setShowNewChatModal(true);
+                }}
+                className="mt-1 h-9 rounded-full bg-white/[0.08] px-5 text-[12.5px] font-semibold text-white transition-colors hover:bg-white/[0.14] cursor-pointer"
               >
-                Send Message
+                Start a chat
               </button>
             </div>
           ) : (
-            filteredConversations.map(c => {
-              const isSelected = activeConv?.id === c.id;
-              let title = 'Direct Message';
-              let avatar = 'https://cdn.myanimelist.net/images/characters/9/310307.jpg';
-              let isUserOnline = false;
-              let otherParticipant: any = null;
-              let clanLevel: number | undefined = undefined;
+            <div className="space-y-1">
+              {filteredConversations.map(c => {
+                const isSelected = activeConv?.id === c.id;
+                let title = 'Direct Message';
+                let avatar = 'https://cdn.myanimelist.net/images/characters/9/310307.jpg';
+                let isUserOnline = false;
+                let otherParticipant: any = null;
+                let clanLevel: number | undefined = undefined;
 
-              if (c.type === 'clan') {
-                title = c.clan?.name || 'Clan Group';
-                avatar = c.clan?.avatar_url || avatar;
-                clanLevel = c.clan?.level || 1;
-              } else if (c.type === 'direct') {
-                otherParticipant = c.participants?.find((p: any) => p.user?.id !== user.id)?.user;
-                if (otherParticipant) {
-                  title = otherParticipant.username;
-                  avatar = otherParticipant.avatar_url || 'https://cdn.myanimelist.net/images/characters/9/310307.jpg';
-                  isUserOnline = (otherParticipant?.id === '5d38da6e-b568-4499-ab67-f588354add5d' || otherParticipant?.username?.toLowerCase() === 'alpha') 
-                    ? true 
-                    : Boolean(activeUsers[otherParticipant.id]);
+                if (c.type === 'clan') {
+                  title = c.clan?.name || 'Clan Group';
+                  avatar = c.clan?.avatar_url || avatar;
+                  clanLevel = c.clan?.level || 1;
+                } else if (c.type === 'direct') {
+                  otherParticipant = c.participants?.find((p: any) => p.user?.id !== user.id)?.user;
+                  if (otherParticipant) {
+                    title = getDisplayName(otherParticipant);
+                    avatar = otherParticipant.avatar_url || 'https://cdn.myanimelist.net/images/characters/9/310307.jpg';
+                    isUserOnline = (otherParticipant?.id === '5d38da6e-b568-4499-ab67-f588354add5d' || otherParticipant?.username?.toLowerCase() === 'alpha')
+                      ? true
+                      : Boolean(activeUsers[otherParticipant.id]);
+                  }
                 }
-              }
 
-              let timeFormatted = '';
-              const timeSource = c.updated_at || otherParticipant?.last_seen_at;
-              if (timeSource) {
-                try {
-                  timeFormatted = formatDistanceToNow(new Date(timeSource), { addSuffix: false })
-                    .replace('about ', '')
-                    .replace('less than a minute', '1m')
-                    .replace(' minutes', 'm')
-                    .replace(' minute', 'm')
-                    .replace(' hours', 'h')
-                    .replace(' hour', 'h')
-                    .replace(' days', 'd')
-                    .replace(' day', 'd');
-                } catch (e) {
-                  timeFormatted = '';
+                let timeFormatted = '';
+                const timeSource = c.updated_at || otherParticipant?.last_seen_at;
+                if (timeSource) {
+                  try {
+                    timeFormatted = formatDistanceToNow(new Date(timeSource), { addSuffix: false })
+                      .replace('about ', '')
+                      .replace('less than a minute', 'now')
+                      .replace(' minutes', 'm')
+                      .replace(' minute', 'm')
+                      .replace(' hours', 'h')
+                      .replace(' hour', 'h')
+                      .replace(' days', 'd')
+                      .replace(' day', 'd');
+                  } catch {
+                    timeFormatted = '';
+                  }
                 }
-              }
 
-              const subtitle = c.last_message_preview || (isUserOnline ? 'Active Now' : 'Tap to start conversation');
+                const subtitle = c.last_message_preview || (isUserOnline ? 'Active now' : 'Start a conversation');
 
-              return (
-                <div
-                  key={c.id}
-                  onClick={() => handleSelectConv(c)}
-                  className={cn(
-                    "px-3.5 py-2.5 mx-2 my-0.5 rounded-2xl flex items-center gap-3 cursor-pointer transition-all",
-                    isSelected 
-                      ? "bg-white/[0.09]" 
-                      : "hover:bg-white/[0.04]"
-                  )}
-                >
-                  <div className="shrink-0 relative">
-                    {c.type === 'direct' ? (
-                      <ProfileAvatar profile={{...otherParticipant, avatar_url: avatar, is_online: isUserOnline}} className="w-12 h-12 rounded-full" />
-                    ) : (
-                      <ClanAvatar clan={{id: c.clan?.id, avatar_url: avatar, level: clanLevel}} className="w-12 h-12" />
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => handleSelectConv(c)}
+                    className={cn(
+                      'flex w-full items-center gap-3 rounded-[22px] px-3 py-2.5 text-left transition-colors cursor-pointer',
+                      isSelected ? 'bg-white/[0.095]' : 'hover:bg-white/[0.045]'
                     )}
-                    {isUserOnline && (
-                      <div className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-black" />
-                    )}
-                  </div>
+                  >
+                    <div className="relative shrink-0 overflow-visible">
+                      {c.type === 'direct' ? (
+                        <ProfileAvatar
+                          profile={{ ...otherParticipant, avatar_url: avatar, is_online: isUserOnline }}
+                          className="h-12 w-12 rounded-full"
+                        />
+                      ) : (
+                        <ClanAvatar
+                          clan={{ id: c.clan?.id, avatar_url: avatar, level: clanLevel }}
+                          className="h-12 w-12"
+                        />
+                      )}
+                    </div>
 
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs sm:text-sm font-semibold text-white truncate">
-                        {title}
-                      </span>
-                      {timeFormatted && (
-                        <span className="text-[10px] text-zinc-500 shrink-0 font-medium">
-                          {timeFormatted}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={cn(
+                            'flex min-w-0 items-center gap-1.5 truncate text-[14px] leading-snug',
+                            isSelected || c.unread_count > 0
+                              ? 'font-semibold text-white'
+                              : 'font-medium text-white/88'
+                          )}
+                        >
+                          <span className="truncate">{title}</span>
+                          {c.is_pinned && (
+                            <KagemiIcon name="bookmark" size={11} active className="shrink-0 text-[#f3e6cc]/80" />
+                          )}
+                          {c.is_muted && (
+                            <KagemiIcon name="volume-off" size={12} className="shrink-0 text-white/35" />
+                          )}
                         </span>
-                      )}
-                    </div>
+                        {timeFormatted && (
+                          <span className="shrink-0 text-[11px] font-medium text-white/36 tabular-nums">
+                            {timeFormatted}
+                          </span>
+                        )}
+                      </div>
 
-                    <div className="flex items-center justify-between gap-2 mt-0.5">
-                      <p className={cn(
-                        "text-xs truncate leading-snug",
-                        c.unread_count > 0 ? "text-white font-bold" : "text-zinc-400"
-                      )}>
-                        {subtitle}
-                      </p>
-                      {c.unread_count > 0 && (
-                        <span className="w-2 h-2 rounded-full bg-primary-500 shrink-0" />
-                      )}
+                      <div className="mt-0.5 flex items-center justify-between gap-2">
+                        <p
+                          className={cn(
+                            'truncate text-[12.5px] leading-snug',
+                            c.unread_count > 0
+                              ? 'font-semibold text-white/90'
+                              : isUserOnline && !c.last_message_preview
+                                ? 'text-[#5eead4]/85'
+                                : 'text-white/44'
+                          )}
+                        >
+                          {subtitle}
+                        </p>
+                        {c.unread_count > 0 && (
+                          <span className="flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-white px-1.5 text-[10.5px] font-bold text-[#09090b]">
+                            {c.unread_count > 99 ? '99+' : c.unread_count}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </div>
-              );
-            })
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
-      </div>
+      </aside>
 
-      {/* ===================== RIGHT COLUMN: ACTIVE CHAT THREAD ===================== */}
-      <div className={cn(
-        "flex-1 flex-col min-w-0 bg-[#000000] h-full",
-        activeConv ? "flex" : "hidden md:flex"
-      )}>
+      {/* ===================== RIGHT PANE: ACTIVE THREAD ===================== */}
+      <section
+        className={cn(
+          'flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-[30px] bg-white/[0.02]',
+          activeConv ? 'flex' : 'hidden md:flex'
+        )}
+      >
         {activeConv ? (
           <>
-            {/* Instagram Style Header */}
+            {/* Translucent Thread Header */}
             {(() => {
               const isClan = activeConv.type === 'clan';
               let headerTitle = isClan ? activeConv.clan?.name : 'Direct Message';
@@ -1439,7 +1761,7 @@ export default function ChatSystem() {
               if (!isClan) {
                 otherUser = activeConv.participants?.find((p: any) => p.user?.id !== user.id)?.user;
                 if (otherUser) {
-                  headerTitle = otherUser.username;
+                  headerTitle = getDisplayName(otherUser);
                   headerAvatar = otherUser.avatar_url || 'https://cdn.myanimelist.net/images/characters/9/310307.jpg';
                 }
               }
@@ -1451,45 +1773,54 @@ export default function ChatSystem() {
               const otherTitle = !isClan && otherUser ? getUserTitle(otherUser) : undefined;
 
               return (
-                <div className="h-16 px-4 border-b border-white/[0.08] bg-[#050508] flex items-center justify-between shrink-0 z-20">
-                  <div className="flex items-center gap-3 min-w-0">
+                <header className="relative z-20 flex h-[68px] shrink-0 items-center justify-between gap-3 bg-[#101014]/75 px-4 backdrop-blur-xl sm:px-5">
+                  <div className="flex min-w-0 items-center gap-3">
                     <button
+                      type="button"
                       onClick={() => handleSelectConv(null)}
-                      className="md:hidden w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-zinc-300 flex items-center justify-center shrink-0 transition-colors"
-                      title="Back to inbox"
+                      aria-label="Back to inbox"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-white/75 transition-colors hover:bg-white/[0.11] hover:text-white md:hidden cursor-pointer"
                     >
-                      <ArrowLeft size={16} />
+                      <KagemiIcon name="chevron-left" size={18} />
                     </button>
 
-                    <div 
+                    <div
                       onClick={!isClan ? handleViewProfile : undefined}
                       className={cn(
-                        "flex items-center gap-2.5 min-w-0",
-                        !isClan && "cursor-pointer hover:opacity-85 transition-opacity"
+                        'flex min-w-0 items-center gap-3',
+                        !isClan && 'cursor-pointer transition-opacity hover:opacity-85'
                       )}
                     >
-                      <div className="relative shrink-0">
+                      <div className="relative shrink-0 overflow-visible">
                         {isClan ? (
-                          <ClanAvatar clan={{...activeConv.clan, avatar_url: headerAvatar}} className="w-10 h-10" />
+                          <ClanAvatar clan={{ ...activeConv.clan, avatar_url: headerAvatar }} className="h-10 w-10" />
                         ) : (
-                          <ProfileAvatar profile={{...otherUser, avatar_url: headerAvatar, is_online: isUserOnline}} className="w-10 h-10 rounded-full" />
-                        )}
-                        {isUserOnline && (
-                          <div className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-black" />
+                          <ProfileAvatar
+                            profile={{ ...otherUser, avatar_url: headerAvatar, is_online: isUserOnline }}
+                            className="h-10 w-10 rounded-full"
+                          />
                         )}
                       </div>
 
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <h3 className="text-xs sm:text-sm font-bold text-white truncate">{headerTitle}</h3>
+                          <h2 className="truncate text-[15px] font-semibold leading-tight text-white">
+                            {headerTitle}
+                          </h2>
                           {otherTitle && (
-                            <span className="text-[9px] text-zinc-400 font-mono hidden sm:inline">
-                              • {otherTitle}
+                            <span className="hidden shrink-0 sm:inline-flex">
+                              <UserTitleBadge user={otherUser} />
                             </span>
                           )}
                         </div>
-                        <p className="text-[10px] text-zinc-400 truncate">
-                          {isClan ? 'Clan Group' : isUserOnline ? 'Active now' : otherUser?.last_seen_at ? `Active ${formatDistanceToNow(new Date(otherUser.last_seen_at))} ago` : 'Offline'}
+                        <p className="truncate text-[11.5px] text-white/44">
+                          {isClan
+                            ? 'Clan conversation'
+                            : isUserOnline
+                              ? 'Active now'
+                              : otherUser?.last_seen_at
+                                ? `Active ${formatDistanceToNow(new Date(otherUser.last_seen_at))} ago`
+                                : 'Offline'}
                         </p>
                       </div>
                     </div>
@@ -1498,43 +1829,76 @@ export default function ChatSystem() {
                   {/* Header Actions */}
                   <div className="relative shrink-0" ref={optionsRef}>
                     <button
+                      type="button"
                       onClick={() => setShowOptions(!showOptions)}
-                      className="w-9 h-9 rounded-full bg-white/5 hover:bg-white/10 text-zinc-300 flex items-center justify-center transition-colors cursor-pointer"
-                      title="Details"
+                      aria-label="Conversation options"
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.05] text-white/70 transition-colors hover:bg-white/[0.11] hover:text-white cursor-pointer"
                     >
-                      <Info size={18} />
+                      <KagemiIcon name="sliders" size={16} />
                     </button>
 
-                    {showOptions && (
-                      <div className="absolute right-0 mt-2 w-48 bg-[#121218] border border-white/10 rounded-2xl shadow-2xl py-1.5 z-50 text-xs font-medium text-zinc-300">
-                        {!isClan && (
-                          <>
-                            <button
-                              onClick={() => { handleViewProfile(); setShowOptions(false); }}
-                              className="w-full text-left px-4 py-2 hover:bg-white/10 flex items-center gap-2 cursor-pointer text-white"
-                            >
-                              <User size={14} className="text-zinc-400" /> View Profile
-                            </button>
-                            <div className="h-px bg-white/5 my-1" />
-                          </>
-                        )}
-                        <button
-                          onClick={handleClearChat}
-                          className="w-full text-left px-4 py-2 hover:bg-red-500/10 flex items-center gap-2 text-rose-400 cursor-pointer"
+                    <AnimatePresence>
+                      {showOptions && (
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.96, y: -4 }}
+                          animate={{ opacity: 1, scale: 1, y: 0 }}
+                          exit={{ opacity: 0, scale: 0.96, y: -4 }}
+                          transition={{ duration: 0.16, ease: [0.32, 0.72, 0, 1] }}
+                          className="absolute right-0 mt-2 w-[186px] rounded-[20px] bg-[#16161c]/95 p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.75)] backdrop-blur-2xl"
                         >
-                          <Trash2 size={14} /> Clear Messages
-                        </button>
-                      </div>
-                    )}
+                          {!isClan && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleViewProfile();
+                                setShowOptions(false);
+                              }}
+                              className="flex w-full items-center gap-2.5 rounded-[14px] px-3 py-2 text-left text-[13px] font-medium text-white/85 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                            >
+                              <KagemiIcon name="user" size={15} />
+                              <span>View profile</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={handleTogglePin}
+                            className="flex w-full items-center gap-2.5 rounded-[14px] px-3 py-2 text-left text-[13px] font-medium text-white/85 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                          >
+                            <KagemiIcon name="bookmark" size={15} active={Boolean(activeConv.is_pinned)} />
+                            <span>{activeConv.is_pinned ? 'Unpin chat' : 'Pin chat'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleToggleMute}
+                            className="flex w-full items-center gap-2.5 rounded-[14px] px-3 py-2 text-left text-[13px] font-medium text-white/85 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                          >
+                            <KagemiIcon name={activeConv.is_muted ? 'volume' : 'volume-off'} size={15} />
+                            <span>{activeConv.is_muted ? 'Unmute' : 'Mute'}</span>
+                          </button>
+                          <div className="my-1 h-px bg-white/[0.06]" />
+                          <button
+                            type="button"
+                            onClick={handleClearChat}
+                            className="flex w-full items-center gap-2.5 rounded-[14px] px-3 py-2 text-left text-[13px] font-medium text-rose-400 transition-colors hover:bg-rose-500/12 cursor-pointer"
+                          >
+                            <KagemiIcon name="trash" size={15} />
+                            <span>Clear for me</span>
+                          </button>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
-                </div>
+                </header>
               );
             })()}
 
-            {/* Chat Stream (Instagram Style Message Thread) */}
-            <div ref={scrollRef} className="flex-1 overflow-y-auto no-scrollbar px-4 py-6 flex flex-col gap-1 select-text">
-              
-              {/* Instagram Top Profile Welcome Card */}
+            {/* Feathered Message Stream */}
+            <div
+              ref={scrollRef}
+              className="flex flex-1 flex-col gap-1 overflow-y-auto overscroll-contain px-4 py-6 select-text custom-scrollbar sm:px-6"
+              style={scrollMaskStyle}
+            >
+              {/* Clean Editorial Intro Card */}
               {(() => {
                 const isClan = activeConv.type === 'clan';
                 if (isClan) return null;
@@ -1543,38 +1907,37 @@ export default function ChatSystem() {
                 const otherTitle = getUserTitle(otherUser);
 
                 return (
-                  <div className="flex flex-col items-center justify-center py-8 text-center select-none">
-                    <ProfileAvatar 
-                      profile={otherUser} 
-                      className="w-20 h-20 rounded-full border-2 border-white/10 shadow-2xl mb-3 cursor-pointer" 
-                    />
-                    <h2 className="text-base font-bold text-white tracking-tight">
-                      {otherUser.username}
+                  <div className="flex flex-col items-center justify-center pt-4 pb-8 text-center select-none">
+                    <div
+                      onClick={handleViewProfile}
+                      className="mb-3.5 cursor-pointer transition-transform duration-200 hover:scale-[1.03]"
+                    >
+                      <ProfileAvatar profile={otherUser} className="h-20 w-20 rounded-full" />
+                    </div>
+                    <h2 className="text-[19px] font-semibold tracking-tight text-white">
+                      {getDisplayName(otherUser)}
                     </h2>
                     {otherTitle && (
-                      <p className="text-xs text-primary-400 font-medium mt-0.5">
-                        {otherTitle}
-                      </p>
+                      <div className="mt-1">
+                        <UserTitleBadge user={otherUser} />
+                      </div>
                     )}
-                    <p className="text-[11px] text-zinc-500 mt-1">
-                      Kagemi Community
-                    </p>
                     <button
                       type="button"
                       onClick={handleViewProfile}
-                      className="mt-3.5 px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white transition-all cursor-pointer"
+                      className="mt-4 h-9 rounded-full bg-white/[0.08] px-5 text-[12.5px] font-semibold text-white transition-colors hover:bg-white/[0.14] cursor-pointer"
                     >
-                      View Profile
+                      View profile
                     </button>
-                    <div className="w-16 h-px bg-white/5 my-6" />
+                    <div className="mt-7 h-px w-16 bg-white/[0.07]" />
                   </div>
                 );
               })()}
 
-              {/* Messages Feed */}
+              {/* Messages */}
               {messages.length === 0 ? (
-                <div className="text-center py-10 text-zinc-500 text-xs">
-                  Say hi! Send a message below.
+                <div className="py-12 text-center text-[13px] text-white/40">
+                  Say hello to start the conversation.
                 </div>
               ) : (
                 messages.map((msg, idx) => {
@@ -1583,203 +1946,351 @@ export default function ChatSystem() {
                   const nextMsg = messages[idx + 1];
                   const isFirstInStack = !prevMsg || prevMsg.sender_id !== msg.sender_id;
                   const isLastInStack = !nextMsg || nextMsg.sender_id !== msg.sender_id;
-                  const isLiked = likedMessageIds.has(msg.id);
+                  const msgDate = new Date(msg.created_at);
+                  const showDateDivider =
+                    !prevMsg || !isSameDay(msgDate, new Date(prevMsg.created_at));
+                  const dateLabel = isToday(msgDate)
+                    ? 'Today'
+                    : isYesterday(msgDate)
+                      ? 'Yesterday'
+                      : format(msgDate, 'MMM d, yyyy');
 
+                  const persistedHearts = Array.isArray(msg.reactions?.['❤️'])
+                    ? msg.reactions!['❤️']
+                    : [];
+                  const isLiked = persistedHearts.includes(user.id) || likedMessageIds.has(msg.id);
+                  const heartCount = Math.max(persistedHearts.length, isLiked ? 1 : 0);
                   const replyData = (msg as any).reply_to_message;
 
+                  const otherParticipantRead = !isMe
+                    ? null
+                    : activeConv.participants?.find((p: any) => p.user?.id !== user.id)?.last_read_at;
+                  const isSeen = Boolean(
+                    isMe &&
+                    otherParticipantRead &&
+                    new Date(otherParticipantRead).getTime() >= msgDate.getTime()
+                  );
+
                   return (
-                    <div
-                      key={msg.id}
-                      className={cn(
-                        "group relative flex items-end gap-2",
-                        isMe ? "justify-end" : "justify-start",
-                        isLastInStack ? "mb-3" : "mb-0.5"
-                      )}
-                    >
-                      {/* Incoming Avatar (only on last item of stack, Instagram style) */}
-                      {!isMe && (
-                        <div className="w-7 shrink-0 mb-0.5">
-                          {isLastInStack ? (
-                            <ProfileAvatar profile={msg.sender} className="w-7 h-7 rounded-full cursor-pointer" />
-                          ) : <div className="w-7" />}
+                    <React.Fragment key={msg.id}>
+                      {showDateDivider && (
+                        <div className="my-4 flex items-center justify-center select-none">
+                          <span className="rounded-full bg-white/[0.05] px-3 py-1 text-[11px] font-medium text-white/45">
+                            {dateLabel}
+                          </span>
                         </div>
                       )}
-
-                      {/* Bubble Container */}
-                      <div className={cn(
-                        "max-w-[78%] sm:max-w-[65%] flex flex-col relative",
-                        isMe ? "items-end" : "items-start"
-                      )}>
-                        
-                        {/* Nested Quote Reply Box */}
-                        {replyData && (
-                          <div className="mb-1 px-3 py-1 rounded-xl bg-white/10 border-l-2 border-primary-400 text-[10px] text-zinc-300 max-w-full truncate">
-                            <span className="font-semibold text-primary-300">@{replyData.username}: </span>
-                            <span className="italic">{replyData.content}</span>
+                      <div
+                        className={cn(
+                          'group relative flex items-end gap-2.5',
+                          isMe ? 'justify-end' : 'justify-start',
+                          isLastInStack ? 'mb-3.5' : 'mb-0.5'
+                        )}
+                      >
+                        {/* Incoming Avatar */}
+                        {!isMe && (
+                          <div className="mb-0.5 w-7 shrink-0">
+                            {isLastInStack ? (
+                              <ProfileAvatar profile={msg.sender} className="h-7 w-7 rounded-full cursor-pointer" />
+                            ) : (
+                              <div className="w-7" />
+                            )}
                           </div>
                         )}
 
-                        {/* Image Message */}
-                        {msg.image_url && (
-                          <div className="rounded-2xl overflow-hidden border border-white/10 my-1 max-w-xs shadow-md">
-                            <img src={msg.image_url} alt="" className="w-full h-auto object-cover" />
-                          </div>
-                        )}
+                        {/* Message Bubble Stack */}
+                        <div
+                          className={cn(
+                            'relative flex max-w-[80%] flex-col sm:max-w-[66%]',
+                            isMe ? 'items-end' : 'items-start'
+                          )}
+                        >
+                          {/* Sender Display Name in Clan Threads */}
+                          {!isMe && activeConv.type === 'clan' && isFirstInStack && msg.sender && (
+                            <span className="mb-1 ml-1 text-[11px] font-medium text-white/45">
+                              {getDisplayName(msg.sender)}
+                            </span>
+                          )}
 
-                        {/* GIF Message */}
-                        {msg.gif_url && (
-                          <div className="rounded-2xl overflow-hidden border border-white/10 my-1 max-w-[160px] shadow-md">
-                            <img src={msg.gif_url} alt="GIF" className="w-full h-auto object-cover" />
-                          </div>
-                        )}
+                          {msg.is_deleted ? (
+                            <div className="rounded-[20px] bg-white/[0.04] px-4 py-2 text-[13px] italic text-white/38">
+                              Message unsent
+                            </div>
+                          ) : (
+                            <>
+                              {/* Reply Quote */}
+                              {replyData && (
+                                <div className="mb-1 max-w-full truncate rounded-[14px] bg-white/[0.06] px-3 py-1.5 text-[11.5px] text-white/60">
+                                  <span className="font-semibold text-[#5eead4]">
+                                    {getDisplayName({ username: replyData.username, full_name: replyData.full_name })}:{' '}
+                                  </span>
+                                  <span>{replyData.content}</span>
+                                </div>
+                              )}
 
-                        {/* Voice Message */}
-                        {msg.audio_url && (
-                          <VoiceMessagePlayer audioUrl={msg.audio_url} isMe={isMe} />
-                        )}
+                              {/* Image Attachment */}
+                              {msg.image_url && (
+                                <div className="my-1 max-w-xs overflow-hidden rounded-[22px] bg-black/40">
+                                  <img src={msg.image_url} alt="" className="h-auto w-full object-cover" />
+                                </div>
+                              )}
 
-                        {/* Shared Post or Anime Card */}
-                        {msg.content && msg.content.includes('[SHADOW_SHARE]') && msg.content.includes('[/SHADOW_SHARE]') && (() => {
-                          try {
-                            const raw = msg.content.split('[SHADOW_SHARE]')[1].split('[/SHADOW_SHARE]')[0];
-                            const parsedData = JSON.parse(raw);
-                            return <SharedMediaCard data={parsedData} isMe={isMe} />;
-                          } catch (e) {
-                            return null;
-                          }
-                        })()}
+                              {/* GIF Attachment */}
+                              {msg.gif_url && (
+                                <div className="my-1 max-w-[180px] overflow-hidden rounded-[22px] bg-black/40">
+                                  <img src={msg.gif_url} alt="GIF" className="h-auto w-full object-cover" />
+                                </div>
+                              )}
 
-                        {/* Text Message Bubble (Instagram Direct Styling) */}
-                        {msg.content && (!msg.content.includes('[SHADOW_SHARE]') || !msg.content.includes('[/SHADOW_SHARE]')) && (
+                              {/* Voice Note */}
+                              {msg.audio_url && (
+                                <VoiceMessagePlayer audioUrl={msg.audio_url} isMe={isMe} />
+                              )}
+
+                              {/* Shared Post / Anime Card */}
+                              {msg.content && msg.content.includes('[SHADOW_SHARE]') && msg.content.includes('[/SHADOW_SHARE]') && (() => {
+                                try {
+                                  const raw = msg.content.split('[SHADOW_SHARE]')[1].split('[/SHADOW_SHARE]')[0];
+                                  const parsedData = JSON.parse(raw);
+                                  return <SharedMediaCard data={parsedData} isMe={isMe} />;
+                                } catch {
+                                  return null;
+                                }
+                              })()}
+
+                              {/* Text Bubble */}
+                              {msg.content && (!msg.content.includes('[SHADOW_SHARE]') || !msg.content.includes('[/SHADOW_SHARE]')) && (
+                                <div
+                                  onDoubleClick={() => handleHeartReaction(msg.id)}
+                                  className={cn(
+                                    'relative select-text px-4 py-2.5 text-[14px] leading-relaxed transition-transform active:scale-[0.99]',
+                                    isMe
+                                      ? cn(
+                                          'bg-white text-[#09090b] font-medium rounded-[22px]',
+                                          isLastInStack && 'rounded-br-[6px]'
+                                        )
+                                      : cn(
+                                          'bg-white/[0.08] text-white/95 rounded-[22px]',
+                                          isLastInStack && 'rounded-bl-[6px]'
+                                        )
+                                  )}
+                                >
+                                  {msg.content}
+
+                                  {heartCount > 0 && (
+                                    <span className="absolute -right-1.5 -bottom-2.5 flex h-6 min-w-[24px] items-center justify-center gap-0.5 rounded-full bg-[#18181e] px-1.5 text-[10.5px] font-semibold text-rose-400 shadow-[0_4px_12px_rgba(0,0,0,0.5)]">
+                                      <KagemiIcon name="heart" size={11} active />
+                                      {heartCount > 1 && <span>{heartCount}</span>}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          )}
+
+                          {/* Timestamp, Edited flag & Read Receipt on Last Bubble in Stack */}
+                          {isLastInStack && !msg.is_deleted && (
+                            <div
+                              className={cn(
+                                'mt-1 flex items-center gap-1 px-1 text-[10.5px] text-white/35 tabular-nums',
+                                isMe ? 'justify-end' : 'justify-start'
+                              )}
+                            >
+                              {msg.edited_at && <span>edited ·</span>}
+                              <span>{format(msgDate, 'h:mm a')}</span>
+                              {isMe && !String(msg.id).startsWith('temp-') && (
+                                <KagemiIcon
+                                  name={isSeen ? 'check-all' : 'check'}
+                                  size={12}
+                                  className={isSeen ? 'text-[#5eead4]' : 'text-white/38'}
+                                />
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Subtle Hover Actions */}
+                        {!msg.is_deleted && (
                           <div
-                            onDoubleClick={() => handleHeartReaction(msg.id)}
                             className={cn(
-                              "text-xs sm:text-sm px-4 py-2.5 leading-relaxed relative select-text transition-transform active:scale-[0.99]",
-                              isMe 
-                                ? "bg-gradient-to-r from-violet-600 to-indigo-600 text-white rounded-[22px] rounded-br-[4px] shadow-sm"
-                                : "bg-[#262626] text-white border border-white/[0.06] rounded-[22px] rounded-bl-[4px] shadow-sm"
+                              'flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100',
+                              isMe ? 'order-first' : 'order-last'
                             )}
                           >
-                            {msg.content}
-
-                            {/* Floating Heart Reaction Badge */}
-                            {isLiked && (
-                              <div className="absolute -bottom-2 -right-1 bg-[#1a1a24] border border-white/15 rounded-full px-1.5 py-0.5 text-[11px] shadow-lg flex items-center justify-center animate-in zoom-in-75 duration-150">
-                                ❤️
-                              </div>
+                            <button
+                              type="button"
+                              onClick={() => handleHeartReaction(msg.id)}
+                              aria-label="React with heart"
+                              title="Heart"
+                              className={cn(
+                                'flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] cursor-pointer',
+                                isLiked ? 'text-rose-400' : 'text-white/45 hover:text-rose-400'
+                              )}
+                            >
+                              <KagemiIcon name="heart" size={14} active={isLiked} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMessageId(null);
+                                setReplyingTo(msg);
+                                document.getElementById('chat-composer-input')?.focus();
+                              }}
+                              aria-label="Reply"
+                              title="Reply"
+                              className="flex h-7 w-7 items-center justify-center rounded-full text-white/45 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                            >
+                              <CornerUpLeft size={14} />
+                            </button>
+                            {msg.content && !msg.content.includes('[SHADOW_SHARE]') && (
+                              <button
+                                type="button"
+                                onClick={() => copyMessage(msg.content)}
+                                aria-label="Copy text"
+                                title="Copy"
+                                className="flex h-7 w-7 items-center justify-center rounded-full text-white/45 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                              >
+                                <Copy size={13} />
+                              </button>
+                            )}
+                            {msg.sender_id === user.id && msg.content && !msg.content.includes('[SHADOW_SHARE]') && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReplyingTo(null);
+                                  setEditingMessageId(msg.id);
+                                  setInputMsg(msg.content);
+                                  document.getElementById('chat-composer-input')?.focus();
+                                }}
+                                aria-label="Edit message"
+                                title="Edit"
+                                className="flex h-7 w-7 items-center justify-center rounded-full text-white/45 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                              >
+                                <Pencil size={13} />
+                              </button>
+                            )}
+                            {(msg.sender_id === user.id || isLeaderOrStaff) && (
+                              <button
+                                type="button"
+                                onClick={() => deleteMessage(msg.id)}
+                                aria-label="Unsend message"
+                                title="Unsend"
+                                className="flex h-7 w-7 items-center justify-center rounded-full text-white/45 transition-colors hover:bg-rose-500/12 hover:text-rose-400 cursor-pointer"
+                              >
+                                <KagemiIcon name="trash" size={13} />
+                              </button>
                             )}
                           </div>
                         )}
                       </div>
-
-                      {/* Hover Action Menu */}
-                      <div className={cn(
-                        "opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1",
-                        isMe ? "order-first" : "order-last"
-                      )}>
-                        <button
-                          type="button"
-                          onClick={() => handleHeartReaction(msg.id)}
-                          className="w-6 h-6 rounded-full hover:bg-white/10 text-zinc-400 hover:text-red-400 flex items-center justify-center transition-colors cursor-pointer"
-                          title="Heart"
-                        >
-                          <Heart size={13} className={isLiked ? "fill-red-500 text-red-500" : ""} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReplyingTo(msg);
-                            document.getElementById('chat-composer-input')?.focus();
-                          }}
-                          className="w-6 h-6 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                          title="Reply"
-                        >
-                          ↩️
-                        </button>
-                        {(msg.sender_id === user.id || isLeaderOrStaff) && (
-                          <button
-                            type="button"
-                            onClick={() => deleteMessage(msg.id)}
-                            className="w-6 h-6 rounded-full hover:bg-red-500/10 text-zinc-400 hover:text-red-400 flex items-center justify-center transition-colors cursor-pointer"
-                            title="Delete"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
+                    </React.Fragment>
                   );
                 })
               )}
 
-              {/* Typing Indicator Bubble */}
+              {/* Subtle Typing Indicator */}
               {Object.keys(typingUsers).length > 0 && (
-                <div className="flex items-end gap-2 mb-2">
-                  <div className="bg-[#262626] border border-white/[0.06] rounded-[20px] rounded-bl-[4px] px-3.5 py-2 flex items-center gap-1">
-                    <div className="w-1.5 h-1.5 bg-zinc-400 rounded-full animate-bounce [animation-delay:-0.3s]" />
-                    <div className="w-1.5 h-1.5 bg-zinc-400 rounded-full animate-bounce [animation-delay:-0.15s]" />
-                    <div className="w-1.5 h-1.5 bg-zinc-400 rounded-full animate-bounce" />
+                <div className="mb-2 flex items-end gap-2">
+                  <div className="ml-9 flex items-center gap-1 rounded-[20px] rounded-bl-[6px] bg-white/[0.08] px-4 py-3">
+                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-white/55 [animation-delay:-0.3s]" />
+                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-white/55 [animation-delay:-0.15s]" />
+                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-white/55" />
                   </div>
                 </div>
               )}
             </div>
 
-            {/* ===================== COMPOSER BAR (Instagram Direct Style) ===================== */}
-            <div className="p-3 sm:p-4 bg-[#050508] border-t border-white/[0.06] shrink-0">
-              
-              {/* Reply Quote Banner */}
+            {/* ===================== CAPSULE COMPOSER ===================== */}
+            <div className="shrink-0 px-3 pt-2 pb-3 sm:px-5 sm:pb-4">
+              {/* Reply Quote Bar */}
               {replyingTo && (
-                <div className="flex items-center justify-between px-3 py-1.5 bg-white/5 rounded-xl text-xs text-zinc-300 mb-2 border border-white/5">
+                <div className="mb-2 flex items-center justify-between gap-2 rounded-[16px] bg-white/[0.055] px-3.5 py-2 text-[12.5px] text-white/65">
                   <span className="truncate">
-                    Replying to <b className="text-white">@{replyingTo.sender?.username || 'User'}</b>
+                    Replying to{' '}
+                    <span className="font-semibold text-white">
+                      {getDisplayName(replyingTo.sender, 'Member')}
+                    </span>
                   </span>
-                  <button onClick={() => setReplyingTo(null)} className="p-1 hover:text-white">
-                    <X size={13} />
+                  <button
+                    type="button"
+                    onClick={() => setReplyingTo(null)}
+                    aria-label="Cancel reply"
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white/45 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+                  >
+                    <KagemiIcon name="close" size={12} />
                   </button>
                 </div>
               )}
 
-              {/* Media Preview Attachment Banner */}
+              {/* Image Preview Chip */}
               {imageUrl && (
-                <div className="relative w-14 h-14 rounded-xl overflow-hidden border border-white/20 mb-2 group">
-                  <img src={imageUrl} alt="" className="w-full h-full object-cover" />
+                <div className="group relative mb-2 h-16 w-16 overflow-hidden rounded-[16px] bg-black/50">
+                  <img src={imageUrl} alt="" className="h-full w-full object-cover" />
                   <button
                     type="button"
                     onClick={() => setImageUrl('')}
-                    className="absolute inset-0 bg-black/60 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity"
+                    aria-label="Remove image"
+                    className="absolute inset-0 flex items-center justify-center bg-black/60 text-white opacity-0 transition-opacity group-hover:opacity-100 cursor-pointer"
                   >
-                    <X size={14} />
+                    <KagemiIcon name="close" size={16} />
                   </button>
                 </div>
               )}
 
-              {/* Voice Note Pending Banner */}
-              {audioBlob && (
-                <div className="flex items-center gap-2 mb-2">
-                  <VoiceMessagePlayer audioUrl={URL.createObjectURL(audioBlob)} isMe={true} />
+              {/* Editing Banner */}
+              {editingMessageId && (
+                <div className="mb-2 flex items-center justify-between gap-2 rounded-[16px] bg-white/[0.06] px-3.5 py-2 text-[12.5px] text-white/75">
+                  <span className="flex items-center gap-2 truncate">
+                    <Pencil size={13} className="shrink-0 text-[#5eead4]" />
+                    <span>Editing message</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingMessageId(null);
+                      setInputMsg('');
+                    }}
+                    aria-label="Cancel edit"
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white/45 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+                  >
+                    <KagemiIcon name="close" size={12} />
+                  </button>
+                </div>
+              )}
+
+              {/* Voice Preview Chip (leak-free memoized URL) */}
+              {audioBlob && audioPreviewUrl && (
+                <div className="mb-2 flex items-center gap-2">
+                  <VoiceMessagePlayer audioUrl={audioPreviewUrl} isMe />
                   <button
                     type="button"
                     onClick={() => setAudioBlob(null)}
-                    className="p-1.5 rounded-full bg-white/10 hover:bg-red-500/20 text-zinc-400 hover:text-red-400 transition-colors"
+                    aria-label="Discard recording"
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.08] text-white/60 transition-colors hover:bg-rose-500/15 hover:text-rose-400 cursor-pointer"
                   >
-                    <X size={14} />
+                    <KagemiIcon name="close" size={14} />
                   </button>
                 </div>
               )}
 
-              {/* GIF Selector Tray */}
+              {/* Frosted GIF Tray */}
               <AnimatePresence>
                 {showGifTray && (
                   <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="bg-[#121218] border border-white/10 rounded-2xl p-3 mb-2 space-y-2 overflow-hidden shadow-2xl"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 6 }}
+                    transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
+                    className="mb-2.5 space-y-2.5 overflow-hidden rounded-[24px] bg-[#14141a]/95 p-3.5 shadow-[0_18px_48px_rgba(0,0,0,0.65)] backdrop-blur-2xl"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-white">GIFs & Stickers</span>
-                      <button onClick={() => setShowGifTray(false)} className="text-zinc-400 hover:text-white p-1">
-                        <X size={14} />
+                    <div className="flex items-center justify-between px-0.5">
+                      <span className="text-[13px] font-semibold text-white">GIFs</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowGifTray(false)}
+                        className="flex h-7 w-7 items-center justify-center rounded-full text-white/45 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+                      >
+                        <KagemiIcon name="close" size={13} />
                       </button>
                     </div>
                     <input
@@ -1790,58 +2301,68 @@ export default function ChatSystem() {
                         fetchGifs(e.target.value);
                       }}
                       placeholder="Search anime GIFs..."
-                      className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none"
+                      className="h-9 w-full rounded-full bg-white/[0.06] px-4 text-[12.5px] text-white placeholder-white/38 outline-none focus:bg-white/[0.1]"
                     />
-                    <div className="grid grid-cols-4 gap-1.5 max-h-40 overflow-y-auto no-scrollbar">
+                    <div className="grid max-h-44 grid-cols-4 gap-2 overflow-y-auto overscroll-contain custom-scrollbar">
                       {gifResults.map(g => (
-                        <img
+                        <button
                           key={g.id}
-                          src={g.preview}
-                          alt="gif"
+                          type="button"
                           onClick={() => handleSendMessage(undefined, g.url)}
-                          className="w-full aspect-square object-cover rounded-lg cursor-pointer hover:opacity-80 transition-opacity"
-                        />
+                          className="aspect-square overflow-hidden rounded-[12px] bg-black/40 transition-transform hover:scale-[1.03] cursor-pointer"
+                        >
+                          <img src={g.preview} alt="GIF" className="h-full w-full object-cover" />
+                        </button>
                       ))}
                     </div>
                   </motion.div>
                 )}
               </AnimatePresence>
 
-              {/* Instagram Direct All-In-One Capsule Input */}
+              {/* Recording Bar vs Standard Capsule */}
               {isRecording ? (
-                <div className="flex items-center gap-3 px-4 py-2.5 bg-red-950/40 border border-red-500/30 rounded-full">
-                  <span className="text-xs font-mono font-bold text-red-400">
+                <div className="flex h-12 items-center gap-3 rounded-full bg-rose-500/[0.14] px-4">
+                  <span className="text-[12.5px] font-semibold text-rose-300 tabular-nums">
                     {String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:{String(recordingSeconds % 60).padStart(2, '0')}
                   </span>
-                  <div className="flex-1 flex items-center justify-center gap-1 h-5 overflow-hidden">
+                  <div className="flex h-6 flex-1 items-center justify-center gap-1 overflow-hidden">
                     {liveWaveform.map((h, i) => (
-                      <div key={i} className="w-1 bg-red-400 rounded-full" style={{ height: `${h}%` }} />
+                      <div key={i} className="w-1 rounded-full bg-rose-300/85" style={{ height: `${h}%` }} />
                     ))}
                   </div>
-                  <button type="button" onClick={cancelRecording} className="text-zinc-400 hover:text-red-400 p-1">
-                    <Trash2 size={16} />
+                  <button
+                    type="button"
+                    onClick={cancelRecording}
+                    aria-label="Cancel recording"
+                    className="flex h-8 w-8 items-center justify-center rounded-full text-white/60 transition-colors hover:bg-white/10 hover:text-rose-300 cursor-pointer"
+                  >
+                    <KagemiIcon name="trash" size={16} />
                   </button>
                   <button
                     type="button"
                     onClick={stopRecording}
-                    className="px-3 py-1 rounded-full bg-red-500 hover:bg-red-600 text-white text-xs font-bold"
+                    className="h-8 rounded-full bg-white px-4 text-[12.5px] font-semibold text-[#09090b] cursor-pointer"
                   >
                     Done
                   </button>
                 </div>
               ) : (
-                <form 
+                <form
                   onSubmit={(e) => handleSendMessage(e)}
-                  className="bg-[#1a1a24] border border-white/10 rounded-full px-3 py-1.5 flex items-center gap-2 focus-within:border-primary-500/50 transition-colors shadow-inner"
+                  className="flex min-h-[50px] items-center gap-2 rounded-full bg-white/[0.06] px-2.5 py-1.5 transition-colors focus-within:bg-white/[0.095]"
                 >
-                  {/* Photo / Image Icon Button */}
                   <button
                     type="button"
                     onClick={() => document.getElementById('chat-image-file-input')?.click()}
-                    className="w-8 h-8 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-                    title="Attach Image"
+                    aria-label="Attach image"
+                    title="Attach image"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/55 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
                   >
-                    {uploadingImage ? <Loader2 size={16} className="animate-spin text-primary-400" /> : <ImageIcon size={18} />}
+                    {uploadingImage ? (
+                      <Loader2 size={17} className="animate-spin text-[#5eead4]" />
+                    ) : (
+                      <ImageIcon size={18} />
+                    )}
                   </button>
                   <input
                     id="chat-image-file-input"
@@ -1851,7 +2372,6 @@ export default function ChatSystem() {
                     onChange={handleImageUpload}
                   />
 
-                  {/* Text Input */}
                   <input
                     id="chat-composer-input"
                     type="text"
@@ -1861,31 +2381,30 @@ export default function ChatSystem() {
                       if (handleMentionKeyDown(e)) return;
                     }}
                     placeholder="Message..."
-                    className="flex-1 bg-transparent border-0 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none"
+                    className="flex-1 bg-transparent text-[14px] text-white placeholder-white/38 outline-none"
                   />
 
-                  {/* Right Action Buttons */}
                   {inputMsg.trim().length > 0 || imageUrl || audioBlob ? (
                     <button
                       type="submit"
                       disabled={uploadingImage}
-                      className="px-3 py-1 text-sm font-bold text-primary-400 hover:text-primary-300 active:scale-95 transition-all cursor-pointer"
+                      className="flex h-9 items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-semibold text-[#09090b] transition-transform hover:bg-white/90 active:scale-95 disabled:opacity-50 cursor-pointer"
                     >
-                      Send
+                      <KagemiIcon name="send" size={14} active />
+                      <span>Send</span>
                     </button>
                   ) : (
-                    <div className="flex items-center gap-1">
-                      {/* Voice Note Button */}
+                    <div className="flex items-center gap-0.5">
                       <button
                         type="button"
                         onClick={startRecording}
-                        className="w-8 h-8 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                        title="Voice Note"
+                        aria-label="Voice note"
+                        title="Voice note"
+                        className="flex h-9 w-9 items-center justify-center rounded-full text-white/55 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
                       >
-                        <Mic size={18} />
+                        <KagemiIcon name="mic" size={18} />
                       </button>
 
-                      {/* GIF / Sticker Button */}
                       <button
                         type="button"
                         onClick={() => {
@@ -1893,20 +2412,21 @@ export default function ChatSystem() {
                           setShowGifTray(next);
                           if (next && gifResults.length === 0) fetchGifs(gifQuery);
                         }}
-                        className="w-8 h-8 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                        aria-label="GIFs"
                         title="GIFs"
+                        className="flex h-9 w-9 items-center justify-center rounded-full text-white/55 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
                       >
                         <Smile size={18} />
                       </button>
 
-                      {/* Instagram Instant Heart Button */}
                       <button
                         type="button"
                         onClick={sendHeartMessage}
-                        className="w-8 h-8 rounded-full hover:bg-white/10 text-red-500 flex items-center justify-center transition-all hover:scale-110 active:scale-90 cursor-pointer"
-                        title="Send Heart"
+                        aria-label="Send heart"
+                        title="Send heart"
+                        className="flex h-9 w-9 items-center justify-center rounded-full text-rose-400 transition-transform hover:scale-110 hover:bg-white/[0.08] active:scale-90 cursor-pointer"
                       >
-                        <Heart size={18} className="fill-red-500 text-red-500" />
+                        <KagemiIcon name="heart" size={18} active />
                       </button>
                     </div>
                   )}
@@ -1915,89 +2435,121 @@ export default function ChatSystem() {
             </div>
           </>
         ) : (
-          /* Empty Chat Placeholder (Instagram Direct Style) */
-          <div className="flex-1 flex flex-col items-center justify-center text-center p-8 select-none">
-            <div className="w-20 h-20 rounded-full border border-white/15 flex items-center justify-center text-white mb-4 shadow-2xl bg-white/[0.04]">
-              <MessageSquare size={36} className="text-zinc-300" />
-            </div>
-            <h3 className="text-lg font-bold text-white mb-1">Your Messages</h3>
-            <p className="text-xs text-zinc-400 max-w-xs mb-5">
-              Send private photos and messages to a friend or clan member.
+          /* Unboxed Empty Thread State */
+          <div className="flex flex-1 flex-col items-center justify-center p-10 text-center select-none">
+            <KagemiIcon name="message" size={52} className="mb-4 text-[#f3e6cc]/75" />
+            <h3 className="mb-1.5 text-[22px] font-semibold tracking-tight text-white">
+              Your Messages
+            </h3>
+            <p className="mb-6 max-w-xs text-[14px] leading-relaxed text-white/48">
+              Choose a conversation or start a new private thread with someone on Kagemi.
             </p>
             <button
+              type="button"
               onClick={() => {
                 playGummyTap();
                 setShowNewChatModal(true);
               }}
-              className="px-5 py-2.5 rounded-full bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold transition-all shadow-lg active:scale-95 cursor-pointer"
+              className="h-10 rounded-full bg-white px-6 text-[13.5px] font-semibold text-[#09090b] transition-transform hover:bg-white/90 active:scale-95 cursor-pointer"
             >
-              Send Message
+              New message
             </button>
           </div>
         )}
-      </div>
+      </section>
 
-      {/* ===================== NEW CHAT MODAL ===================== */}
-      <AnimatePresence>
-        {showNewChatModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-            <motion.div
-              initial={{ scale: 0.96, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.96, opacity: 0 }}
-              className="w-full max-w-sm bg-[#121218] border border-white/10 rounded-3xl p-5 shadow-2xl space-y-4"
-            >
-              <div className="flex items-center justify-between pb-2 border-b border-white/5">
-                <span className="text-sm font-bold text-white">New Message</span>
-                <button
-                  onClick={() => setShowNewChatModal(false)}
-                  className="w-7 h-7 rounded-full bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center"
+      {/* ===================== PORTALED NEW CHAT MODAL ===================== */}
+      {typeof window !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {showNewChatModal && (
+              <div className="fixed inset-0 z-[100010] flex items-center justify-center bg-black/75 p-4 backdrop-blur-xl font-sans overscroll-contain">
+                <div className="absolute inset-0" onClick={() => setShowNewChatModal(false)} />
+                <motion.div
+                  initial={{ scale: 0.96, opacity: 0, y: 10 }}
+                  animate={{ scale: 1, opacity: 1, y: 0 }}
+                  exit={{ scale: 0.96, opacity: 0, y: 10 }}
+                  transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+                  className="relative z-10 w-full max-w-sm space-y-4 rounded-[30px] bg-[#101015]/95 p-6 shadow-[0_28px_80px_rgba(0,0,0,0.8)] backdrop-blur-2xl"
                 >
-                  <X size={14} />
-                </button>
-              </div>
-
-              <div className="relative">
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
-                <input
-                  type="text"
-                  value={searchUserQuery}
-                  onChange={e => handleSearchUsers(e.target.value)}
-                  placeholder="Search user by username..."
-                  className="w-full bg-white/5 border border-white/10 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="max-h-56 overflow-y-auto no-scrollbar space-y-1">
-                {isSearching ? (
-                  <div className="text-center py-6 text-zinc-500 text-xs">Searching...</div>
-                ) : searchResults.length === 0 ? (
-                  <div className="text-center py-6 text-zinc-500 text-xs">
-                    {searchUserQuery ? 'No users found' : 'Search for a username to start chatting'}
-                  </div>
-                ) : (
-                  searchResults.map(u => (
-                    <div
-                      key={u.id}
-                      onClick={() => startDirectChat(u)}
-                      className="p-2.5 hover:bg-white/10 rounded-2xl flex items-center justify-between cursor-pointer transition-colors"
-                    >
-                      <div className="flex items-center gap-3">
-                        <ProfileAvatar profile={u} className="w-10 h-10 rounded-full" />
-                        <div>
-                          <p className="text-xs font-semibold text-white">{u.username}</p>
-                          {u.title && <p className="text-[10px] text-zinc-400">{u.title}</p>}
-                        </div>
-                      </div>
-                      <span className="text-xs font-semibold text-primary-400">Chat</span>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <KagemiIcon name="message" size={22} active className="text-[#f3e6cc]" />
+                      <h3 className="text-[18px] font-semibold tracking-tight text-white">
+                        New message
+                      </h3>
                     </div>
-                  ))
-                )}
+                    <button
+                      type="button"
+                      onClick={() => setShowNewChatModal(false)}
+                      aria-label="Close"
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-white/60 transition-colors hover:bg-white/[0.14] hover:text-white cursor-pointer"
+                    >
+                      <KagemiIcon name="close" size={14} />
+                    </button>
+                  </div>
+
+                  <div className="relative flex items-center">
+                    <span className="pointer-events-none absolute left-4 text-white/38">
+                      <KagemiIcon name="search" size={15} />
+                    </span>
+                    <input
+                      type="text"
+                      value={searchUserQuery}
+                      onChange={e => handleSearchUsers(e.target.value)}
+                      placeholder="Search by name or @username..."
+                      autoFocus
+                      className="h-11 w-full rounded-full bg-white/[0.06] pl-11 pr-4 text-[13.5px] text-white placeholder-white/38 outline-none focus:bg-white/[0.1]"
+                    />
+                  </div>
+
+                  <div className="max-h-64 space-y-1 overflow-y-auto overscroll-contain custom-scrollbar">
+                    {isSearching ? (
+                      <div className="flex items-center justify-center gap-2 py-8 text-[13px] text-white/45">
+                        <Loader2 className="h-4 w-4 animate-spin text-[#5eead4]" />
+                        <span>Searching...</span>
+                      </div>
+                    ) : searchResults.length === 0 ? (
+                      <div className="py-8 text-center text-[13px] text-white/42">
+                        {searchUserQuery ? 'No members found.' : 'Type a name to start chatting.'}
+                      </div>
+                    ) : (
+                      searchResults.map(u => {
+                        const t = getUserTitle(u);
+                        return (
+                          <button
+                            key={u.id}
+                            type="button"
+                            onClick={() => startDirectChat(u)}
+                            className="flex w-full items-center justify-between gap-3 rounded-[20px] p-2.5 text-left transition-colors hover:bg-white/[0.08] cursor-pointer"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <ProfileAvatar profile={u} className="h-10 w-10 shrink-0 rounded-full" />
+                              <div className="min-w-0">
+                                <p className="truncate text-[13.5px] font-semibold text-white">
+                                  {getDisplayName(u)}
+                                </p>
+                                {t && (
+                                  <div className="mt-0.5">
+                                    <UserTitleBadge user={u} />
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            <span className="shrink-0 rounded-full bg-white/[0.08] px-3 py-1 text-[11.5px] font-semibold text-[#f3e6cc]">
+                              Chat
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </motion.div>
               </div>
-            </motion.div>
-          </div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </div>
   );
 }

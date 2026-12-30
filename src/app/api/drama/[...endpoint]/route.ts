@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   getBlakiteLiveAction,
-  getBlakiteStreamUrl,
-  cleanHindiTitle
 } from '@/lib/blakite';
+import { getChitroboxTrending } from '@/lib/kagemiApi';
+import { resolveFlixBundle } from '@/lib/extractors/flixServerEngine';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,8 +11,8 @@ export const maxDuration = 30;
 
 const TMDB_API_KEY = '1cf50e6248dc270629e802686245c2c8';
 const TMDB_BASE = 'https://api.themoviedb.org/3';
-const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w500';
-const TMDB_BACKDROP_BASE = 'https://image.tmdb.org/t/p/original';
+const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w342';
+const TMDB_BACKDROP_BASE = 'https://image.tmdb.org/t/p/w1280';
 
 // In-memory cache with 15-minute TTL
 const memoryCache = new Map<string, { data: any; expiry: number }>();
@@ -140,7 +140,10 @@ function mapTmdbToCard(item: any, forceType?: string): any {
     episode: item.number_of_episodes ? `${item.number_of_episodes} EPS` : (isMovie ? 'Movie' : 'Series'),
     score: rating,
     isHindi,
-    audio: isHindi ? 'Hindi Dub' : (category === 'drama' ? 'ENG Sub / OG' : 'English / Multi')
+    audio: isHindi ? 'Hindi Dub' : (category === 'drama' ? 'ENG Sub / OG' : 'English / Multi'),
+    popularity: typeof item.popularity === 'number' ? Math.round(item.popularity * 10) / 10 : 0,
+    voteCount: typeof item.vote_count === 'number' ? item.vote_count : 0,
+    releaseDate: dateStr || undefined
   };
 }
 
@@ -188,7 +191,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ endp
         topKdramas,
         airingTodayTv,
         nowPlayingMovies,
-        blakiteLiveAction
+        blakiteLiveAction,
+        kagemiTrending
       ] = await Promise.all([
         fetchTmdb('/discover/tv', { with_original_language: 'ko', without_genres: EXCLUDE_NON_SCRIPTED, 'vote_count.gte': 15, sort_by: 'popularity.desc' }).catch(() => ({ results: [] })),
         fetchTmdb('/discover/tv', { with_original_language: 'zh', without_genres: EXCLUDE_NON_SCRIPTED, 'vote_count.gte': 10, sort_by: 'popularity.desc' }).catch(() => ({ results: [] })),
@@ -202,28 +206,79 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ endp
         fetchTmdb('/discover/tv', { with_original_language: 'ko', without_genres: EXCLUDE_NON_SCRIPTED, 'vote_count.gte': 80, sort_by: 'vote_average.desc' }).catch(() => ({ results: [] })),
         fetchTmdb('/tv/airing_today', { page: 1 }).catch(() => ({ results: [] })),
         fetchTmdb('/movie/now_playing', { page: 1 }).catch(() => ({ results: [] })),
-        getBlakiteLiveAction(1, 40).catch(() => ({ results: [] }))
+        getBlakiteLiveAction(1, 40).catch(() => ({ results: [] })),
+        getChitroboxTrending().catch(() => null)
       ]);
+
+      // Build normalized real-time momentum lookup sets from TMDB trending + Kagemi API
+      const normalizeTitle = (s: string) =>
+        (s || '').toLowerCase().replace(/\[[^\]]*\]/g, ' ').replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+      const trendingIds = new Set<string>(
+        (trending.results || []).map((it: any) => String(it.id))
+      );
+      const freshIds = new Set<string>([
+        ...(airingTodayTv.results || []).map((it: any) => String(it.id)),
+        ...(nowPlayingMovies.results || []).map((it: any) => String(it.id)),
+      ]);
+      const kagemiTrendingNorms = new Set<string>(
+        [
+          ...(kagemiTrending?.hotSearches || []),
+          ...(kagemiTrending?.trendingTitles || []),
+        ]
+          .map(normalizeTitle)
+          .filter((t) => t.length >= 3)
+      );
+
+      const enrichMomentum = (card: any) => {
+        if (!card) return null;
+        const norm = normalizeTitle(card.title || '');
+        const matchesLiveSignal = norm.length >= 3 && (
+          kagemiTrendingNorms.has(norm) ||
+          Array.from(kagemiTrendingNorms).some((sig) => sig.length >= 4 && (norm.includes(sig) || sig.includes(norm)))
+        );
+        return {
+          ...card,
+          isTrending: Boolean(card.isTrending || trendingIds.has(String(card.id)) || matchesLiveSignal),
+          isFresh: Boolean(card.isFresh || freshIds.has(String(card.id))),
+          momentumBoost: (matchesLiveSignal ? 12 : 0) + (trendingIds.has(String(card.id)) ? 6 : 0),
+        };
+      };
 
       // Synchronize Recent Updates (interleave latest TV episodes and latest Movies together)
       const mappedRecentTv = (airingTodayTv.results || []).map((item: any) => {
         const c = mapTmdbToCard(item);
-        if (c) c.episode = 'New Ep';
-        return c;
+        if (c) {
+          c.episode = 'New Ep';
+          c.isFresh = true;
+        }
+        return enrichMomentum(c);
       }).filter(Boolean);
 
-      const mappedRecentMovies = (nowPlayingMovies.results || []).map((item: any) => mapTmdbToCard(item, 'Movie')).filter(Boolean);
+      const mappedRecentMovies = (nowPlayingMovies.results || []).map((item: any) => {
+        const c = mapTmdbToCard(item, 'Movie');
+        if (c) c.isFresh = true;
+        return enrichMomentum(c);
+      }).filter(Boolean);
 
       const syncedRecentUpdates: any[] = [];
+      const seenRecent = new Set<string>();
       const maxLen = Math.max(mappedRecentTv.length, mappedRecentMovies.length);
       for (let i = 0; i < maxLen; i++) {
-        if (mappedRecentTv[i]) syncedRecentUpdates.push(mappedRecentTv[i]);
-        if (mappedRecentMovies[i]) syncedRecentUpdates.push(mappedRecentMovies[i]);
-        if (syncedRecentUpdates.length >= 20) break;
+        const tv = mappedRecentTv[i];
+        const mv = mappedRecentMovies[i];
+        if (tv && !seenRecent.has(tv.id)) {
+          seenRecent.add(tv.id);
+          syncedRecentUpdates.push(tv);
+        }
+        if (mv && !seenRecent.has(mv.id)) {
+          seenRecent.add(mv.id);
+          syncedRecentUpdates.push(mv);
+        }
+        if (syncedRecentUpdates.length >= 24) break;
       }
 
       // Live action Hindi Dubbed series and movies from Blakite source (Squid Game, Move to Heaven, Train to Busan, Weak Hero, etc.)
-      const liveActionHindi = blakiteLiveAction?.results || [];
+      const liveActionHindi = (blakiteLiveAction?.results || []).map(enrichMomentum).filter(Boolean);
 
       // Bollywood Hindi movies from TMDB
       const bollywoodHindi = (bollywood.results || [])
@@ -234,7 +289,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ endp
             card.isHindi = true;
             card.audio = 'Hindi / Multi';
           }
-          return card;
+          return enrichMomentum(card);
         })
         .filter(Boolean)
         .slice(0, 18);
@@ -242,60 +297,66 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ endp
       // Unified Hindi Dubbed Spotlight: Blakite live action series + Bollywood blockbusters
       const allHindiSpotlight = [...liveActionHindi, ...bollywoodHindi];
 
+      const mapList = (list: any[], forceType?: string, limit = 18) =>
+        (list || [])
+          .map((item: any) => enrichMomentum(mapTmdbToCard(item, forceType)))
+          .filter(Boolean)
+          .slice(0, limit);
+
       const sections = [
         {
           title: 'Recent Updates',
-          items: syncedRecentUpdates.length > 0 ? syncedRecentUpdates : (trending.results || []).map((item: any) => mapTmdbToCard(item)).slice(0, 18),
+          items: syncedRecentUpdates.length > 0 ? syncedRecentUpdates : mapList(trending.results, undefined, 20),
           query: 'recent'
         },
         {
           title: 'Trending Asian Dramas',
-          items: (trending.results || []).map((item: any) => mapTmdbToCard(item)).filter(Boolean).slice(0, 18),
+          items: mapList(trending.results),
           query: 'kdrama'
         },
         {
           title: 'Blockbuster Movies',
-          items: (movies.results || []).map((item: any) => mapTmdbToCard(item, 'Movie')).filter(Boolean).slice(0, 18),
+          items: mapList(movies.results, 'Movie'),
           query: 'movies'
         },
         {
           title: 'Popular Turkish Dramas (Dizi)',
-          items: (turkishDramas.results || []).map((item: any) => mapTmdbToCard(item)).filter(Boolean).slice(0, 18),
+          items: mapList(turkishDramas.results),
           query: 'turkey'
         },
         {
           title: 'Binge-Worthy Web Series',
-          items: (series.results || []).map((item: any) => mapTmdbToCard(item)).filter(Boolean).slice(0, 18),
+          items: mapList(series.results),
           query: 'series'
         },
         {
           title: 'Popular Korean Dramas (K-Drama)',
-          items: (kdramas.results || []).map((item: any) => mapTmdbToCard(item)).filter(Boolean).slice(0, 18),
+          items: mapList(kdramas.results),
           query: 'korea'
         },
         {
           title: 'Top Chinese Dramas (C-Drama)',
-          items: (cdramas.results || []).map((item: any) => mapTmdbToCard(item)).filter(Boolean).slice(0, 18),
+          items: mapList(cdramas.results),
           query: 'china'
         },
         {
           title: 'Japanese Live Action & J-Dramas',
-          items: (jdramas.results || []).map((item: any) => mapTmdbToCard(item)).filter(Boolean).slice(0, 18),
+          items: mapList(jdramas.results),
           query: 'japan'
         },
         {
           title: 'Bollywood Hits & Cinema',
-          items: (bollywood.results || []).map((item: any) => mapTmdbToCard(item, 'Movie')).filter(Boolean).slice(0, 18),
+          items: mapList(bollywood.results, 'Movie'),
           query: 'bollywood'
         },
         {
           title: 'Hollywood Hits & Blockbusters',
-          items: (hollywood.results || []).map((item: any) => mapTmdbToCard(item, 'Movie')).filter(Boolean).slice(0, 18),
+          items: mapList(hollywood.results, 'Movie'),
           query: 'hollywood'
         },
         {
           title: 'Critically Acclaimed Masterpieces',
-          items: (topKdramas.results || []).map((item: any) => mapTmdbToCard(item)).filter(Boolean).slice(0, 18),
+          items: mapList(topKdramas.results),
           query: 'top'
         }
       ];
@@ -308,9 +369,35 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ endp
         });
       }
 
-      const result = { sections: sections.filter(s => s.items.length > 0) };
-      setCached(cacheKey, result, 900);
-      return NextResponse.json(result);
+      const validSections = sections.filter(s => s.items.length > 0);
+      const uniqueIds = new Set<string>();
+      for (const s of validSections) {
+        for (const it of s.items) {
+          if (it?.id) uniqueIds.add(String(it.id));
+        }
+      }
+
+      const hotSignals = (kagemiTrending?.hotSearches || [])
+        .map((s) => s.replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim())
+        .filter((s) => s.length >= 2)
+        .filter((s, idx, arr) => arr.indexOf(s) === idx)
+        .slice(0, 6);
+
+      const result = {
+        sections: validSections,
+        meta: {
+          updatedAt: new Date().toISOString(),
+          hotSignals,
+          liveSourceActive: Boolean(kagemiTrending),
+          totalUniqueTitles: uniqueIds.size,
+        },
+      };
+      setCached(cacheKey, result, 600);
+      return NextResponse.json(result, {
+        headers: {
+          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=900',
+        },
+      });
     }
 
     // ── 2. DRAMAS: Dedicated Asian Drama Catalog (K-Drama, C-Drama, J-Drama, Thai) ──
@@ -571,7 +658,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ endp
         hasNextPage: false
       };
       setCached(cacheKey, result, 600);
-      return NextResponse.json(result);
+      return NextResponse.json(result, {
+        headers: {
+          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=900',
+        },
+      });
     }
 
     // ── 6.5. TRAILER: On-Demand Official Trailer Resolver ──
@@ -1050,6 +1141,19 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ endp
         || (mediaData.created_by || [])[0]?.name
         || '';
 
+      const producerSeen = new Set<string>();
+      const producers: string[] = [];
+      for (const c of mediaData.credits?.crew || []) {
+        const job = String(c?.job || '').toLowerCase();
+        const name = String(c?.name || '').trim();
+        if (!name || producerSeen.has(name.toLowerCase())) continue;
+        if (job === 'producer' || job === 'executive producer' || job === 'co-executive producer') {
+          producerSeen.add(name.toLowerCase());
+          producers.push(name);
+        }
+        if (producers.length >= 6) break;
+      }
+
       const result = {
         id: String(mediaData.id),
         slug: String(mediaData.id),
@@ -1070,6 +1174,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ endp
         releaseDate: mediaData.release_date || mediaData.first_air_date || '',
         runtime: mediaData.runtime ? `${mediaData.runtime} min` : undefined,
         studios,
+        producers,
         director,
         trailer,
         country,
@@ -1146,340 +1251,33 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ endp
         } catch { }
       }
 
-      const resolvedImdbId = imdbIdParam || mediaMeta?.external_ids?.imdb_id || mediaMeta?.imdb_id || (/^tt\d+$/i.test(id) ? id : '');
-      const superTarget = resolvedImdbId || id;
-
-      // Helper: check if Super Player is available for this title
-      const checkSuperPlayerAvailable = async (target: string): Promise<boolean> => {
-        if (!target || !/^tt\d+$/i.test(target)) return false;
-        const ck = `super_srv_check_${target}`;
-        const cached = getCached<boolean>(ck);
-        if (cached !== null) return cached;
-
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 4500);
-          const res = await fetch(`https://slast430did.com/play/${target}`, {
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-              'Referer': 'https://hdmoviescloud.com/'
-            },
-            signal: controller.signal
-          });
-          clearTimeout(timeoutId);
-          if (!res.ok) {
-            setCached(ck, false, 900);
-            return false;
-          }
-          const html = await res.text();
-          const isAvail = html.includes('let p3 =') || html.includes('HDVBPlayer');
-          setCached(ck, isAvail, 1800);
-          return isAvail;
-        } catch {
-          // If check times out on a valid IMDb ID, fallback to true so we don't break playback
-          return /^tt\d+$/i.test(target);
-        }
-      };
-
-      // Fast async helper for hindidrama servers (Asian dramas & movies Hindi dubbed)
-      const fetchHindiDramaServers = async (t: string, s: string | number, e: string | number, isMov: boolean = false) => {
-        if (!t) return [];
-        const cleanTitle = t.replace(/[^\w\s]/gi, ' ').trim();
-        const ck = `hd_srv_${cleanTitle.toLowerCase().replace(/\s+/g, '_')}_s${s}_e${e}_${isMov ? 'm' : 'tv'}`;
-        const cached = getCached<any[]>(ck);
-        if (cached) return cached;
-
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 2800);
-          const searchRes = await fetch(`https://hindidrama.net/search.php?q=${encodeURIComponent(cleanTitle)}`, {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Referer': 'https://hindidrama.net/' },
-            signal: controller.signal
-          });
-          clearTimeout(timeoutId);
-          if (!searchRes.ok) return [];
-          const searchHtml = await searchRes.text();
-
-          const cardRegex = /<a\s+class="card"\s+href="([^"]+)"\s+title="([^"]+)"/gi;
-          let cardMatch;
-          const candidateHrefs: { href: string; title: string }[] = [];
-
-          while ((cardMatch = cardRegex.exec(searchHtml)) !== null) {
-            candidateHrefs.push({ href: cardMatch[1], title: cardMatch[2] });
-          }
-
-          if (candidateHrefs.length === 0) {
-            // Also try legacy href regex fallback
-            const legRegex = /href="([^"]*hindi-dubbed-online\/watch-[^"]+)"/gi;
-            let lm;
-            while ((lm = legRegex.exec(searchHtml)) !== null) {
-              candidateHrefs.push({ href: lm[1], title: cleanTitle });
-            }
-          }
-
-          if (candidateHrefs.length === 0) return [];
-
-          const stopWords = new Set(['the', 'and', 'for', 'with', 'from', 'all', 'this', 'that']);
-          const titleTokens = cleanTitle.toLowerCase().split(/\s+/).filter(w => w.length > 2 && !stopWords.has(w));
-          const seasonNum = Number(s) || 1;
-          const seasonKeywords = [`season-${seasonNum}`, `s0${seasonNum}`, `s${seasonNum}`, `season ${seasonNum}`];
-
-          let bestHref = '';
-          let bestScore = 0;
-
-          for (const item of candidateHrefs) {
-            const lowerHref = item.href.toLowerCase();
-            const lowerTitle = item.title.toLowerCase();
-            let score = 0;
-            for (const token of titleTokens) {
-              if (lowerHref.includes(token) || lowerTitle.includes(token)) score += 3;
-            }
-            if (!isMov && score > 0) {
-              for (const sk of seasonKeywords) {
-                if (lowerHref.includes(sk) || lowerTitle.includes(sk)) score += 2;
-              }
-            }
-            if (score > bestScore) {
-              bestScore = score;
-              bestHref = item.href;
-            }
-          }
-
-          if (bestScore < 3) {
-            setCached(ck, [], 1800);
-            return [];
-          }
-
-          const targetSeriesUrl = bestHref.startsWith('http') ? bestHref : `https://hindidrama.net${bestHref}`;
-          const seriesRes = await fetch(targetSeriesUrl, {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Referer': 'https://hindidrama.net/' }
-          });
-          if (!seriesRes.ok) return [];
-          const seriesHtml = await seriesRes.text();
-
-          let targetEpPageUrl = targetSeriesUrl;
-          if (!isMov) {
-            const epNum = parseInt(String(e), 10) || 1;
-            const epPad = epNum < 10 ? `0${epNum}` : `${epNum}`;
-            const epPatterns = [
-              new RegExp(`href="([^"]+-e${epPad}[^"]*)"`, 'i'),
-              new RegExp(`href="([^"]+-e${epNum}[^"]*)"`, 'i'),
-              new RegExp(`href="([^"]+)"[^>]*>\\s*Episode\\s+${epNum}\\b`, 'i')
-            ];
-
-            for (const pat of epPatterns) {
-              const m = seriesHtml.match(pat);
-              if (m && m[1]) {
-                targetEpPageUrl = m[1].startsWith('http') ? m[1] : `https://hindidrama.net${m[1]}`;
-                break;
-              }
-            }
-          }
-
-          const epRes = await fetch(targetEpPageUrl, {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Referer': 'https://hindidrama.net/' }
-          });
-          if (!epRes.ok) return [];
-          const epHtml = await epRes.text();
-
-          const currentMatch = epHtml.match(/var\s+current\s*=\s*["']([^"']+)["']/i);
-          let embedPath = currentMatch ? currentMatch[1].replace(/\\/g, '') : '';
-          if (!embedPath) {
-            const parts = bestHref.replace(/\/$/, '').split('/');
-            const slug = parts[parts.length - 1];
-            const epStr = String(e).padStart(2, '0');
-            embedPath = isMov ? `/embed/tvshow_srv?search=${slug}` : `/embed/tvshow_srv?search=${slug}-e${epStr}`;
-          }
-
-          const embedUrl = embedPath.startsWith('http') ? embedPath : `https://hindidrama.net${embedPath}`;
-          const srvRes = await fetch(embedUrl, {
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-              'Referer': targetEpPageUrl
-            }
-          });
-          if (!srvRes.ok) return [];
-          const srvHtml = await srvRes.text();
-
-          const extractedServers: { name: string; url: string; type: 'hls' | 'iframe' }[] = [];
-
-          // 1. Parse JSON sources map: var sources = {...};
-          const sourcesMatch = srvHtml.match(/var\s+sources\s*=\s*(\{[\s\S]*?\});/i);
-          if (sourcesMatch) {
-            try {
-              const sources = JSON.parse(sourcesMatch[1]);
-              for (const [idKey, src] of Object.entries(sources)) {
-                const sUrl = String(src);
-                let srvName = `Server ${idKey} (Hindi)`;
-                if (sUrl.includes('byse')) srvName = 'Byse (Hindi)';
-                else if (sUrl.includes('morencius') || sUrl.includes('vidmoly')) srvName = 'Vidmoly (Hindi)';
-                else if (sUrl.includes('streamtape')) srvName = 'Streamtape (Hindi)';
-                else if (sUrl.includes('rpm') || sUrl.includes('bolly')) srvName = 'RPM (Hindi)';
-                extractedServers.push({ name: srvName, url: sUrl, type: 'iframe' });
-              }
-            } catch { }
-          }
-
-          // 2. Fallback to legacy regex: case (\d+): src = "(.*?)";
-          if (extractedServers.length === 0) {
-            const srvRegex = /case\s+(\d+):\s*src\s*=\s*"(.*?)";/g;
-            let srvMatch;
-            while ((srvMatch = srvRegex.exec(srvHtml)) !== null) {
-              const srvId = srvMatch[1];
-              const src = srvMatch[2];
-              if (!src) continue;
-              let srvName = `Server ${srvId} (Hindi)`;
-              if (src.includes('byse')) srvName = 'Byse (Hindi)';
-              else if (src.includes('morencius') || src.includes('vidmoly')) srvName = 'Vidmoly (Hindi)';
-              else if (src.includes('streamtape')) srvName = 'Streamtape (Hindi)';
-              else if (src.includes('rpm') || src.includes('bolly')) srvName = 'RPM (Hindi)';
-              extractedServers.push({ name: srvName, url: src, type: 'iframe' });
-            }
-          }
-
-          if (extractedServers.length === 0 && (srvHtml.includes('videoLink') || srvHtml.includes('player'))) {
-            extractedServers.push({ name: 'Hindi HD', url: embedUrl, type: 'iframe' });
-          }
-
-          setCached(ck, extractedServers, 3600);
-          return extractedServers;
-        } catch {
-          return [];
-        }
-      };
-
-      // Real-time server availability verification: tests if embed URL is live and functioning
-      const checkServerAvailable = async (server: { name: string; url: string; type: string }): Promise<boolean> => {
-        if (!server || !server.url) return false;
-        if (server.type === 'hls') return true;
-
-        const ck = `srv_avail_check_${server.name}_${encodeURIComponent(server.url)}`;
-        const cached = getCached<boolean>(ck);
-        if (cached !== null) return cached;
-
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 2500);
-          const res = await fetch(server.url, {
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-              'Referer': 'https://kagemi.flixverse.com/'
-            },
-            signal: controller.signal
-          });
-          clearTimeout(timeoutId);
-
-          if (!res.ok) {
-            setCached(ck, false, 600);
-            return false;
-          }
-
-          const html = await res.text();
-          if (
-            html.includes('404 Not Found') ||
-            html.includes('Video not found') ||
-            html.includes('Video is not available') ||
-            html.includes('could not be found') ||
-            html.includes('No stream found') ||
-            (server.name === 'Super Player' && !html.includes('let p3 =') && !html.includes('HDVBPlayer'))
-          ) {
-            setCached(ck, false, 600);
-            return false;
-          }
-
-          setCached(ck, true, 1800);
-          return true;
-        } catch {
-          return false;
-        }
-      };
-
+      const resolvedTitle = title || mediaMeta?.title || mediaMeta?.name || '';
+      const resolvedYear = (mediaMeta?.release_date || mediaMeta?.first_air_date || '').slice(0, 4) || undefined;
+      const origLang = (mediaMeta?.original_language || '').toLowerCase();
       const reqAudio = (urlObj.searchParams.get('audio') || '').toLowerCase();
 
-      // Check whether this media is natively in Hindi / Indian regional audio
-      const origLang = (mediaMeta?.original_language || '').toLowerCase();
-      const isHindiNative = origLang === 'hi';
-      const isIndianNative = ['hi', 'ta', 'te', 'ml', 'kn', 'bn', 'pa', 'mr'].includes(origLang);
+      const bundle = await resolveFlixBundle({
+        id,
+        title: resolvedTitle,
+        year: resolvedYear,
+        season,
+        episode,
+        isMovie,
+        originalLanguage: origLang,
+      });
 
-      // Construct candidate verified servers
-      const superServer = isMovie
-        ? (superTarget ? { name: 'Super Player', url: `https://slast430did.com/play/${superTarget}`, type: 'iframe' as const } : null)
-        : (resolvedImdbId ? { name: 'Super Player', url: `https://slast430did.com/play/${resolvedImdbId}`, type: 'iframe' as const } : null);
-
-      const vidLinkServer = isMovie
-        ? { name: 'VidLink', url: `https://vidlink.pro/movie/${id}`, type: 'iframe' as const }
-        : { name: 'VidLink', url: `https://vidlink.pro/tv/${id}/${season}/${episode}`, type: 'iframe' as const };
-      const twoEmbedServer = isMovie
-        ? { name: '2Embed', url: `https://www.2embed.cc/embed/${id}`, type: 'iframe' as const }
-        : { name: '2Embed', url: `https://www.2embed.cc/embedtv/${id}&s=${season}&e=${episode}`, type: 'iframe' as const };
-      const smashyServer = isMovie
-        ? { name: 'SmashyStream', url: `https://embed.smashystream.com/playere.php?tmdb=${id}`, type: 'iframe' as const }
-        : { name: 'SmashyStream', url: `https://embed.smashystream.com/playere.php?tmdb=${id}&season=${season}&episode=${episode}`, type: 'iframe' as const };
-      const autoEmbedServer = isMovie
-        ? { name: 'AutoEmbed', url: `https://autoembed.co/movie/tmdb/${id}`, type: 'iframe' as const }
-        : { name: 'AutoEmbed', url: `https://autoembed.co/tv/tmdb/${id}-${season}-${episode}`, type: 'iframe' as const };
-      const cinemaOsServer = isMovie
-        ? { name: 'CinemaOS', url: `https://cinemaos.tech/player/${id}`, type: 'iframe' as const }
-        : { name: 'CinemaOS', url: `https://cinemaos.tech/player/${id}/${season}/${episode}`, type: 'iframe' as const };
-
-      // Candidate list of original audio servers
-      const candidateOgServers: { name: string; url: string; type: 'hls' | 'iframe' }[] = (
-        isIndianNative
-          ? [superServer, twoEmbedServer, smashyServer, vidLinkServer, autoEmbedServer, cinemaOsServer]
-          : [superServer, vidLinkServer, twoEmbedServer, smashyServer, autoEmbedServer, cinemaOsServer]
-      ).filter((s): s is { name: string; url: string; type: 'iframe' } => Boolean(s));
-
-      // Parallel execution: fetch Hindi Dubbed servers and verify candidate servers availability
-      const [hindiDramaServers, verifiedOgList] = await Promise.all([
-        title ? fetchHindiDramaServers(title, season, episode, isMovie) : Promise.resolve([]),
-        Promise.all(candidateOgServers.map(async (s) => (await checkServerAvailable(s)) ? s : null))
-      ]);
-
-      // Keep only verified available servers (no broken 404/500 servers)
-      const availableOgServers = verifiedOgList.filter((s): s is { name: string; url: string; type: 'iframe' } => Boolean(s));
-      const ogServers = availableOgServers.length > 0 ? availableOgServers : candidateOgServers;
-
-      // Construct Multi-Audio & Hindi Dubbed Server Sources DYNAMICALLY
-      const multiServers: { name: string; url: string; type: 'hls' | 'iframe' }[] = [];
-
-      // 0. Direct high-speed Hindi HLS stream from Blakite if title or id matches live-action
-      try {
-        const cleanId = id.split('-')[0].trim();
-        const targetSlug = isMovie ? cleanId : `${cleanId}::${season}-${episode}`;
-        const blakiteStream = await getBlakiteStreamUrl(targetSlug).catch(() => null);
-        if (blakiteStream && blakiteStream.url) {
-          multiServers.unshift({
-            name: 'Blakite Hindi HD',
-            url: `/api/proxy?url=${encodeURIComponent(blakiteStream.url)}`,
-            type: 'hls'
-          });
-        }
-      } catch { }
-
-      // 1. Add scraped genuine Hindi Dubbed servers (Byse, Vidmoly, Streamtape, RPM)
-      if (hindiDramaServers.length > 0) {
-        multiServers.push(...hindiDramaServers);
-      }
-
-      // 2. Add Super Player if verified available (carries Indian multi-audio streams)
-      if (superServer && availableOgServers.some(s => s.name === 'Super Player')) {
-        multiServers.push(superServer);
-      }
-
-      // 3. If native Hindi/Indian content, verified standard servers also carry native Hindi
-      if (isIndianNative) {
-        const indianStandard = availableOgServers.filter(s => s.name !== 'Super Player');
-        multiServers.push(...indianStandard);
-      }
-
-      const servers = reqAudio === 'multi' ? multiServers : ogServers;
+      const servers = reqAudio === 'multi' ? bundle.multiServers : bundle.ogServers;
+      const firstHls = servers.find((s) => s.type === 'hls');
 
       return NextResponse.json({
         servers,
-        ogServers,
-        multiServers,
-        hasMultiAudio: multiServers.length > 0,
-        iframeUrl: servers[0]?.url
+        ogServers: bundle.ogServers,
+        multiServers: bundle.multiServers,
+        downloadLinks: bundle.downloadLinks,
+        hasMultiAudio: bundle.hasMultiAudio,
+        hlsUrl: firstHls?.url,
+        iframeUrl: servers[0]?.url,
+        cached: bundle.cached,
       });
     }
 

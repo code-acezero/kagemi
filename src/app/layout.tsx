@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import { Metadata, Viewport } from "next";
 import PageTransition from "@/components/Transitions/PageTransition";
 import "./globals.css";
-import Navigation from "@/components/Layout/Navigation"; 
+import Navigation from "@/components/Layout/Navigation";
+import IosScrollGlide from "@/components/Layout/IosScrollGlide";
 import { AuthProvider } from '@/context/AuthContext';
 import { SettingsProvider } from "@/hooks/useSettings";
 import CustomLoader from "@/components/UIx/CustomLoader"; 
@@ -23,17 +24,19 @@ import FrameDefs from '@/kagemi-frames/components/FrameDefs';
 
 // Import fonts from your library (Optimized: These are just variable definitions now)
 import { 
-  poppins, lemonMilk, gradvis, above, minomu 
+  poppins, fredoka, nunito, lemonMilk, gradvis, above, minomu 
 } from '@/lib/fonts';
 
 export const viewport: Viewport = {
-  themeColor: '#070512',
+  themeColor: '#09090b',
   width: 'device-width',
   initialScale: 1,
   maximumScale: 1,
 };
 
-// --- DYNAMIC SEO FETCHING ---
+// --- DYNAMIC SEO FETCHING (5-min module cache prevents blocking Supabase call on every SSR nav) ---
+let cachedSiteConfig: { data: Record<string, string>; expiry: number } | null = null;
+
 export async function generateMetadata(): Promise<Metadata> {
   const config: Record<string, string> = {
     site_name: SITE_CONFIG.name,
@@ -43,16 +46,23 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 
   try {
-    if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    if (cachedSiteConfig && Date.now() < cachedSiteConfig.expiry) {
+      Object.assign(config, cachedSiteConfig.data);
+    } else if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
         const supabase = createClient(
             process.env.NEXT_PUBLIC_SUPABASE_URL,
             process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
         );
         const { data, error } = await supabase.from('site_config').select('*');
         if (data && !error) {
+            const loaded: Record<string, string> = {};
             data.forEach(item => {
-                if (item.value?.trim()) config[item.key] = item.value;
+                if (item.value?.trim()) {
+                  config[item.key] = item.value;
+                  loaded[item.key] = item.value;
+                }
             });
+            cachedSiteConfig = { data: loaded, expiry: Date.now() + 5 * 60 * 1000 };
         }
     }
   } catch (e) {
@@ -63,7 +73,7 @@ export async function generateMetadata(): Promise<Metadata> {
     metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://kagemi.site'),
     title: {
       default: config.seo_title,
-      template: `%s | ${config.site_name}`
+      template: `%s, ${config.site_name}`
     },
     description: config.seo_desc,
     applicationName: config.site_name,
@@ -84,18 +94,10 @@ export async function generateMetadata(): Promise<Metadata> {
         'max-snippet': -1,
       },
     },
-    alternates: {
-      canonical: "https://kagemi.site",
-      languages: {
-        'id-ID': 'https://kagemi.site/id',
-        'ja-JP': 'https://kagemi.site/jp',
-        'hi-IN': 'https://kagemi.site/in',
-      },
-    },
     openGraph: {
       type: "website",
       locale: "en_US",
-      alternateLocale: SITE_CONFIG.locales, 
+      alternateLocale: SITE_CONFIG.locales,
       url: "https://kagemi.site",
       siteName: config.site_name,
       title: config.seo_title,
@@ -132,6 +134,8 @@ export default function RootLayout({
   // Since we set preload: false in fonts.ts, this barely adds any size to the initial load
   const fontVariables = [
     poppins.variable,
+    fredoka.variable,
+    nunito.variable,
     lemonMilk.variable,
     gradvis.variable,
     above.variable,
@@ -147,10 +151,10 @@ export default function RootLayout({
         "url": "https://kagemi.site",
         "potentialAction": {
           "@type": "SearchAction",
-          "target": "https://kagemi.site/search?q={search_term_string}",
+          "target": "https://kagemi.site/explore?q={search_term_string}",
           "query-input": "required name=search_term_string"
         },
-        "description": "The Ultimate Anime Streaming Platform from Another World."
+        "description": SITE_CONFIG.description
       },
       {
         "@type": "Organization",
@@ -204,28 +208,28 @@ export default function RootLayout({
                     root.classList.remove('light');
                     root.classList.add('dark');
                   }
-                  // Apply default Sky Purple Violet tokens immediately
+                  // Apply default Pure Monochrome tokens immediately
                   if (themeId === 'sky-purple-violet') {
                     if (themeMode === 'light') {
-                      root.style.setProperty('--bg-surface', '#f8f7ff');
+                      root.style.setProperty('--bg-surface', '#fafafa');
                       root.style.setProperty('--card-surface', '#ffffff');
-                      root.style.setProperty('--elevated-surface', '#ede9fe');
-                      root.style.setProperty('--border-highlight', '#ddd6fe');
-                      root.style.setProperty('--primary-accent', '#7c3aed');
-                      root.style.setProperty('--secondary-accent', '#0284c7');
-                      root.style.setProperty('--primary-color', '#7c3aed');
-                      root.style.setProperty('--primary-500', '#7c3aed');
-                      root.style.setProperty('--primary-600', '#6d28d9');
+                      root.style.setProperty('--elevated-surface', '#f4f4f5');
+                      root.style.setProperty('--border-highlight', '#e4e4e7');
+                      root.style.setProperty('--primary-accent', '#09090b');
+                      root.style.setProperty('--secondary-accent', '#3f3f46');
+                      root.style.setProperty('--primary-color', '#09090b');
+                      root.style.setProperty('--primary-500', '#27272a');
+                      root.style.setProperty('--primary-600', '#09090b');
                     } else {
-                      root.style.setProperty('--bg-surface', '#070512');
-                      root.style.setProperty('--card-surface', '#0f0b24');
-                      root.style.setProperty('--elevated-surface', '#1a133b');
-                      root.style.setProperty('--border-highlight', '#2e2163');
-                      root.style.setProperty('--primary-accent', '#8b5cf6');
-                      root.style.setProperty('--secondary-accent', '#38bdf8');
-                      root.style.setProperty('--primary-color', '#8b5cf6');
-                      root.style.setProperty('--primary-500', '#8b5cf6');
-                      root.style.setProperty('--primary-600', '#7c3aed');
+                      root.style.setProperty('--bg-surface', '#09090b');
+                      root.style.setProperty('--card-surface', '#121215');
+                      root.style.setProperty('--elevated-surface', '#1e1e22');
+                      root.style.setProperty('--border-highlight', '#2c2c32');
+                      root.style.setProperty('--primary-accent', '#ffffff');
+                      root.style.setProperty('--secondary-accent', '#d4d4d8');
+                      root.style.setProperty('--primary-color', '#ffffff');
+                      root.style.setProperty('--primary-500', '#e4e4e7');
+                      root.style.setProperty('--primary-600', '#ffffff');
                     }
                   }
                 } catch(e) {}
@@ -235,7 +239,7 @@ export default function RootLayout({
         />
               <style id="atelier-global-styles" dangerouslySetInnerHTML={{ __html: ATELIER_GLOBAL_CSS }} />
       </head>
-      <body className={`font-sans bg-background text-foreground antialiased selection:bg-primary-900/30 selection:text-primary-50`} suppressHydrationWarning>
+      <body className="font-sans bg-background text-foreground antialiased" suppressHydrationWarning>
         {/* Kagemi SVG Frame Defs (169 frames) */}
         <FrameDefs />
 
@@ -279,6 +283,7 @@ export default function RootLayout({
                 </PageTransition>
               </main>
 
+              <IosScrollGlide />
               <Navigation />
               <AlphaWidget />
               <GuildBoardPopupRenderer />

@@ -62,6 +62,12 @@ export interface DramaCard {
   audio?: string;
   score?: string;
   relationType?: string;
+  popularity?: number;
+  voteCount?: number;
+  releaseDate?: string;
+  isTrending?: boolean;
+  isFresh?: boolean;
+  momentumBoost?: number;
 }
 
 export interface DramaSection {
@@ -70,8 +76,16 @@ export interface DramaSection {
   query?: string;
 }
 
+export interface DramaHomeMeta {
+  updatedAt: string;
+  hotSignals: string[];
+  liveSourceActive: boolean;
+  totalUniqueTitles: number;
+}
+
 export interface DramaHome {
   sections: DramaSection[];
+  meta?: DramaHomeMeta;
 }
 
 export interface DramaEpisode {
@@ -143,6 +157,7 @@ export interface DramaDetail {
   releaseDate?: string;
   voteCount?: string;
   studios?: { name: string; logo?: string | null; country?: string }[];
+  producers?: string[];
   director?: string;
   embedUrl?: string;  // base embed URL for stream fetching
 }
@@ -150,7 +165,10 @@ export interface DramaDetail {
 export interface DramaServer {
   name: string;
   url: string;
-  type: 'hls' | 'iframe';
+  type: 'hls' | 'mp4' | 'iframe';
+  quality?: string;
+  audioLangs?: string[];
+  provider?: string;
 }
 
 export interface DramaStream {
@@ -220,6 +238,12 @@ function normalizeDramaCard(item: any): DramaCard {
     audio: item?.audio || (item?.isHindi ? 'Hindi Dub' : undefined),
     score: item?.score ? String(item.score) : undefined,
     relationType: item?.relationType,
+    popularity: typeof item?.popularity === 'number' ? item.popularity : undefined,
+    voteCount: typeof item?.voteCount === 'number' ? item.voteCount : undefined,
+    releaseDate: item?.releaseDate ? String(item.releaseDate) : undefined,
+    isTrending: Boolean(item?.isTrending),
+    isFresh: Boolean(item?.isFresh),
+    momentumBoost: typeof item?.momentumBoost === 'number' ? item.momentumBoost : undefined,
   };
 }
 
@@ -248,7 +272,7 @@ class OmniClient {
         sections.push({ title: 'Drama & Movies', items: [] });
       }
 
-      return { sections };
+      return { sections, meta: res?.meta };
     },
 
     getDramas: async (country = 'all', page = 1) => {
@@ -365,8 +389,15 @@ class OmniClient {
         type: res.type || res.country || 'Drama',
         isMovie: Boolean(res.isMovie),
         rating: res.rating ? String(res.rating) : undefined,
+        voteCount: res.voteCount ? String(res.voteCount) : undefined,
+        tagline: res.tagline || undefined,
         year: res.year ? String(res.year) : undefined,
+        releaseDate: res.releaseDate || undefined,
         runtime: res.runtime ? String(res.runtime) : undefined,
+        studios: Array.isArray(res.studios) ? res.studios : undefined,
+        producers: Array.isArray(res.producers) ? res.producers : undefined,
+        director: res.director || undefined,
+        trailer: res.trailer || null,
         country: res.country || '',
         cast: Array.isArray(res.cast) ? res.cast : [],
         characters,
@@ -392,7 +423,10 @@ class OmniClient {
         ? arr.map((s: any) => ({
             name: s.name || 'Server',
             url: s.url || '',
-            type: s.type === 'hls' ? 'hls' : 'iframe',
+            type: s.type === 'hls' ? 'hls' : s.type === 'mp4' ? 'mp4' : 'iframe',
+            quality: s.quality,
+            audioLangs: Array.isArray(s.audioLangs) ? s.audioLangs : undefined,
+            provider: s.provider,
           }))
         : [];
 
@@ -531,38 +565,43 @@ class OmniClient {
       // Extract IMDb ID safely from res or content
       const imdbId: string = res.imdbId || (JSON.stringify(res).match(/tt\d{7,8}/) || [])[0] || '';
 
-      // Prepare verified standard embed servers
+      // Prepare verified live standard embed servers (dead/duplicate hosts removed; Vidly added)
       const standardServers: { name: string; url: string; type?: string }[] = [];
       if (imdbId) {
-        // Super Player is the native, dedicated player from HDMovie2 (plays Hindi dubs, cam prints, and unreleased web titles)
-        standardServers.push({
-          name: 'Super Player',
-          url: `https://slast430did.com/play/${imdbId}`,
-          type: 'iframe'
-        });
-
         if (hasRealSeasons) {
           standardServers.push(
-            { name: '2Embed', url: `https://www.2embed.cc/embedtv/${imdbId}&s=1&e=1`, type: 'embed' },
-            { name: 'AutoEmbed', url: `https://autoembed.co/tv/imdb/${imdbId}-1-1`, type: 'embed' }
+            { name: 'Vidly', url: `https://vidly.pro/tv/${res.id}/1/1`, type: 'embed' },
+            { name: 'VidSrc Pro', url: `https://vidsrc.sh/embed/tv?imdb=${imdbId}&season=1&episode=1`, type: 'embed' },
+            { name: 'MultiEmbed', url: `https://multiembed.mov/?video_id=${imdbId}&s=1&e=1`, type: 'embed' },
+            { name: 'AutoEmbed', url: `https://player.autoembed.me/embed/tv/${imdbId}/1/1/`, type: 'embed' }
           );
         } else {
           standardServers.push(
-            { name: '2Embed', url: `https://www.2embed.cc/embed/${imdbId}`, type: 'embed' },
-            { name: 'AutoEmbed', url: `https://autoembed.co/movie/imdb/${imdbId}`, type: 'embed' }
+            { name: 'Vidly', url: `https://vidly.pro/movie/${res.id}`, type: 'embed' },
+            { name: 'VidSrc Pro', url: `https://vidsrc.sh/embed/movie?imdb=${imdbId}`, type: 'embed' },
+            { name: 'MultiEmbed', url: `https://multiembed.mov/?video_id=${imdbId}`, type: 'embed' },
+            { name: 'AutoEmbed', url: `https://player.autoembed.me/embed/movie/${imdbId}/`, type: 'embed' }
           );
         }
       }
 
-      // Filter out dead/broken hosts (404 / expired SSL / unreachable mirrors)
+      // Filter out dead/broken/parked/duplicate hosts
       const brokenKeywords = [
-        'multiembed.mov',
-        'vidsrc.me',
+        'slast430did.com',
+        'gemma416okl.com',
+        '2embed.cc',
+        'vidsrc.net',
         'vidsrc.to',
         'vidsrc.in',
         'vidsrc.cc',
+        'vidsrc.icu',
+        'vidsrc.me', // 100% redirect duplicate of vidsrc.sh
+        'vidbinge.dev',
         'player.videasy.net',
-        'player.autoembed.cc'
+        'player.autoembed.cc',
+        'embed.vidrift.net',
+        'pkvideo.link',
+        'router.parklogic.com',
       ];
       const isBroken = (url: string) => !url || brokenKeywords.some(b => url.toLowerCase().includes(b));
 
@@ -573,13 +612,11 @@ class OmniClient {
       if (Array.isArray(res.streams)) {
         for (const st of res.streams) {
           if (!st || !st.url) continue;
-          // Upgrade legacy/expired gemma416okl.com domain to active slast430did.com
-          let url = st.url.replace(/gemma416okl\.com/g, 'slast430did.com');
+          const url = st.url;
           if (isBroken(url)) continue;
           if (!seenUrls.has(url)) {
             seenUrls.add(url);
             let name = st.name || 'Server';
-            if (name.toLowerCase() === 'server') name = 'Super Player';
             if (seenNames.has(name)) {
               let count = 2;
               while (seenNames.has(`${name} ${count}`)) count++;
@@ -591,14 +628,15 @@ class OmniClient {
         }
       }
 
-      // If seasons exist, populate their sources with working server URLs
+      // If seasons exist, populate their sources with live server URLs
       const processedSeasons = hasRealSeasons
         ? seasons.map((season: any) => {
             const seasonNum = season.seasonNumber || 1;
             const sources = imdbId ? [
-              { name: 'Super Player', url: `https://slast430did.com/play/${imdbId}` },
-              { name: '2Embed', url: `https://www.2embed.cc/embedtv/${imdbId}&s=${seasonNum}&e=1` },
-              { name: 'AutoEmbed', url: `https://autoembed.co/tv/imdb/${imdbId}-${seasonNum}-1` }
+              { name: 'Vidly', url: `https://vidly.pro/tv/${res.id}/${seasonNum}/1` },
+              { name: 'VidSrc Pro', url: `https://vidsrc.sh/embed/tv?imdb=${imdbId}&season=${seasonNum}&episode=1` },
+              { name: 'MultiEmbed', url: `https://multiembed.mov/?video_id=${imdbId}&s=${seasonNum}&e=1` },
+              { name: 'AutoEmbed', url: `https://player.autoembed.me/embed/tv/${imdbId}/${seasonNum}/1/` }
             ] : (season.sources || []).filter((s: any) => !isBroken(s?.url));
 
             return {

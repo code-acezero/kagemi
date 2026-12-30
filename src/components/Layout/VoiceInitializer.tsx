@@ -31,8 +31,8 @@ export default function VoiceInitializer() {
             const hasVisited = localStorage.getItem('shadow_has_visited');
 
             if (user) {
-               // ✅ 2. Use context profile directly. No new Supabase calls.
-               const isMaster = profile?.role === 'admin' || profile?.role === 'owner';
+               // ✅ 2. Use context profile directly. Include moderator for consistency with AuthModal.
+               const isMaster = profile?.role === 'admin' || profile?.role === 'moderator' || profile?.role === 'owner';
                playVoice(isMaster ? 'GREET_MASTER' : 'GREET_ADVENTURER');
                sessionStorage.setItem('shadow_welcome_shown', 'true');
                if (!hasVisited) localStorage.setItem('shadow_has_visited', 'true');

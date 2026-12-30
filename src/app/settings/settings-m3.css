@@ -1,0 +1,306 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   Kagemi Settings — Expressive Rounded Puffed Monochrome + Subtle Mint
+   Generous typography, large puffed icons, zero borders, abundant air.
+   Scoped strictly to .kagemi-settings so global pages stay untouched.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.kagemi-settings {
+  font-family: var(--font-m3-display), var(--font-m3-body), ui-rounded, sans-serif;
+  font-size: 15px;
+  color: #f4f4f5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Expressive rounded puffed Fredoka hierarchy */
+.kagemi-settings h2,
+.kagemi-settings h3,
+.kagemi-settings h4,
+.kagemi-settings h5,
+.kagemi-settings .settings-display {
+  font-family: var(--font-m3-display), var(--font-poppins), ui-rounded, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.kagemi-settings h3 {
+  font-size: 1.28rem !important;
+  font-weight: 600 !important;
+  line-height: 1.25 !important;
+}
+
+/* Crisp optical alignment for every custom puffed icon inside Settings */
+.kagemi-settings svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.kagemi-settings h4 {
+  font-size: 1.15rem !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  text-transform: none !important;
+  letter-spacing: -0.015em !important;
+  color: #f4f4f5 !important;
+  margin-bottom: 0.35rem;
+}
+
+.kagemi-settings h4.flex {
+  align-items: center !important;
+  gap: 0.625rem !important;
+}
+
+.kagemi-settings h5 {
+  font-size: 1rem !important;
+  font-weight: 600 !important;
+  line-height: 1.35 !important;
+}
+
+/* Scale up micro body text inside Settings tabs so everything breathes comfortably */
+.kagemi-settings main p,
+.kagemi-settings .settings-mobile-content p {
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.kagemi-settings main .text-xs,
+.kagemi-settings .settings-mobile-content .text-xs {
+  font-size: 0.9rem !important;
+  line-height: 1.48 !important;
+}
+
+.kagemi-settings main .text-\[11px\],
+.kagemi-settings .settings-mobile-content .text-\[11px\] {
+  font-size: 0.85rem !important;
+  line-height: 1.45 !important;
+}
+
+.kagemi-settings main .text-\[10px\],
+.kagemi-settings .settings-mobile-content .text-\[10px\] {
+  font-size: 0.8rem !important;
+  line-height: 1.4 !important;
+}
+
+.kagemi-settings main .text-\[9px\],
+.kagemi-settings .settings-mobile-content .text-\[9px\] {
+  font-size: 0.72rem !important;
+}
+
+/* Strictly borderless everywhere inside Settings */
+.kagemi-settings main *,
+.kagemi-settings .settings-mobile-content *,
+.kagemi-settings aside * {
+  border-color: transparent !important;
+}
+
+.kagemi-settings main .border-b,
+.kagemi-settings main .border-t,
+.kagemi-settings .settings-mobile-content .border-b,
+.kagemi-settings .settings-mobile-content .border-t {
+  border-width: 0 !important;
+}
+
+/* Soft rounded grouped inset sheets (One UI 8 / iOS 26 style) */
+.kagemi-settings main [class*="divide-y"],
+.kagemi-settings .settings-mobile-content [class*="divide-y"] {
+  border-radius: 30px !important;
+  background-color: rgba(255, 255, 255, 0.042) !important;
+  padding: 0.6rem 1.45rem !important;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.kagemi-settings main [class*="divide-y"] > *,
+.kagemi-settings .settings-mobile-content [class*="divide-y"] > * {
+  border-width: 0 !important;
+}
+
+/* Plump roomy tonal tiles & cards */
+.kagemi-settings main div[class*="rounded-2xl"][class*="bg-white/"],
+.kagemi-settings main div[class*="rounded-xl"][class*="bg-white/"],
+.kagemi-settings .settings-mobile-content div[class*="rounded-2xl"][class*="bg-white/"],
+.kagemi-settings .settings-mobile-content div[class*="rounded-xl"][class*="bg-white/"] {
+  border-width: 0 !important;
+  background-color: rgba(255, 255, 255, 0.045) !important;
+  border-radius: 28px !important;
+  padding: 1.25rem 1.35rem;
+  transition: background-color 200ms ease, transform 200ms ease;
+}
+
+.kagemi-settings main button[class*="rounded-2xl"][class*="bg-white/"],
+.kagemi-settings main button[class*="rounded-xl"][class*="bg-white/"],
+.kagemi-settings .settings-mobile-content button[class*="rounded-2xl"][class*="bg-white/"],
+.kagemi-settings .settings-mobile-content button[class*="rounded-xl"][class*="bg-white/"] {
+  border-width: 0 !important;
+  border-radius: 26px !important;
+  transition: background-color 200ms ease, transform 200ms ease;
+}
+
+.kagemi-settings main button[class*="rounded-2xl"][class*="bg-white/"]:hover,
+.kagemi-settings main button[class*="rounded-xl"][class*="bg-white/"]:hover {
+  background-color: rgba(255, 255, 255, 0.09) !important;
+}
+
+/* Selected tonal cards — crisp luminous fill + soft halo, zero hard stroke */
+.kagemi-settings main button[class*="border-primary"],
+.kagemi-settings main div[class*="border-primary"],
+.kagemi-settings .settings-mobile-content button[class*="border-primary"],
+.kagemi-settings .settings-mobile-content div[class*="border-primary"] {
+  border-width: 0 !important;
+  background-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 10px 30px -14px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+}
+
+/* Rounded puffed pills for all Labels */
+.kagemi-settings main label,
+.kagemi-settings .settings-mobile-content label {
+  font-family: var(--font-m3-display), var(--font-poppins), ui-rounded, sans-serif;
+  font-size: 0.92rem !important;
+  text-transform: none !important;
+  letter-spacing: -0.01em !important;
+  font-weight: 600 !important;
+  color: #e4e4e7;
+}
+
+/* Roomy borderless pill inputs & selects */
+.kagemi-settings input[type="text"],
+.kagemi-settings input[type="email"],
+.kagemi-settings input[type="password"],
+.kagemi-settings input[type="url"],
+.kagemi-settings textarea,
+.kagemi-settings select {
+  border-width: 0 !important;
+  border-radius: 22px !important;
+  min-height: 48px;
+  padding-left: 1.1rem;
+  padding-right: 1.1rem;
+  font-size: 0.96rem !important;
+  font-weight: 500;
+  background-color: rgba(255, 255, 255, 0.065) !important;
+  color: #f4f4f5 !important;
+  transition: background-color 180ms ease, box-shadow 180ms ease;
+}
+
+.kagemi-settings textarea {
+  padding-top: 0.85rem;
+  padding-bottom: 0.85rem;
+  border-radius: 24px !important;
+}
+
+.kagemi-settings input[type="text"]:focus,
+.kagemi-settings input[type="email"]:focus,
+.kagemi-settings input[type="password"]:focus,
+.kagemi-settings input[type="url"]:focus,
+.kagemi-settings textarea:focus,
+.kagemi-settings select:focus {
+  background-color: rgba(255, 255, 255, 0.11) !important;
+  box-shadow: 0 0 0 2.5px rgba(243, 230, 204, 0.42) !important;
+  outline: none !important;
+}
+
+/* Roomy rounded action buttons inside tabs */
+.kagemi-settings main button:not([aria-label*="Boop"]),
+.kagemi-settings .settings-mobile-content button:not([aria-label*="Boop"]) {
+  font-family: var(--font-m3-display), var(--font-poppins), ui-rounded, sans-serif;
+}
+
+/* Generous vertical rhythm & alignment across ALL Settings tabs */
+.kagemi-settings main .space-y-4 > :not([hidden]) ~ :not([hidden]),
+.kagemi-settings .settings-mobile-content .space-y-4 > :not([hidden]) ~ :not([hidden]) {
+  margin-top: 1.5rem;
+}
+
+.kagemi-settings main .pt-8,
+.kagemi-settings .settings-mobile-content .pt-8 {
+  padding-top: 2.25rem !important;
+}
+
+.kagemi-settings main .pb-8,
+.kagemi-settings .settings-mobile-content .pb-8 {
+  padding-bottom: 2.25rem !important;
+}
+
+.kagemi-settings main .gap-3,
+.kagemi-settings .settings-mobile-content .gap-3 {
+  gap: 1.1rem;
+}
+
+/* Guarantee crisp monochrome contrast on any remaining bg-primary pill */
+.kagemi-settings .bg-primary.text-white,
+.kagemi-settings .bg-primary {
+  background-color: #f3e6cc !important;
+  color: #161412 !important;
+}
+
+/* Warm creamy accent on range sliders & text highlights */
+.kagemi-settings input[type="range"] {
+  accent-color: #f3e6cc;
+  height: 8px;
+}
+
+.kagemi-settings .text-primary {
+  color: #f3e6cc !important;
+}
+
+/* Main frosted carbon-noir glass container (softer, deeper, ultra-rounded) */
+.kagemi-settings-surface {
+  background-color: rgba(20, 20, 25, 0.56);
+  backdrop-filter: blur(30px) saturate(1.45);
+  -webkit-backdrop-filter: blur(30px) saturate(1.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 26px 72px -28px rgba(0, 0, 0, 0.78);
+}
+
+/* Light Mode harmony */
+html.light .kagemi-settings,
+.light .kagemi-settings {
+  color: #09090b;
+}
+
+html.light .kagemi-settings h4,
+html.light .kagemi-settings main label,
+.light .kagemi-settings h4,
+.light .kagemi-settings main label {
+  color: #18181b !important;
+}
+
+html.light .kagemi-settings main [class*="divide-y"],
+html.light .kagemi-settings .settings-mobile-content [class*="divide-y"],
+.light .kagemi-settings main [class*="divide-y"],
+.light .kagemi-settings .settings-mobile-content [class*="divide-y"] {
+  background-color: rgba(0, 0, 0, 0.04) !important;
+}
+
+html.light .kagemi-settings main div[class*="rounded-2xl"][class*="bg-white/"],
+html.light .kagemi-settings main div[class*="rounded-xl"][class*="bg-white/"],
+.light .kagemi-settings main div[class*="rounded-2xl"][class*="bg-white/"],
+.light .kagemi-settings main div[class*="rounded-xl"][class*="bg-white/"] {
+  background-color: rgba(0, 0, 0, 0.042) !important;
+}
+
+html.light .kagemi-settings-surface,
+.light .kagemi-settings-surface {
+  background-color: rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 22px 54px -24px rgba(0, 0, 0, 0.14);
+}
+
+html.light .kagemi-settings .bg-primary.text-white,
+html.light .kagemi-settings .bg-primary,
+.light .kagemi-settings .bg-primary.text-white,
+.light .kagemi-settings .bg-primary {
+  background-color: #09090b !important;
+  color: #ffffff !important;
+}
+
+html.light .kagemi-settings input[type="text"],
+html.light .kagemi-settings input[type="email"],
+html.light .kagemi-settings input[type="password"],
+html.light .kagemi-settings input[type="url"],
+html.light .kagemi-settings textarea,
+html.light .kagemi-settings select {
+  background-color: rgba(0, 0, 0, 0.055) !important;
+  color: #09090b !important;
+}
+
+html.light .kagemi-settings .text-primary,
+.light .kagemi-settings .text-primary {
+  color: #8c6d3f !important;
+}

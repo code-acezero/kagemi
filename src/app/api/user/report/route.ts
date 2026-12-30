@@ -3,10 +3,8 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 
 export async function POST(request: Request) {
-  // 1. Get the cookies for THIS specific request (Crucial for Security)
   const cookieStore = await cookies();
 
-  // 2. Create a fresh Supabase client for the server
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -21,41 +19,49 @@ export async function POST(request: Request) {
               cookieStore.set(name, value, options)
             );
           } catch {
-            // Ignored in API routes
+            // Ignored in read-only route contexts
           }
         },
       },
     }
   );
-  
-  // 3. Verify the User's Session
-  const { data: { session } } = await supabase.auth.getSession();
-  
-  if (!session) {
+
+  // Authoritative server-side auth check (supports Bearer token + cookies)
+  const authHeader = request.headers.get('authorization') || '';
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const {
+    data: { user },
+  } = bearerToken
+    ? await supabase.auth.getUser(bearerToken)
+    : await supabase.auth.getUser();
+
+  if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   try {
-    const { targetId, reason } = await request.json();
+    const body = await request.json();
+    const targetId = String(body?.targetId || '').trim();
+    const reason = String(body?.reason || '').trim().slice(0, 500);
 
-    if (!targetId || !reason) {
-      return NextResponse.json({ error: 'Missing Data' }, { status: 400 });
+    if (!targetId || reason.length < 4) {
+      return NextResponse.json({ error: 'Please provide a target user and valid reason.' }, { status: 400 });
+    }
+    if (targetId === user.id) {
+      return NextResponse.json({ error: 'You cannot report your own profile.' }, { status: 400 });
     }
 
-    // 4. Insert Report
-    // (Your SQL Trigger will handle the "3 Strikes" notification logic automatically)
     const { error } = await supabase.from('reports').insert({
-      reporter_id: session.user.id,
+      reporter_id: user.id,
       target_id: targetId,
-      reason: reason
+      reason,
     });
 
     if (error) throw error;
-    
-    return NextResponse.json({ success: true, message: 'Report submitted' });
 
+    return NextResponse.json({ success: true, message: 'Report submitted' });
   } catch (error: any) {
-    console.error("Report Error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error('Report Error:', error);
+    return NextResponse.json({ error: error.message || 'Failed to submit report' }, { status: 500 });
   }
 }

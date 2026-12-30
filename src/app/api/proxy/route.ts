@@ -36,6 +36,27 @@ const REFERER_MAP: Record<string, string> = {
     // --- Blakite / Rumble Cloud (Hindi & Special Dubs) ---
     'blakite': 'https://blakiteapi.xyz/',
     'rumble': 'https://blakiteapi.xyz/',
+
+    // --- Smart HLS Engine Embed CDNs (Streamtape, MixDrop, OK.ru, Morencius, VidMoly, StreamWish, FileMoon, Byse) ---
+    'morencius': 'https://morencius.com/',
+    'dramiyos-cdn': 'https://morencius.com/',
+    'streamtape': 'https://streamtape.com/',
+    'tapecontent': 'https://streamtape.com/',
+    'mxcontent': 'https://mixdroop.net/',
+    'mixdroop': 'https://mixdroop.net/',
+    'mxdrop': 'https://mxdrop.to/',
+    'mixdrop': 'https://mixdroop.net/',
+    'okcdn': 'https://ok.ru/',
+    'ok.ru': 'https://ok.ru/',
+    'vidmoly': 'https://vidmoly.to/',
+    'streamwish': 'https://streamwish.to/',
+    'wishembed': 'https://streamwish.to/',
+    'filemoon': 'https://filemoon.sx/',
+    'byse': 'https://bysebuho.com/',
+    'bysebuho': 'https://bysebuho.com/',
+    'turboembed': 'https://turboembed.com/',
+    'vidnest': 'https://vidnest.org/',
+    'donghuaplanet': 'https://donghuaworld.com/',
     
     // --- ✅ HINDI IMAGE HUB ACCESS ---
     'watchanimeworld': 'https://watchanimeworld.net/',
@@ -103,7 +124,7 @@ export async function GET(request: NextRequest) {
     }
 
     const decodedUrl = decodeURIComponent(url);
-    const isM3U8 = decodedUrl.includes('.m3u8');
+    const isM3U8 = decodedUrl.includes('.m3u8') || decodedUrl.includes('video.m3u8');
     // Disguised video segments (.jpg/.html on streaming CDNs) must NOT be treated as images
     const isVideoSegment = /(?:seg-|\.ts$|\.ts\?|\.m4s|\/anime\/.*(?:seg-|\.jpg|\.html|\.png|\.webp))/i.test(decodedUrl);
     const isImage = !isVideoSegment && !decodedUrl.includes('.mp4') && !decodedUrl.includes('.webm') && (/\.(jpg|jpeg|png|webp|gif|svg)$/i.test(decodedUrl) || decodedUrl.includes('/images/') || decodedUrl.includes('image.tmdb'));
@@ -168,9 +189,10 @@ export async function GET(request: NextRequest) {
         }
 
         // --- PHASE B: HLS PLAYLIST (Rewriting relative paths) ---
-        if (isM3U8) {
+        const responseCt = response.headers.get("Content-Type") || "";
+        if (isM3U8 || responseCt.toLowerCase().includes("mpegurl")) {
             const playlistText = await response.text();
-            const modifiedPlaylist = rewritePlaylistUrls(playlistText, decodedUrl, explicitReferer ? dynamicReferer : undefined);
+            const modifiedPlaylist = rewritePlaylistUrls(playlistText, decodedUrl, explicitReferer ? dynamicReferer : mappedReferer);
 
             return new NextResponse(modifiedPlaylist, {
                 status: 200,

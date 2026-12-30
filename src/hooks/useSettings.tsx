@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { applyColorPalette, DEFAULT_THEME_ID, COLOR_PALETTES } from '@/lib/theme';
 import { toast } from '@/lib/toast';
+import { broadcastCrossTab, enqueueSyncMutation, onCrossTab } from '@/lib/syncEngine';
 
 // --- TYPES & DEFAULTS ---
 export interface AppSettings {
@@ -456,17 +457,17 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         } catch (e) { }
       }
 
-      // Single source of truth in Supabase for authenticated users
+      // Resilient online+offline persistence via syncEngine (replaces fragile fire-and-forget update)
       if (user) {
-        if (debounceTimer.current) clearTimeout(debounceTimer.current);
-        debounceTimer.current = setTimeout(async () => {
-          try {
-            await supabase.from('profiles').update({ settings: newSettings }).eq('id', user.id);
-          } catch (err) {
-            console.warn("Supabase player settings sync:", err);
-          }
-        }, 500);
+        enqueueSyncMutation({
+          key: `settings:${user.id}`,
+          entity: 'settings',
+          op: 'update',
+          userId: user.id,
+          payload: { user_id: user.id, settings: newSettings },
+        });
       }
+      broadcastCrossTab('settings-updated', { key, value, ts: Date.now() });
       return newSettings;
     });
   }, [user]);
@@ -507,11 +508,25 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
+    const unsubCrossSettings = onCrossTab('settings-updated', () => {
+      const key = user?.id ? `shadow_settings_${user.id}` : 'shadow_settings_guest';
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          setSettings((prev) => ({ ...prev, ...JSON.parse(raw) }));
+        }
+      } catch {}
+    });
+
     if (typeof window !== 'undefined') {
       window.addEventListener('update_player_prefs', handlePlayerPrefsUpdate);
-      return () => window.removeEventListener('update_player_prefs', handlePlayerPrefsUpdate);
+      return () => {
+        unsubCrossSettings();
+        window.removeEventListener('update_player_prefs', handlePlayerPrefsUpdate);
+      };
     }
-  }, [updateSetting]);
+    return () => unsubCrossSettings();
+  }, [updateSetting, user?.id]);
 
   return (
     <SettingsContext.Provider value={value}>

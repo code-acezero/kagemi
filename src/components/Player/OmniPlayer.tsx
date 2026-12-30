@@ -12,7 +12,12 @@ import {
   Loader2, Cast, Radio, FastForward, SkipForward, Check, PictureInPicture2
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { RunHappyPlayerLoader } from '@/components/UIx/SkeletonLoaders';
+import {
+  subscribePlayerPrefs,
+  PLAYER_PREFS_CHANNEL,
+  type UnifiedPlayerPrefs,
+} from '@/lib/playerPrefs';
+import { KagemiPlayerLoader } from './AscendingOmniPlayerLoader';
 import { adManager } from '@/lib/adManager';
 import IframeAdShield from './IframeAdShield';
 import PlayerAdBreakOverlay from './PlayerAdBreakOverlay';
@@ -25,13 +30,15 @@ const SUB_COLORS = {
 };
 const SUB_SIZES = { Small: '0.8em', Medium: '1.15em', Large: '1.5em', Huge: '2.0em' };
 const SUB_FONTS = {
+  Anime: 'var(--font-m3-display), var(--font-m3-body), ui-rounded, sans-serif',
   Sans: '"Inter", sans-serif', Serif: '"Merriweather", serif',
-  Mono: '"JetBrains Mono", monospace', Hand: '"BadUnicorn", sans-serif', Anime: '"Monas", sans-serif'
+  Mono: '"JetBrains Mono", monospace', Hand: '"BadUnicorn", sans-serif',
+  Manga: '"Monas", sans-serif'
 };
 const SUB_LIFTS = { Bottom: '0px', Middle: '-5vh', High: '-12vh' };
 const SUB_BACKGROUNDS = { None: 'transparent', Outline: 'text-shadow', Box: 'smart', Blur: 'smart-blur', Bar: 'bar' };
 
-const DEFAULT_SUB_STYLE = { color: 'White', size: 'Medium', bg: 'Outline', font: 'Sans', lift: 'Bottom', opacity: 75 };
+const DEFAULT_SUB_STYLE = { color: 'White', size: 'Medium', bg: 'Outline', font: 'Anime', lift: 'Middle', opacity: 75 };
 
 // --- WHISPER HELPER ---
 const notifyWhisper = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -219,6 +226,7 @@ export interface OmniPlayerProps {
   onReplay?: () => void;
   audioTrack?: string;
   serverName?: string;
+  accentColor?: string;
 }
 
 export interface OmniPlayerRef {
@@ -235,12 +243,133 @@ export type AnimePlayerRef = OmniPlayerRef;
 
 const EMPTY_SUBTITLES: any[] = [];
 
+// ── Bold Puffed Rounded Cutout Player Glyphs (Nholm UI) ──────────────────────
+function PlayerGlyph({
+  name,
+  className,
+}: {
+  name:
+    | 'play'
+    | 'pause'
+    | 'next'
+    | 'rew'
+    | 'fwd'
+    | 'vol'
+    | 'mute'
+    | 'settings'
+    | 'audio'
+    | 'cc'
+    | 'pip'
+    | 'max'
+    | 'min';
+  className?: string;
+}) {
+  const cls = cn('shrink-0', className || 'h-[22px] w-[22px] sm:h-[24px] sm:w-[24px]');
+  switch (name) {
+    case 'play':
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" className={cls} aria-hidden="true">
+          <path d="M7.5 4.8c0-1.1 1.2-1.8 2.15-1.25l10.2 6.05c.95.56.95 1.94 0 2.5l-10.2 6.05c-.95.55-2.15-.15-2.15-1.25V4.8z" />
+        </svg>
+      );
+    case 'pause':
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" className={cls} aria-hidden="true">
+          <rect x="5.5" y="4" width="5" height="16" rx="2.5" />
+          <rect x="13.5" y="4" width="5" height="16" rx="2.5" />
+        </svg>
+      );
+    case 'next':
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" className={cls} aria-hidden="true">
+          <path d="M5 5.4c0-1 1.1-1.65 1.98-1.13l8.6 5.1c.85.5.85 1.76 0 2.26l-8.6 5.1C6.1 17.25 5 16.6 5 15.6V5.4z" />
+          <rect x="16.5" y="4.5" width="3.5" height="15" rx="1.75" />
+        </svg>
+      );
+    case 'rew':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" className={cls} aria-hidden="true">
+          <path d="M12.5 17.5 7 12l5.5-5.5" />
+          <path d="M18.5 17.5 13 12l5.5-5.5" />
+        </svg>
+      );
+    case 'fwd':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" className={cls} aria-hidden="true">
+          <path d="M5.5 17.5 11 12 5.5 6.5" />
+          <path d="M11.5 17.5 17 12l-5.5-5.5" />
+        </svg>
+      );
+    case 'vol':
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" className={cls} aria-hidden="true">
+          <path d="M4 9.5A2 2 0 0 1 6 7.5h2.2l4.15-3.4a1.5 1.5 0 0 1 2.45 1.16v13.48a1.5 1.5 0 0 1-2.45 1.16L8.2 16.5H6a2 2 0 0 1-2-2v-5z" />
+          <path d="M17.4 8.6a1.3 1.3 0 0 1 1.84.08 4.8 4.8 0 0 1 0 6.64 1.3 1.3 0 1 1-1.92-1.76 2.2 2.2 0 0 0 0-3.12 1.3 1.3 0 0 1 .08-1.84z" />
+        </svg>
+      );
+    case 'mute':
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" className={cls} aria-hidden="true">
+          <path d="M3.5 9.5A2 2 0 0 1 5.5 7.5h2.2l4.15-3.4a1.5 1.5 0 0 1 2.45 1.16v13.48a1.5 1.5 0 0 1-2.45 1.16L7.7 16.5H5.5a2 2 0 0 1-2-2v-5z" />
+          <path d="M16.9 9.1a1.25 1.25 0 0 1 1.77 0L20 10.43l1.33-1.33a1.25 1.25 0 0 1 1.77 1.77L21.77 12.2l1.33 1.33a1.25 1.25 0 0 1-1.77 1.77L20 13.97l-1.33 1.33a1.25 1.25 0 0 1-1.77-1.77l1.33-1.33-1.33-1.33a1.25 1.25 0 0 1 0-1.77z" />
+        </svg>
+      );
+    case 'settings':
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" clipRule="evenodd" className={cls} aria-hidden="true">
+          <path d="M10.1 2.9a2 2 0 0 1 3.8 0l.35 1.1c.24.75 1.05 1.15 1.79.89l1.08-.39a2 2 0 0 1 2.68 2.68l-.39 1.08c-.26.74.14 1.55.89 1.79l1.1.35a2 2 0 0 1 0 3.8l-1.1.35c-.75.24-1.15 1.05-.89 1.79l.39 1.08a2 2 0 0 1-2.68 2.68l-1.08-.39c-.74-.26-1.55.14-1.79.89l-.35 1.1a2 2 0 0 1-3.8 0l-.35-1.1c-.24-.75-1.05-1.15-1.79-.89l-1.08.39a2 2 0 0 1-2.68-2.68l.39-1.08c.26-.74-.14-1.55-.89-1.79l-1.1-.35a2 2 0 0 1 0-3.8l1.1-.35c.75-.24 1.15-1.05.89-1.79l-.39-1.08a2 2 0 0 1 2.68-2.68l1.08.39c.74.26 1.55-.14 1.79-.89l.35-1.1zM12 8.7a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z" />
+        </svg>
+      );
+    case 'audio':
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" className={cls} aria-hidden="true">
+          <rect x="3" y="9.5" width="3" height="5" rx="1.5" />
+          <rect x="7.5" y="5.5" width="3" height="13" rx="1.5" />
+          <rect x="12" y="3.5" width="3" height="17" rx="1.5" />
+          <rect x="16.5" y="7" width="3" height="10" rx="1.5" />
+          <rect x="20.5" y="9.5" width="2.5" height="5" rx="1.25" />
+        </svg>
+      );
+    case 'cc':
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" clipRule="evenodd" className={cls} aria-hidden="true">
+          <path d="M5.5 4.5h13a3.5 3.5 0 0 1 3.5 3.5v8a3.5 3.5 0 0 1-3.5 3.5h-13A3.5 3.5 0 0 1 2 16V8a3.5 3.5 0 0 1 3.5-3.5zM6.5 11.4a1.1 1.1 0 0 1 1.1-1.1h4.1a1.1 1.1 0 1 1 0 2.2H7.6a1.1 1.1 0 0 1-1.1-1.1zm7.2 0a1.1 1.1 0 0 1 1.1-1.1h1.6a1.1 1.1 0 1 1 0 2.2h-1.6a1.1 1.1 0 0 1-1.1-1.1zm-7.2 3.8a1.1 1.1 0 0 1 1.1-1.1h1.9a1.1 1.1 0 1 1 0 2.2H7.6a1.1 1.1 0 0 1-1.1-1.1zm5.2 0a1.1 1.1 0 0 1 1.1-1.1h3.6a1.1 1.1 0 1 1 0 2.2h-3.6a1.1 1.1 0 0 1-1.1-1.1z" />
+        </svg>
+      );
+    case 'pip':
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" clipRule="evenodd" className={cls} aria-hidden="true">
+          <path d="M5.2 4h13.6A3.2 3.2 0 0 1 22 7.2v9.6a3.2 3.2 0 0 1-3.2 3.2H5.2A3.2 3.2 0 0 1 2 16.8V7.2A3.2 3.2 0 0 1 5.2 4zm0 2.5a.7.7 0 0 0-.7.7v9.6c0 .39.31.7.7.7h13.6a.7.7 0 0 0 .7-.7V7.2a.7.7 0 0 0-.7-.7H5.2z" />
+          <rect x="11.2" y="10.8" width="6.8" height="5.2" rx="1.6" />
+        </svg>
+      );
+    case 'max':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" className={cls} aria-hidden="true">
+          <path d="M4.5 9.5V6.5a2 2 0 0 1 2-2h3" />
+          <path d="M14.5 4.5h3a2 2 0 0 1 2 2v3" />
+          <path d="M19.5 14.5v3a2 2 0 0 1-2 2h-3" />
+          <path d="M9.5 19.5h-3a2 2 0 0 1-2-2v-3" />
+        </svg>
+      );
+    case 'min':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" className={cls} aria-hidden="true">
+          <path d="M9.5 4.5v3a2 2 0 0 1-2 2h-3" />
+          <path d="M19.5 9.5h-3a2 2 0 0 1-2-2v-3" />
+          <path d="M14.5 19.5v-3a2 2 0 0 1 2-2h3" />
+          <path d="M4.5 14.5h3a2 2 0 0 1 2 2v3" />
+        </svg>
+      );
+  }
+}
+
 const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
   url, iframeUrl, isEmbed, episodeId, title, poster, intro, outro, referer, isM3U8, autoSkip = false, autoSkipOutro = false, autoPlay = true, startTime = 0, subtitles = EMPTY_SUBTITLES,
   onEnded, onNext, hasNext, onPlay, onSkipIntro, onSkipOutro, onProgress, onSeek, onInteract, onPause, onBuffer,
   controlsTimeout = 3000, onControlsChange, initialVolume = 1, initialSpeed = 1, onSettingsChange, onError, onAspectRatioChange,
   nextAiringEpisode, status, animeTitle, totalEpisodes, currentEpisodeNumber, onReplay,
-  audioTrack, serverName
+  audioTrack, serverName, accentColor
 }, ref) => {
   // Refs
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -371,6 +500,7 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
   // Playback State
   const [isPlaying, setIsPlaying] = useState(false);
   const [hasStarted, setHasStarted] = useState(false);
+  const [isStreamReady, setIsStreamReady] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
 
   // Series Finale / Next Episode Digital Countdown Overlay State
@@ -570,6 +700,7 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
   const [isMobile, setIsMobile] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [playerHeight, setPlayerHeight] = useState(0);
+  const [playerWidth, setPlayerWidth] = useState(0);
 
   useEffect(() => {
     const checkMobile = () => setIsMobile(window.innerWidth < 768);
@@ -582,47 +713,62 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
     document.addEventListener('fullscreenchange', checkFs);
     document.addEventListener('webkitfullscreenchange', checkFs);
 
-    const updateHeight = () => {
+    const updateSize = () => {
       if (containerRef.current) {
         setPlayerHeight(containerRef.current.clientHeight);
+        setPlayerWidth(containerRef.current.clientWidth);
       }
     };
-    updateHeight();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateHeight) : null;
+    updateSize();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateSize) : null;
     if (ro && containerRef.current) {
       ro.observe(containerRef.current);
     }
-    window.addEventListener('resize', updateHeight);
+    window.addEventListener('resize', updateSize);
 
     return () => {
       window.removeEventListener('resize', checkMobile);
       document.removeEventListener('fullscreenchange', checkFs);
       document.removeEventListener('webkitfullscreenchange', checkFs);
-      window.removeEventListener('resize', updateHeight);
+      window.removeEventListener('resize', updateSize);
       ro?.disconnect();
     };
   }, []);
 
-  // Compute adaptive menu max-height so menus never collapse to a line in inline mobile
-  // and never overflow off-screen in fullscreen mobile landscape
-  const menuMaxHeight = useMemo(() => {
-    if (playerHeight <= 0) {
-      return isFullscreen ? 280 : 180;
+  // Compute aspect-ratio-aware menu bounds so settings & caption panels NEVER overlap
+  // the top title pill or bottom controls on any screen ratio, inline preview, or landscape phone.
+  const { menuMaxHeight, menuMaxWidth, isCompactMenu } = useMemo(() => {
+    const h = playerHeight;
+    const w = playerWidth;
+    if (h <= 0 || w <= 0) {
+      return {
+        menuMaxHeight: isFullscreen ? 320 : 240,
+        menuMaxWidth: 280,
+        isCompactMenu: isMobile,
+      };
     }
-    if (!isFullscreen) {
-      // Normal mobile inline view: player height is ~180-230px, leave room for menus
-      if (isMobile) {
-        return Math.max(160, Math.min(240, playerHeight - 30));
-      }
-      return Math.max(220, Math.min(380, playerHeight - 50));
-    } else {
-      // Fullscreen view: on mobile landscape screen height is ~360-400px
-      if (isMobile || playerHeight < 500) {
-        return Math.max(200, Math.min(300, playerHeight - 50));
-      }
-      return Math.max(280, Math.min(460, playerHeight - 80));
-    }
-  }, [playerHeight, isFullscreen, isMobile]);
+
+    const ratio = w / Math.max(h, 1);
+    const isShortOrNarrow = h < 360 || w < 480 || ratio > 2.0;
+
+    // Strict clearance: bottom bar (~48px) + top title pill (~56px–68px)
+    const verticalClearance = isFullscreen
+      ? (h < 460 ? 104 : 116)
+      : (h < 280 ? 84 : 112);
+
+    const computedHeight = Math.max(
+      118,
+      Math.min(isFullscreen ? 460 : 390, h - verticalClearance)
+    );
+
+    const computedWidth = Math.max(196, Math.min(316, w - 24));
+
+    return {
+      menuMaxHeight: computedHeight,
+      menuMaxWidth: computedWidth,
+      isCompactMenu: isShortOrNarrow,
+    };
+  }, [playerHeight, playerWidth, isFullscreen, isMobile]);
 
   const [doubleTapMode, setDoubleTapMode] = useState<'seek' | 'playpause' | 'fullscreen'>('seek');
   const [verticalGesture, setVerticalGesture] = useState<'vol_bright' | 'fullscreen' | 'none'>('vol_bright');
@@ -699,7 +845,7 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
         if (typeof time === 'number' && time >= 0) {
           iframeTimeRef.current = time;
           setCurrentTime(time);
-          onProgress?.({ playedSeconds: time, loadedSeconds: time });
+          onProgress?.({ playedSeconds: time, loadedSeconds: time, duration: iframeDurationRef.current || 1440 });
         }
         if (data.event === 'ended' || data.type === 'ended') {
           onEnded?.();
@@ -721,7 +867,7 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
       const dur = iframeDurationRef.current || 1440;
       setCurrentTime(cur);
       setDuration(dur);
-      onProgress?.({ playedSeconds: cur, loadedSeconds: cur });
+      onProgress?.({ playedSeconds: cur, loadedSeconds: cur, duration: dur });
 
       const introStart = intro ? Number(intro.start) : NaN;
       const introEnd = intro ? Number(intro.end) : NaN;
@@ -775,28 +921,42 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
     };
   }, [useIframe, localAutoSkip, localAutoSkipOutro, intro, outro, onProgress, onEnded, onNext, onSkipIntro, onSkipOutro]);
 
-  // --- PREFERENCE LOADING (Runs once on mount) ---
+  // --- PREFERENCE LOADING + LIVE TWO-WAY SYNC ---
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const savedPrefs = localStorage.getItem('shadow_player_prefs');
-      if (savedPrefs) {
-        try {
-          const parsed = JSON.parse(savedPrefs);
-          if (parsed.subStyle) {
-            setSubStyle(prev => ({
-              ...prev,
-              ...parsed.subStyle
-            }));
-          }
-          if (parsed.doubleTapMode) setDoubleTapMode(parsed.doubleTapMode);
-          if (parsed.verticalGesture) setVerticalGesture(parsed.verticalGesture);
-          if (parsed.horizontalGesture) setHorizontalGesture(parsed.horizontalGesture);
-          if (typeof parsed.autoSkip === 'boolean') setLocalAutoSkip(parsed.autoSkip);
-          if (typeof parsed.autoSkipOutro === 'boolean') setLocalAutoSkipOutro(parsed.autoSkipOutro);
-          if (typeof parsed.autoPlay === 'boolean') setLocalAutoPlay(parsed.autoPlay);
-        } catch (_) { }
+    if (typeof window === 'undefined') return;
+
+    const applyPrefsObj = (parsed: Partial<UnifiedPlayerPrefs> | any) => {
+      if (!parsed || typeof parsed !== 'object') return;
+      if (parsed.subStyle) {
+        const rawFont = parsed.subStyle.font;
+        const validFont =
+          rawFont && rawFont in SUB_FONTS
+            ? rawFont
+            : rawFont === 'Rounded'
+              ? 'Anime'
+              : DEFAULT_SUB_STYLE.font;
+        setSubStyle(prev => ({
+          ...prev,
+          ...parsed.subStyle,
+          font: validFont,
+        }));
       }
+      if (parsed.doubleTapMode) setDoubleTapMode(parsed.doubleTapMode);
+      if (parsed.verticalGesture) setVerticalGesture(parsed.verticalGesture);
+      if (parsed.horizontalGesture) setHorizontalGesture(parsed.horizontalGesture);
+      if (typeof parsed.autoSkip === 'boolean') setLocalAutoSkip(parsed.autoSkip);
+      if (typeof parsed.autoSkipOutro === 'boolean') setLocalAutoSkipOutro(parsed.autoSkipOutro);
+      if (typeof parsed.autoPlay === 'boolean') setLocalAutoPlay(parsed.autoPlay);
+    };
+
+    const savedPrefs = localStorage.getItem('shadow_player_prefs');
+    if (savedPrefs) {
+      try {
+        applyPrefsObj(JSON.parse(savedPrefs));
+      } catch (_) { }
     }
+
+    return subscribePlayerPrefs((next) => applyPrefsObj(next));
   }, []);
 
   // --- SUBTITLES TRACK PROCESSING ---
@@ -838,6 +998,13 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
     localStorage.setItem('shadow_player_prefs', JSON.stringify(newState));
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('update_player_prefs', { detail: { playerPrefs: newState } }));
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          const ch = new BroadcastChannel(PLAYER_PREFS_CHANNEL);
+          ch.postMessage({ type: 'PLAYER_PREFS_UPDATED', playerPrefs: newState });
+          ch.close();
+        }
+      } catch {}
     }
   };
 
@@ -930,6 +1097,7 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
     if (!video || !url) return;
 
     setHasStarted(false);
+    setIsStreamReady(false);
     hasInitializedRef.current = false;
     hasSeekedStartTimeRef.current = false;
     setIsBuffering(true);
@@ -1635,24 +1803,7 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
       setShowSkipOutro(false);
     }
 
-    // Mid-roll ad check (at ~50% duration of episode)
-    const epIdent = episodeId || title || 'episode';
-    if (
-      !hasTriggeredMidRollRef.current &&
-      video.duration > 120 &&
-      (video.currentTime / video.duration) >= ((adManager.getConfig().midRollPercent || 50) / 100)
-    ) {
-      const config = adManager.getConfig();
-      if (config.enabled && config.smartlinkEnabled && config.smartlinkOnMidRoll && !adManager.isExempt()) {
-        if (!adManager.hasShownMidRoll(epIdent)) {
-          hasTriggeredMidRollRef.current = true;
-          video.pause();
-          setIsPlaying(false);
-          setShowMidRollPrompt(true);
-          showUI();
-        }
-      }
-    }
+    // Mid-roll interruptions disabled — sponsor break now shows strictly between episodes (never on last episode).
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -2140,63 +2291,6 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
           </div>
         )}
 
-        {/* Floating Skip Intro over iframe (Left positioned, hover isolated) */}
-        {showSkipIntro && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              executeSkipIntro();
-            }}
-            onMouseMove={(e) => e.stopPropagation()}
-            onMouseEnter={(e) => e.stopPropagation()}
-            onMouseOver={(e) => e.stopPropagation()}
-            onPointerMove={(e) => e.stopPropagation()}
-            onPointerDown={(e) => e.stopPropagation()}
-            onMouseDown={(e) => e.stopPropagation()}
-            style={{
-              bottom: showControls ? (isMobile ? '80px' : '88px') : (isMobile ? '20px' : '28px'),
-              transition: 'bottom 0.3s ease-in-out, transform 0.3s ease-in-out',
-            }}
-            className="absolute left-4 sm:left-6 bg-[#0c1322] border border-white/[0.14] hover:bg-white text-white hover:text-black px-4 sm:px-5 py-2 rounded-full font-black text-[10px] sm:text-xs uppercase tracking-widest flex items-center gap-2 shadow-[0_12px_30px_rgba(0,0,0,0.6)] animate-in slide-in-from-left duration-300 z-[80] atrax-bubbly-btn atrax-squish-tap cursor-pointer pointer-events-auto"
-          >
-            <FastForward size={14} className="text-amber-400" /> Skip Intro
-          </button>
-        )}
-
-        {/* Floating Skip Outro over iframe (Right positioned, hover isolated) */}
-        {showSkipOutro && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              executeSkipOutro();
-            }}
-            onMouseMove={(e) => e.stopPropagation()}
-            onMouseEnter={(e) => e.stopPropagation()}
-            onMouseOver={(e) => e.stopPropagation()}
-            onPointerMove={(e) => e.stopPropagation()}
-            onPointerDown={(e) => e.stopPropagation()}
-            onMouseDown={(e) => e.stopPropagation()}
-            style={{
-              bottom: showControls ? (isMobile ? '80px' : '88px') : (isMobile ? '20px' : '28px'),
-              transition: 'bottom 0.3s ease-in-out, transform 0.3s ease-in-out',
-            }}
-            className="absolute right-4 sm:right-6 bg-[#0c1322] border border-white/[0.14] hover:bg-white text-white hover:text-black px-4 sm:px-5 py-2 rounded-full font-black text-[10px] sm:text-xs uppercase tracking-widest flex items-center gap-2 shadow-[0_12px_30px_rgba(0,0,0,0.6)] animate-in slide-in-from-right duration-300 z-[80] atrax-bubbly-btn atrax-squish-tap cursor-pointer pointer-events-auto"
-          >
-            <SkipForward size={14} className="text-indigo-400" /> Skip Outro
-          </button>
-        )}
-
-        {/* Next Episode prompt near end over iframe */}
-        {canGoNext && onNext && currentTime >= (duration > 0 ? duration - 25 : 1415) && (
-          <button
-            onClick={(e) => { e.stopPropagation(); onNext(); }}
-            className="absolute bottom-16 sm:bottom-20 right-4 sm:right-6 bg-zinc-900/90 hover:bg-zinc-800 text-white px-4 sm:px-5 py-2 rounded-full font-black text-[10px] sm:text-xs uppercase tracking-widest flex items-center gap-2 shadow-[0_8px_30px_rgba(0,0,0,0.6)] border border-white/20 transition-all animate-bounce z-50 atrax-bubbly-btn atrax-squish-tap cursor-pointer"
-          >
-            Next Episode <ChevronRight size={14} />
-          </button>
-        )}
       </div>
     );
   }
@@ -2262,8 +2356,10 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
           }
         }}
         onWaiting={() => { if (!seekOverlay) updateBuffering(true); }}
-        onPlaying={() => { updateBuffering(false); setHasStarted(true); }}
+        onLoadedData={() => { setIsStreamReady(true); updateBuffering(false); }}
+        onPlaying={() => { updateBuffering(false); setIsStreamReady(true); setHasStarted(true); }}
         onCanPlay={() => {
+          setIsStreamReady(true);
           updateBuffering(false);
           if (startTime > 0 && !hasSeekedStartTimeRef.current && videoRef.current) {
             try {
@@ -2306,6 +2402,23 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
         }}
         onEnded={() => {
           if (canSaveRef.current) onInteract?.();
+          const epIdent = episodeId || title || 'episode';
+          const adCfg = adManager.getConfig();
+          const shouldShowBetweenEpBreak =
+            Boolean(hasNext) &&
+            !hasTriggeredMidRollRef.current &&
+            adCfg.enabled &&
+            adCfg.smartlinkEnabled &&
+            !adManager.isExempt() &&
+            !adManager.hasShownMidRoll(epIdent);
+
+          if (shouldShowBetweenEpBreak) {
+            hasTriggeredMidRollRef.current = true;
+            setShowMidRollPrompt(true);
+            showUI();
+            return;
+          }
+
           onEnded?.();
           if (!canGoNext) {
             setShowEndingOverlay(true);
@@ -2348,8 +2461,8 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
           )}
           style={{
             bottom: showControls
-              ? (isMobile ? '50px' : '58px')
-              : (isMobile ? '8px' : '16px'),
+              ? (isMobile ? '68px' : '78px')
+              : (isMobile ? '10px' : '18px'),
             transform: subStyle.bg === 'Bar'
               ? `translateY(${subStyle.lift === 'High' ? (isMobile ? '-32px' : '-50px') : subStyle.lift === 'Middle' ? (isMobile ? '-14px' : '-24px') : '0px'})`
               : `translateX(-50%) translateY(${subStyle.lift === 'High' ? (isMobile ? '-32px' : '-50px') : subStyle.lift === 'Middle' ? (isMobile ? '-14px' : '-24px') : '0px'})`,
@@ -2360,7 +2473,7 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
         >
           <span
             className={cn(
-              "px-3 py-1 sm:px-4 sm:py-1.5 rounded-lg inline-block leading-snug tracking-normal max-w-full break-words"
+              "px-3 py-1 sm:px-4 sm:py-1.5 rounded-lg inline-block font-semibold leading-snug tracking-normal max-w-full break-words"
             )}
             style={{
               color: SUB_COLORS[subStyle.color as keyof typeof SUB_COLORS] || '#ffffff',
@@ -2371,7 +2484,8 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
                   : subStyle.size === 'Large'
                     ? (isMobile ? '17px' : 'calc(18px + 1.6vw)')
                     : (isMobile ? '20px' : 'calc(22px + 2vw)'),
-              fontFamily: SUB_FONTS[subStyle.font as keyof typeof SUB_FONTS],
+              fontFamily:
+                SUB_FONTS[subStyle.font as keyof typeof SUB_FONTS] || SUB_FONTS.Anime,
               backgroundColor: subStyle.bg === 'Box' ? `rgba(0,0,0, ${(subStyle.opacity ?? 75) / 100})` : subStyle.bg === 'Blur' ? `rgba(0,0,0, ${(subStyle.opacity ?? 45) / 100})` : 'transparent',
               backdropFilter: subStyle.bg === 'Blur' ? 'blur(8px)' : 'none',
               textShadow: (subStyle.bg === 'Outline' || subStyle.bg === 'None' || !subStyle.bg)
@@ -2395,30 +2509,37 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
       {seekOverlay && (<div className="absolute inset-0 z-50 flex items-center justify-center pointer-events-none animate-in fade-in zoom-in-50 duration-200"><div className="bg-black/50 backdrop-blur-md py-4 rounded-full text-white font-black text-3xl tracking-widest border border-white/10 shadow-2xl">{seekOverlay}</div></div>)}
       {gestureOverlay && (<div className="absolute inset-0 z-50 flex flex-col items-center justify-center pointer-events-none animate-in fade-in zoom-in-50 duration-200"><div className="bg-black/60 backdrop-blur-md p-6 rounded-full text-white border border-white/10 shadow-2xl mb-4">{gestureOverlay.icon}</div><span className="text-xl font-bold text-white text-shadow">{gestureOverlay.text}</span></div>)}
 
-      {!hasStarted && !seekOverlay && !gestureOverlay && (
-        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/80 backdrop-blur-md overflow-hidden">
-          <RunHappyPlayerLoader text="LOADING STREAM..." />
+      {!hasStarted && !isStreamReady && !seekOverlay && !gestureOverlay && (
+        <div className="absolute inset-0 z-[65] flex flex-col items-center justify-center overflow-hidden bg-black/[0.78] backdrop-blur-xl pointer-events-none">
+          <KagemiPlayerLoader text="Loading stream..." accentColor={accentColor} />
         </div>
       )}
 
       {hasStarted && isBuffering && !seekOverlay && !gestureOverlay && (
-        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-transparent backdrop-blur-none overflow-hidden pointer-events-none">
-          <RunHappyPlayerLoader text="LOADING CRYSTALS..." transparent />
+        <div className="absolute inset-0 z-[65] flex flex-col items-center justify-center overflow-hidden bg-black/[0.35] backdrop-blur-sm pointer-events-none">
+          <KagemiPlayerLoader text="Buffering..." transparent accentColor={accentColor} />
         </div>
       )}
 
-      {/* Mid-Roll Sponsored Intermission Prompt */}
+      {/* Between-Episode Intermission (ONLY shown after episode ends when a next episode exists; NEVER mid-roll or on last episode) */}
       <PlayerAdBreakOverlay
-        isOpen={showMidRollPrompt}
+        isOpen={Boolean(showMidRollPrompt && hasNext)}
         title={title}
+        nextEpisodeNumber={
+          currentEpisodeNumber !== undefined && currentEpisodeNumber !== ''
+            ? Number(currentEpisodeNumber) + 1
+            : undefined
+        }
         onResume={() => {
           adManager.triggerMidRoll(episodeId || title || 'episode');
           setShowMidRollPrompt(false);
-          videoRef.current?.play().then(() => setIsPlaying(true)).catch(() => { });
+          if (onNext) onNext();
+          else onEnded?.();
         }}
         onSkip={() => {
           setShowMidRollPrompt(false);
-          videoRef.current?.play().then(() => setIsPlaying(true)).catch(() => { });
+          if (onNext) onNext();
+          else onEnded?.();
         }}
       />
 
@@ -2435,17 +2556,33 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
       />
 
       {/* Title Island with Cast */}
-      <div style={{ pointerEvents: (showControls && !showEndingOverlay) ? 'auto' : 'none' }} className={cn("absolute top-2 md:top-4 left-1/2 -translate-x-1/2 z-40 transition-all duration-500 max-w-[90%] w-auto", (showControls && !showEndingOverlay) ? "opacity-100 translate-y-0 pointer-events-auto visible" : "opacity-0 -translate-y-10 pointer-events-none invisible")}>
-        <div ref={titleContainerRef} className={cn("bg-black/60 md:bg-black/80 border border-white/10 rounded-full px-4 py-1.5 md:py-2 shadow-2xl backdrop-blur-md flex items-center gap-3 overflow-hidden", (showControls && !showEndingOverlay) ? "pointer-events-auto" : "pointer-events-none")}>
-
-
-          <div className="overflow-hidden w-full relative h-4 flex items-center">
-            <span ref={titleTextRef} className={cn("text-[9px] md:text-[10px] font-black text-gray-200 uppercase tracking-widest whitespace-nowrap", isTitleOverflowing && "animate-marquee-slow")}>{title || "OmniPlayer"}</span>
+      <div style={{ pointerEvents: (showControls && !showEndingOverlay) ? 'auto' : 'none' }} className={cn("absolute top-4 sm:top-5 md:top-6 left-1/2 -translate-x-1/2 z-[70] transition-all duration-300 max-w-[88%] w-auto", (showControls && !showEndingOverlay) ? "opacity-100 translate-y-0 pointer-events-auto visible" : "opacity-0 -translate-y-8 pointer-events-none invisible")}>
+        <div
+          ref={titleContainerRef}
+          className={cn(
+            "flex items-center gap-2.5 overflow-hidden rounded-full bg-white/[0.12] px-4 py-2 shadow-[0_14px_40px_rgba(0,0,0,0.4)] backdrop-blur-2xl font-sans",
+            (showControls && !showEndingOverlay) ? "pointer-events-auto" : "pointer-events-none"
+          )}
+        >
+          <div className="overflow-hidden w-full relative flex items-center">
+            <span
+              ref={titleTextRef}
+              className={cn(
+                "text-[13px] md:text-[14px] font-semibold leading-none tracking-tight text-white/95 whitespace-nowrap",
+                isTitleOverflowing && "animate-marquee-slow"
+              )}
+            >
+              {title || "OmniPlayer"}
+            </span>
           </div>
 
           {castAvailable && (
-            <button onClick={(e) => { e.stopPropagation(); handleCast() }} className="text-primary-500 hover:text-white transition-colors hover:animate-pulse shrink-0">
-              <Cast size={12} />
+            <button
+              onClick={(e) => { e.stopPropagation(); handleCast(); }}
+              title="Cast"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/[0.12] hover:text-white cursor-pointer"
+            >
+              <Cast size={14} strokeWidth={2.2} />
             </button>
           )}
         </div>
@@ -2454,8 +2591,10 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
       {/* Center Controls Cluster (Play/Pause flanked by Mobile Quick Seek -10s / +10s) */}
       <div
         className={cn(
-          "absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[65] flex items-center justify-center gap-6 sm:gap-8 md:gap-0 transition-[opacity,visibility] duration-300 pointer-events-auto",
-          (showControls && !showEndingOverlay) ? "opacity-100 visible" : "opacity-0 pointer-events-none invisible"
+          "absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[55] flex items-center justify-center gap-6 sm:gap-8 md:gap-0 transition-[opacity,visibility] duration-250",
+          (showControls && !showEndingOverlay && activeMenu === 'none' && !((!hasStarted && !isStreamReady) || (hasStarted && isBuffering)))
+            ? "opacity-100 visible pointer-events-auto"
+            : "opacity-0 pointer-events-none invisible"
         )}
         style={{
           top: '50%',
@@ -2463,7 +2602,7 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
           transform: 'translate(-50%, -50%)',
         }}
       >
-        {!isBuffering && !seekOverlay && !gestureOverlay && !showEndingOverlay && (
+        {!((!hasStarted && !isStreamReady) || (hasStarted && isBuffering)) && !seekOverlay && !gestureOverlay && !showEndingOverlay && (
           <>
             {/* Mobile Quick Rewind 10s (Hidden on desktop to preserve desktop UI) */}
             <button
@@ -2492,23 +2631,25 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
                 togglePlay();
               }}
               style={{
-                width: `${playBtnSize}px`,
-                height: `${playBtnSize}px`,
+                width: `${Math.max(playBtnSize, 72)}px`,
+                height: `${Math.max(playBtnSize, 72)}px`,
               }}
-              className={cn("group/playbtn relative aspect-square rounded-full shrink-0 flex items-center justify-center cursor-pointer active:scale-95 transition-all duration-300 border-0 outline-none focus:outline-none p-0 bg-transparent", showControls ? "opacity-100 scale-100 hover:scale-110 pointer-events-auto" : "opacity-0 scale-150 pointer-events-none")}
+              className={cn(
+                "group/playbtn relative aspect-square rounded-full shrink-0 flex items-center justify-center cursor-pointer active:scale-90 transition-all duration-300 border-0 outline-none focus:outline-none p-0 bg-white/[0.12] backdrop-blur-2xl shadow-[0_14px_40px_rgba(0,0,0,0.4)] hover:bg-white/[0.2]",
+                showControls
+                  ? "opacity-100 scale-100 hover:scale-105 pointer-events-auto"
+                  : "opacity-0 scale-125 pointer-events-none"
+              )}
               aria-label={isPlaying ? "Pause video" : "Play video"}
               title={isPlaying ? "Pause (Space)" : "Play (Space)"}
             >
-              {/* Glowing Liquid Glass Background */}
-              <div className="absolute inset-0 rounded-full bg-white/25 backdrop-blur-2xl border border-white/40 shadow-[0_0_30px_rgba(255,255,255,0.3),inset_0_2px_4px_rgba(255,255,255,0.6)] group-hover/playbtn:bg-white/40 group-hover/playbtn:border-white/60 group-hover/playbtn:shadow-[0_0_45px_rgba(255,255,255,0.6)] transition-all duration-500 overflow-hidden pointer-events-none">
-                {/* Glass Shine */}
-                <div className="absolute inset-0 bg-gradient-to-b from-white/70 to-transparent opacity-50 -translate-y-[40%] rounded-[100%] pointer-events-none" />
-              </div>
-              {isPlaying ? (
-                <Pause fill="white" className="w-[44%] h-[44%] relative z-10 text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] transition-transform duration-300 group-hover/playbtn:scale-110 pointer-events-none" />
-              ) : (
-                <Play fill="white" className="ml-1 w-[44%] h-[44%] relative z-10 text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] transition-transform duration-300 group-hover/playbtn:scale-110 pointer-events-none" />
-              )}
+              <PlayerGlyph
+                name={isPlaying ? 'pause' : 'play'}
+                className={cn(
+                  "h-[52%] w-[52%] text-white drop-shadow-[0_4px_14px_rgba(0,0,0,0.5)] transition-transform duration-200 group-hover/playbtn:scale-105 pointer-events-none",
+                  !isPlaying && "translate-x-[3%]"
+                )}
+              />
             </button>
 
             {/* Mobile Quick Fast-Forward 10s (Hidden on desktop to preserve desktop UI) */}
@@ -2532,7 +2673,7 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
         )}
       </div>
 
-      <div style={{ pointerEvents: 'none' }} className={cn("absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-transparent flex flex-col justify-end px-3 pb-2 md:px-5 md:pb-3 transition-[opacity,visibility] duration-300 z-[60] pointer-events-none", (showControls && !showEndingOverlay) ? "opacity-100 visible" : "opacity-0 invisible")}>
+      <div style={{ pointerEvents: 'none' }} className={cn("absolute inset-0 bg-gradient-to-t from-black/[0.92] via-black/[0.2] to-transparent flex flex-col justify-end px-3 pb-1.5 sm:px-4.5 sm:pb-2 transition-[opacity,visibility] duration-300 pointer-events-none", activeMenu !== 'none' ? "z-[90]" : "z-[60]", (showControls && !showEndingOverlay) ? "opacity-100 visible" : "opacity-0 invisible")}>
         {(() => {
           const isTouchOnly = typeof window !== 'undefined' && !window.matchMedia('(hover: hover) and (pointer: fine)').matches;
           // Seek preview should ONLY show when directly interacting with the seekbar:
@@ -2556,7 +2697,7 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
           const activeThumbnail = thumbnailCuesRef.current.find(c => previewTime >= c.start && previewTime <= c.end);
 
           // Card centering & Arrow precision calculations
-          const cardHalfWidth = 88; // 176px total card width / 2
+          const cardHalfWidth = 104; // ~208px total card width / 2
           const hasMeasuredWidth = seekbarWidth > 0;
           const cardLeftPx = hasMeasuredWidth
             ? Math.max(cardHalfWidth, Math.min(seekbarWidth - cardHalfWidth, hoverPixelX))
@@ -2564,35 +2705,35 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
 
           // Down Arrow offset from card center to directly pinpoint the cursor
           const rawArrowDiff = (cardLeftPx !== null) ? hoverPixelX - cardLeftPx : 0;
-          const arrowOffsetPx = Math.max(-cardHalfWidth + 14, Math.min(cardHalfWidth - 14, rawArrowDiff));
+          const arrowOffsetPx = Math.max(-cardHalfWidth + 18, Math.min(cardHalfWidth - 18, rawArrowDiff));
 
           const hasIntro = duration > 0 && !!intro && typeof intro.start === 'number' && typeof intro.end === 'number' && intro.end > intro.start && intro.start < duration;
           const introStartPct = hasIntro ? Math.max(0, Math.min(100, (intro.start / duration) * 100)) : 0;
-          const introWidthPct = hasIntro ? Math.max(0.6, Math.min(100 - introStartPct, ((intro.end - intro.start) / duration) * 100)) : 0;
+          const introWidthPct = hasIntro ? Math.max(0.8, Math.min(100 - introStartPct, ((intro.end - intro.start) / duration) * 100)) : 0;
 
           const hasOutro = duration > 0 && !!outro && typeof outro.start === 'number' && typeof outro.end === 'number' && outro.end > outro.start && outro.start < duration;
           const outroStartPct = hasOutro ? Math.max(0, Math.min(100, (outro.start / duration) * 100)) : 0;
-          const outroWidthPct = hasOutro ? Math.max(0.6, Math.min(100 - outroStartPct, ((outro.end - outro.start) / duration) * 100)) : 0;
+          const outroWidthPct = hasOutro ? Math.max(0.8, Math.min(100 - outroStartPct, ((outro.end - outro.start) / duration) * 100)) : 0;
 
-          // Pure 100% transparent cuts mask for seekbar track
+          // Clean transparent gaps to visibly separate Intro / Outro chapter blocks
           const cuts: number[] = [];
-          if (hasIntro && introStartPct > 0.5 && introStartPct < 99.5) {
+          if (hasIntro && introStartPct > 0.4 && introStartPct < 99.6) {
             cuts.push(introStartPct);
-            if (introStartPct + introWidthPct < 99.5) cuts.push(introStartPct + introWidthPct);
+            if (introStartPct + introWidthPct < 99.6) cuts.push(introStartPct + introWidthPct);
           }
-          if (hasOutro && outroStartPct > 0.5 && outroStartPct < 99.5) {
+          if (hasOutro && outroStartPct > 0.4 && outroStartPct < 99.6) {
             cuts.push(outroStartPct);
-            if (outroStartPct + outroWidthPct < 99.5) cuts.push(outroStartPct + outroWidthPct);
+            if (outroStartPct + outroWidthPct < 99.6) cuts.push(outroStartPct + outroWidthPct);
           }
           let cutMask: string | undefined = undefined;
           if (cuts.length > 0) {
             const sorted = [...new Set(cuts)].sort((a, b) => a - b);
             const stops: string[] = ['black 0%'];
-            sorted.forEach(cut => {
-              stops.push(`black calc(${cut}% - 1.5px)`);
-              stops.push(`transparent calc(${cut}% - 1.5px)`);
-              stops.push(`transparent calc(${cut}% + 1.5px)`);
-              stops.push(`black calc(${cut}% + 1.5px)`);
+            sorted.forEach((cut) => {
+              stops.push(`black calc(${cut}% - 2px)`);
+              stops.push(`transparent calc(${cut}% - 2px)`);
+              stops.push(`transparent calc(${cut}% + 2px)`);
+              stops.push(`black calc(${cut}% + 2px)`);
             });
             stops.push('black 100%');
             cutMask = `linear-gradient(to right, ${stops.join(', ')})`;
@@ -2600,7 +2741,7 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
 
           return (
             <div
-              className={cn("group/seek relative w-full h-4 sm:h-5 flex items-center cursor-pointer mb-1.5 md:mb-2 select-none", (showControls && !showEndingOverlay) ? "pointer-events-auto" : "pointer-events-none")}
+              className={cn("group/seek relative w-full h-4 sm:h-5 flex items-center cursor-pointer mb-0.5 sm:mb-1 select-none", (showControls && !showEndingOverlay) ? "pointer-events-auto" : "pointer-events-none")}
               onMouseMove={handleSeekHover}
               onMouseEnter={(e) => {
                 if (typeof window !== 'undefined' && !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
@@ -2611,33 +2752,33 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
               }}
               onMouseLeave={() => { setHoverTime(null); setIsHoveringSeek(false); setIsDirectlyInteractingSeekbar(false); }}
             >
-              {/* Seek Preview Tooltip / Card (Strictly centered with cursor, Gummy Jelly Motion Pop) */}
+              {/* Seek Preview Card (Floats cleanly ABOVE the seekbar, never overlapping) */}
               <div
                 style={{
-                  left: cardLeftPx !== null ? `${cardLeftPx}px` : `clamp(90px, ${previewPos}%, calc(100% - 90px))`,
+                  left: cardLeftPx !== null ? `${cardLeftPx}px` : `clamp(106px, ${previewPos}%, calc(100% - 106px))`,
                 }}
-                className="absolute bottom-5 md:bottom-6.5 -translate-x-1/2 z-[75] pointer-events-none select-none flex flex-col items-center"
+                className="absolute bottom-full mb-3 sm:mb-4 -translate-x-1/2 z-[75] pointer-events-none select-none flex flex-col items-center"
               >
                 <AnimatePresence>
                   {showPreview && duration > 0 && (
                     <motion.div
                       key="omni-seekbar-preview"
-                      initial={{ opacity: 0, scale: 0.7, y: 12 }}
+                      initial={{ opacity: 0, scale: 0.88, y: 10 }}
                       animate={{
                         opacity: 1,
                         scale: 1,
                         y: 0,
                         transition: {
                           type: "spring",
-                          stiffness: 450,
-                          damping: 24,
-                          mass: 0.7
+                          stiffness: 460,
+                          damping: 28,
+                          mass: 0.65
                         }
                       }}
                       exit={{
                         opacity: 0,
-                        scale: 0.7,
-                        y: 8,
+                        scale: 0.9,
+                        y: 6,
                         transition: {
                           duration: 0.12,
                           ease: "easeOut"
@@ -2645,11 +2786,11 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
                       }}
                       className="flex flex-col items-center select-none pointer-events-none"
                     >
-                      <div className="bg-zinc-950/95 backdrop-blur-2xl border border-white/20 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.9)] p-2 flex flex-col items-center gap-1.5 min-w-[120px]">
+                      <div className="bg-[#111115]/[0.92] backdrop-blur-2xl rounded-[22px] shadow-[0_20px_56px_rgba(0,0,0,0.82)] p-2 flex flex-col items-center gap-2">
                         {/* Thumbnail Preview Frame */}
                         {activeThumbnail ? (
                           <div
-                            className="w-[140px] h-[79px] sm:w-[160px] sm:h-[90px] rounded-xl overflow-hidden border border-white/10 relative bg-black shrink-0"
+                            className="w-[168px] h-[95px] sm:w-[192px] sm:h-[108px] rounded-[16px] overflow-hidden relative bg-black shrink-0"
                             style={activeThumbnail.w ? {
                               backgroundImage: `url(${getProxiedSubUrl(activeThumbnail.url, referer)})`,
                               backgroundPosition: `-${activeThumbnail.x || 0}px -${activeThumbnail.y || 0}px`,
@@ -2665,108 +2806,117 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
                             )}
                           </div>
                         ) : (
-                          <div className="w-[140px] h-[79px] sm:w-[160px] sm:h-[90px] rounded-xl overflow-hidden border border-white/10 relative bg-zinc-950 shrink-0 flex items-center justify-center">
+                          <div className="w-[168px] h-[95px] sm:w-[192px] sm:h-[108px] rounded-[16px] overflow-hidden relative bg-black/70 shrink-0 flex items-center justify-center">
                             <canvas
                               ref={previewCanvasRef}
-                              width={160}
-                              height={90}
+                              width={192}
+                              height={108}
                               className={cn(
                                 "w-full h-full object-cover pointer-events-none transition-opacity duration-150",
                                 hasEverLoadedFrame ? "opacity-100" : "opacity-0"
                               )}
                             />
                             {!hasEverLoadedFrame && (
-                              <div className="absolute inset-0 bg-zinc-950 flex flex-col items-center justify-center gap-1.5 z-10">
-                                <div className="w-4 h-4 border-2 border-white/20 border-t-white/80 rounded-full animate-spin" />
-                                <span className="text-[8px] font-mono font-bold text-zinc-400 uppercase tracking-widest">Loading Frame...</span>
+                              <div className="absolute inset-0 bg-black/60 flex items-center justify-center z-10">
+                                <div className="w-5 h-5 border-2 border-white/20 border-t-white rounded-full animate-spin" />
                               </div>
                             )}
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent pointer-events-none" />
                           </div>
                         )}
 
-                        {/* Time Display & Seek Delta */}
-                        <div className="flex items-center gap-1.5 px-1">
-                          <span className="text-[11px] sm:text-[12px] font-mono font-black text-white tracking-wider">
+                        {/* Rounded Time & Quiet Delta */}
+                        <div className="flex items-center justify-center gap-2 px-1 pb-0.5 font-sans">
+                          <span className="text-[15px] font-semibold leading-none tabular-nums text-white">
                             {formatTime(previewTime)}
                           </span>
                           {seekDelta !== '0s' && (
-                            <span className={cn(
-                              "text-[9px] font-mono font-bold px-1.5 py-0.5 rounded",
-                              seekDelta.startsWith('+') ? "text-emerald-400 bg-emerald-500/10" : "text-rose-400 bg-rose-500/10"
-                            )}>
+                            <span className="text-[12.5px] font-semibold leading-none tabular-nums text-white/48">
                               {seekDelta}
                             </span>
                           )}
                         </div>
 
-                        {/* Skip Range Indicator Badges */}
+                        {/* Skip Range Label */}
                         {hasIntro && previewTime >= intro.start && previewTime <= intro.end && (
-                          <div className="flex items-center gap-1 text-[9px] font-black text-amber-300 bg-amber-500/20 px-2 py-0.5 rounded-full border border-amber-500/40 whitespace-nowrap">
-                            <FastForward size={10} className="text-amber-300" />
-                            <span>Intro ({formatTime(intro.start)} - {formatTime(intro.end)})</span>
-                          </div>
+                          <span className="text-[11px] font-semibold leading-none text-[#f3e6cc] pb-0.5 whitespace-nowrap">
+                            Intro · {formatTime(intro.start)}–{formatTime(intro.end)}
+                          </span>
                         )}
                         {hasOutro && previewTime >= outro.start && previewTime <= outro.end && (
-                          <div className="flex items-center gap-1 text-[9px] font-black text-indigo-300 bg-indigo-500/20 px-2 py-0.5 rounded-full border border-indigo-500/40 whitespace-nowrap">
-                            <SkipForward size={10} className="text-indigo-300" />
-                            <span>Outro ({formatTime(outro.start)} - {formatTime(outro.end)})</span>
-                          </div>
+                          <span className="text-[11px] font-semibold leading-none text-violet-300 pb-0.5 whitespace-nowrap">
+                            Outro · {formatTime(outro.start)}–{formatTime(outro.end)}
+                          </span>
                         )}
                       </div>
 
-                      {/* Tooltip Down Arrow (Accurately points directly to cursor across entire timeline) */}
+                      {/* Subtle Rounded Pointer */}
                       <div
                         style={{
                           transform: `translateX(${arrowOffsetPx}px) rotate(45deg)`,
                         }}
-                        className="w-2.5 h-2.5 bg-zinc-950 border-r border-b border-white/20 -mt-1.5 shadow-md transition-transform duration-75"
+                        className="w-3 h-3 rounded-[2px] bg-[#111115]/[0.92] -mt-1.5 transition-transform duration-75"
                       />
                     </motion.div>
                   )}
                 </AnimatePresence>
               </div>
 
-              {/* Track Bar with Buffer, Chapter Segments & Complete 100% Transparent Cuts */}
+              {/* Rounded Seekbar Track with Distinct Intro/Outro Chapter Blocks */}
               <div
-                className="absolute top-1/2 -translate-y-1/2 w-full h-1 group-hover/seek:h-2 bg-white/20 rounded-full overflow-hidden transition-all duration-200"
+                className="absolute top-1/2 -translate-y-1/2 w-full h-[6px] sm:h-[7px] group-hover/seek:h-[9px] bg-white/[0.18] rounded-full overflow-hidden transition-all duration-200"
                 style={cutMask ? { maskImage: cutMask, WebkitMaskImage: cutMask } : undefined}
               >
                 {/* Buffered Progress */}
                 {duration > 0 && bufferedEnd > 0 && (
                   <div
-                    className="absolute inset-y-0 left-0 bg-white/25 transition-all duration-300 pointer-events-none"
+                    className="absolute inset-y-0 left-0 bg-white/[0.22] rounded-full transition-all duration-300 pointer-events-none"
                     style={{ width: `${Math.min(100, (bufferedEnd / duration) * 100)}%` }}
                   />
                 )}
 
-                {/* Skip Intro Zone Highlight */}
+                {/* Hover Ghost Preview Fill */}
+                {showPreview && duration > 0 && (
+                  <div
+                    className="absolute inset-y-0 left-0 bg-white/[0.28] rounded-full pointer-events-none"
+                    style={{ width: `${Math.min(100, Math.max(0, previewPos))}%` }}
+                  />
+                )}
+
+                {/* Skip Intro Block */}
                 {hasIntro && (
                   <div
-                    className="absolute inset-y-0 bg-amber-400/80 shadow-[0_0_8px_rgba(251,191,36,0.6)] z-[2] pointer-events-none transition-opacity"
+                    className="absolute inset-y-0 bg-[#f3e6cc] z-[2] pointer-events-none transition-opacity"
                     style={{ left: `${introStartPct}%`, width: `${introWidthPct}%` }}
                   />
                 )}
 
-                {/* Skip Outro Zone Highlight */}
+                {/* Skip Outro Block */}
                 {hasOutro && (
                   <div
-                    className="absolute inset-y-0 bg-indigo-400/80 shadow-[0_0_8px_rgba(129,140,248,0.6)] z-[2] pointer-events-none transition-opacity"
+                    className="absolute inset-y-0 bg-violet-400 z-[2] pointer-events-none transition-opacity"
                     style={{ left: `${outroStartPct}%`, width: `${outroWidthPct}%` }}
                   />
                 )}
 
-                {/* Played Progress Bar */}
+                {/* Played Progress Bar (Monet Poster Accent Color) */}
                 <div
-                  className="h-full bg-gradient-to-r from-primary-600 to-primary-500 relative z-[3]"
-                  style={{ width: `${Math.min(100, Math.max(0, (currentTime / (duration || 1)) * 100))}%` }}
+                  className="h-full rounded-full relative z-[3]"
+                  style={{
+                    width: `${Math.min(100, Math.max(0, (currentTime / (duration || 1)) * 100))}%`,
+                    backgroundColor: accentColor || 'var(--kagemi-accent, #c8102e)',
+                  }}
                 />
               </div>
 
-              {/* Seek Thumb */}
+              {/* Centered Plump White Thumb */}
               <div
-                className="absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 md:w-4 md:h-4 bg-white border-2 border-primary-500 rounded-full shadow-[0_0_12px_rgba(255,255,255,0.9)] scale-0 group-hover/seek:scale-100 transition-transform pointer-events-none z-[5]"
-                style={{ left: `calc(${Math.min(Math.max((currentTime / (duration || 1)) * 100, 0), 100)}% - 8px)` }}
+                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 sm:w-[18px] sm:h-[18px] bg-white rounded-full shadow-[0_2px_14px_rgba(0,0,0,0.65)] scale-0 group-hover/seek:scale-100 transition-transform duration-150 pointer-events-none z-[5]"
+                style={{
+                  left: `${Math.min(Math.max((currentTime / (duration || 1)) * 100, 0), 100)}%`,
+                  boxShadow: accentColor
+                    ? `0 0 0 2px ${accentColor}55, 0 2px 14px rgba(0,0,0,0.65)`
+                    : undefined,
+                }}
               />
 
               {/* Range input for scrubbing and dragging */}
@@ -2790,15 +2940,15 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
           );
         })()}
 
-        <div className={cn("flex items-center justify-between", (showControls && !showEndingOverlay) ? "pointer-events-auto" : "pointer-events-none")}>
+        <div className={cn("flex items-center justify-between pt-0", (showControls && !showEndingOverlay) ? "pointer-events-auto" : "pointer-events-none")}>
           {/* Left Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2 md:gap-3.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 md:gap-3">
             <button
               onClick={(e) => { e.stopPropagation(); togglePlay(); }}
-              className="hover:text-primary-500 transition-colors active:scale-90 w-9 h-9 sm:w-10 sm:h-10 md:w-auto md:h-auto flex items-center justify-center p-1 md:p-0 text-white"
+              className="flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center text-white/95 transition-all hover:text-white hover:scale-105 active:scale-90 cursor-pointer"
               title={isPlaying ? "Pause" : "Play"}
             >
-              {isPlaying ? <Pause size={19} className="md:w-5 md:h-5" /> : <Play size={19} className="md:w-5 md:h-5" />}
+              <PlayerGlyph name={isPlaying ? 'pause' : 'play'} className="h-[26px] w-[26px] sm:h-[28px] sm:w-[28px]" />
             </button>
 
             {/* Next Episode Button on Mobile (Only when onNext is available) */}
@@ -2806,37 +2956,51 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onNext(); }}
-                className="md:hidden flex items-center justify-center w-8 h-8 rounded-full text-zinc-300 hover:text-white active:scale-90 transition-all"
+                className="md:hidden flex h-9 w-9 items-center justify-center text-white/75 hover:text-white active:scale-90 transition-all cursor-pointer"
                 title="Next Episode"
               >
-                <SkipForward size={16} />
+                <PlayerGlyph name="next" className="h-[22px] w-[22px]" />
               </button>
             )}
 
             {/* Video Timestamp directly to the right of Play/Pause button */}
-            <div className="text-[10.5px] sm:text-[11px] md:text-[10px] font-bold text-zinc-400 font-mono shrink-0 select-none flex items-center gap-1">
-              <span className="text-white font-black">{formatTime(currentTime)}</span>
-              <span className="text-zinc-600">/</span>
+            <div className="font-sans text-[14px] sm:text-[15.5px] font-semibold tabular-nums text-white/55 shrink-0 select-none flex items-center gap-1.5 px-1">
+              <span className="text-white">{formatTime(currentTime)}</span>
+              <span className="text-white/30">/</span>
               <span>{formatTime(duration)}</span>
             </div>
 
             {/* Desktop-only -10s / +10s seek buttons */}
-            <div className="hidden md:flex items-center gap-1 md:gap-2.5">
-              <button onClick={(e) => { e.stopPropagation(); seek(-10); }} className="flex items-center gap-0.5 group/btn px-1.5 py-0.5 md:px-2 md:py-0.5 rounded-full border border-white/20 hover:border-primary-500 hover:bg-primary-500/10 transition-all active:scale-95"><ChevronsLeft size={11} className="md:w-3 text-white group-hover/btn:text-primary-500 transition-colors" /><span className="text-[8px] md:text-[9px] font-black text-white group-hover/btn:text-primary-500 transition-colors">10</span></button>
-              <button onClick={(e) => { e.stopPropagation(); seek(10); }} className="flex items-center gap-0.5 group/btn px-1.5 py-0.5 md:px-2 md:py-0.5 rounded-full border border-white/20 hover:border-primary-500 hover:bg-primary-500/10 transition-all active:scale-95"><span className="text-[8px] md:text-[9px] font-black text-white group-hover/btn:text-primary-500 transition-colors">10</span><ChevronsRight size={11} className="md:w-3 text-white group-hover/btn:text-primary-500 transition-colors" /></button>
+            <div className="hidden md:flex items-center gap-3.5 pl-1">
+              <button
+                onClick={(e) => { e.stopPropagation(); seek(-10); }}
+                className="flex items-center gap-1 text-white/70 transition-all hover:text-white hover:scale-105 active:scale-90 cursor-pointer"
+                title="Back 10 seconds"
+              >
+                <PlayerGlyph name="rew" className="h-[17px] w-[17px]" />
+                <span className="font-sans text-[14px] font-semibold leading-none tabular-nums">10</span>
+              </button>
+              <button
+                onClick={(e) => { e.stopPropagation(); seek(10); }}
+                className="flex items-center gap-1 text-white/70 transition-all hover:text-white hover:scale-105 active:scale-90 cursor-pointer"
+                title="Forward 10 seconds"
+              >
+                <span className="font-sans text-[14px] font-semibold leading-none tabular-nums">10</span>
+                <PlayerGlyph name="fwd" className="h-[17px] w-[17px]" />
+              </button>
             </div>
 
-            {/* Volume Control: Visible on mobile when not in fullscreen so user can mute/unmute; full slider on desktop */}
-            <div className={cn("items-center gap-1 md:gap-2 group/vol", !isFullscreen ? "flex" : "hidden md:flex")}>
+            {/* Volume Control: Always expanded slider on mobile (no hover); hover-expand on desktop */}
+            <div className={cn("items-center gap-1.5 group/vol", !isFullscreen ? "flex" : "hidden md:flex")}>
               <button
                 onClick={(e) => { e.stopPropagation(); toggleMute(); }}
-                className="p-1.5 md:p-0 text-white hover:text-primary-400 transition-colors flex items-center justify-center active:scale-95"
+                className="flex h-10 w-10 items-center justify-center text-white/80 transition-all hover:text-white hover:scale-105 active:scale-90 cursor-pointer"
                 title={isMuted || volume === 0 ? "Unmute" : "Mute"}
                 aria-label={isMuted || volume === 0 ? "Unmute" : "Mute"}
               >
-                {isMuted || volume === 0 ? <VolumeX size={18} className="md:w-4.5 md:h-4.5" /> : <Volume2 size={18} className="md:w-4.5 md:h-4.5" />}
+                <PlayerGlyph name={isMuted || volume === 0 ? 'mute' : 'vol'} className="h-[23px] w-[23px] sm:h-[25px] sm:w-[25px]" />
               </button>
-              <div className="hidden md:flex w-0 overflow-hidden md:group-hover/vol:w-20 active:w-20 transition-all duration-300 items-center">
+              <div className="flex w-11 sm:w-14 md:w-0 overflow-hidden md:group-hover/vol:w-16 lg:group-hover/vol:w-20 md:active:w-16 lg:active:w-20 transition-all duration-300 items-center pr-0.5 md:pr-0">
                 <input
                   type="range"
                   min="0"
@@ -2844,7 +3008,8 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
                   step="0.05"
                   value={isMuted ? 0 : volume}
                   onChange={handleVolumeChange}
-                  className="w-16 md:w-full h-1 accent-red-600 cursor-pointer bg-white/20 rounded-full"
+                  aria-label="Volume"
+                  className="w-full h-1.5 accent-white cursor-pointer bg-white/25 rounded-full"
                   onClick={(e) => e.stopPropagation()}
                   onTouchStart={(e) => e.stopPropagation()}
                   onTouchMove={(e) => e.stopPropagation()}
@@ -2854,9 +3019,34 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
           </div>
 
           {/* Right Controls */}
-          <div className="flex items-center gap-1 sm:gap-2 md:gap-4 relative">
+          <div className="flex items-center gap-2.5 sm:gap-3.5 relative">
             <div className="relative">
-              <button onClick={(e) => { e.stopPropagation(); setActiveMenu(activeMenu === 'main' ? 'none' : 'main'); }} className={cn("hover:text-primary-500 transition-colors active:scale-90 group w-9 h-9 sm:w-10 sm:h-10 md:w-auto md:h-auto flex items-center justify-center p-1 md:p-0", activeMenu !== 'none' && activeMenu !== 'audio' && activeMenu !== 'subs' && "text-primary-500")}><Settings size={18} className={cn("md:w-4.5 md:h-4.5 transition-transform duration-300", (activeMenu !== 'none' && activeMenu !== 'audio' && activeMenu !== 'subs') ? "rotate-90 text-primary-500" : "rotate-0")} /></button>
+              <button
+                onClick={(e) => { e.stopPropagation(); setActiveMenu(activeMenu === 'main' ? 'none' : 'main'); }}
+                className={cn(
+                  "flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center transition-all hover:scale-105 active:scale-90 cursor-pointer",
+                  activeMenu !== 'none' && activeMenu !== 'audio' && activeMenu !== 'subs'
+                    ? "text-white"
+                    : "text-white/55 hover:text-white"
+                )}
+                title="Settings"
+              >
+                <motion.span
+                  animate={{
+                    rotate:
+                      activeMenu !== 'none' && activeMenu !== 'audio' && activeMenu !== 'subs'
+                        ? 90
+                        : 0,
+                  }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 24 }}
+                  className="inline-flex items-center justify-center"
+                >
+                  <PlayerGlyph
+                    name="settings"
+                    className="h-[22px] w-[22px] sm:h-[24px] sm:w-[24px]"
+                  />
+                </motion.span>
+              </button>
 
               {activeMenu === 'main' && (
                 <div
@@ -2866,22 +3056,95 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
                   onTouchStart={(e) => e.stopPropagation()}
                   onTouchMove={(e) => e.stopPropagation()}
                   onTouchEnd={(e) => e.stopPropagation()}
-                  style={{ maxHeight: `${menuMaxHeight}px` }}
-                  className="absolute bottom-11 sm:bottom-12 right-0 bg-zinc-950/95 backdrop-blur-3xl border border-white/10 ring-1 ring-white/10 rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.85)] p-2 w-48 sm:w-56 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain custom-scrollbar z-[75] flex flex-col gap-1 animate-in slide-in-from-bottom-2"
+                  style={{ maxHeight: `${menuMaxHeight}px`, maxWidth: `${menuMaxWidth}px` }}
+                  className={cn(
+                    "absolute bottom-12 right-0 z-[75] flex w-[236px] sm:w-[252px] flex-col overflow-y-auto overscroll-contain custom-scrollbar rounded-[24px] bg-[#121216]/[0.94] font-sans shadow-[0_24px_64px_rgba(0,0,0,0.82)] backdrop-blur-2xl animate-in fade-in slide-in-from-bottom-2 duration-150",
+                    isCompactMenu ? "gap-0.5 p-1.5" : "gap-0.5 p-2"
+                  )}
                 >
-                  <button onClick={(e) => { e.stopPropagation(); setActiveMenu('quality') }} className="flex items-center justify-between w-full px-2.5 py-1.5 rounded-xl hover:bg-white/10 hover:shadow-inner text-left text-[10px] sm:text-xs font-bold transition-all"><div className="flex items-center gap-1.5"><Settings size={13} /> Quality</div><span className="text-zinc-400 text-[9px] sm:text-[10px] truncate ml-2">{currentQuality === -1 ? autoResolutionText : `${qualities.find(q => q.index === currentQuality)?.height}p`}</span></button>
-                  <button onClick={(e) => { e.stopPropagation(); setActiveMenu('speed') }} className="flex items-center justify-between w-full px-2.5 py-1.5 rounded-xl hover:bg-white/10 hover:shadow-inner text-left text-[10px] sm:text-xs font-bold transition-all"><div className="flex items-center gap-1.5"><Gauge size={13} /> Speed</div><span className="text-zinc-400 text-[9px] sm:text-[10px]">{speed}x</span></button>
-                  <button onClick={(e) => { e.stopPropagation(); setActiveMenu('gestures') }} className="flex items-center justify-between w-full px-2.5 py-1.5 rounded-xl hover:bg-white/10 hover:shadow-inner text-left text-[10px] sm:text-xs font-bold transition-all"><div className="flex items-center gap-1.5"><MousePointerClick size={13} /> Gestures</div><span className="text-zinc-400 uppercase text-[9px] sm:text-[10px]">{doubleTapMode}</span></button>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setActiveMenu('quality'); }}
+                    className="flex w-full items-center justify-between gap-3 rounded-[16px] px-3 py-2.5 text-left transition-colors hover:bg-white/[0.09] cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2.5 text-[14px] font-semibold text-white">
+                      <PlayerGlyph name="settings" className="h-[17px] w-[17px] text-white/70" />
+                      <span>Quality</span>
+                    </span>
+                    <span className="flex items-center gap-1 text-[12.5px] font-medium text-white/50 truncate">
+                      <span>{currentQuality === -1 ? autoResolutionText : `${qualities.find(q => q.index === currentQuality)?.height}p`}</span>
+                      <ChevronRight size={14} className="text-white/35 shrink-0" />
+                    </span>
+                  </button>
+
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setActiveMenu('speed'); }}
+                    className="flex w-full items-center justify-between gap-3 rounded-[16px] px-3 py-2.5 text-left transition-colors hover:bg-white/[0.09] cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2.5 text-[14px] font-semibold text-white">
+                      <Gauge size={17} strokeWidth={2.2} className="text-white/70" />
+                      <span>Speed</span>
+                    </span>
+                    <span className="flex items-center gap-1 text-[12.5px] font-medium tabular-nums text-white/50">
+                      <span>{speed === 1 ? 'Normal' : `${speed}x`}</span>
+                      <ChevronRight size={14} className="text-white/35 shrink-0" />
+                    </span>
+                  </button>
+
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setActiveMenu('gestures'); }}
+                    className="flex w-full items-center justify-between gap-3 rounded-[16px] px-3 py-2.5 text-left transition-colors hover:bg-white/[0.09] cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2.5 text-[14px] font-semibold text-white">
+                      <MousePointerClick size={17} strokeWidth={2.2} className="text-white/70" />
+                      <span>Gestures</span>
+                    </span>
+                    <span className="flex items-center gap-1 text-[12.5px] font-medium capitalize text-white/50">
+                      <span>{doubleTapMode}</span>
+                      <ChevronRight size={14} className="text-white/35 shrink-0" />
+                    </span>
+                  </button>
 
                   {castAvailable && (
-                    <button onClick={(e) => { e.stopPropagation(); handleCast(); setActiveMenu('none') }} className="lg:hidden flex items-center justify-between w-full px-2.5 py-1.5 rounded-xl hover:bg-white/10 hover:shadow-inner text-left text-[10px] sm:text-xs font-bold transition-all"><div className="flex items-center gap-1.5"><Cast size={13} /> Cast</div></button>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); handleCast(); setActiveMenu('none'); }}
+                      className="lg:hidden flex w-full items-center justify-between gap-3 rounded-[16px] px-3 py-2.5 text-left transition-colors hover:bg-white/[0.09] cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 text-[14px] font-semibold text-white">
+                        <Cast size={17} strokeWidth={2.2} className="text-white/70" />
+                        <span>Cast</span>
+                      </span>
+                    </button>
                   )}
-                  <div className="lg:hidden border-t border-white/10 mt-1 pt-1">
-                    <button onClick={(e) => { e.stopPropagation(); setActiveMenu('vGesture') }} className="flex items-center justify-between w-full px-2.5 py-1.5 rounded-xl hover:bg-white/10 hover:shadow-inner text-left text-[10px] sm:text-xs font-bold transition-all"><div className="flex items-center gap-1.5"><MoveVertical size={13} /> V-Swipe</div><span className="text-zinc-400 text-[9px] uppercase">{verticalGesture === 'vol_bright' ? 'Vol/Bri' : verticalGesture}</span></button>
-                    <button onClick={(e) => { e.stopPropagation(); setActiveMenu('hGesture') }} className="flex items-center justify-between w-full px-2.5 py-1.5 rounded-xl hover:bg-white/10 hover:shadow-inner text-left text-[10px] sm:text-xs font-bold transition-all"><div className="flex items-center gap-1.5"><MoveHorizontal size={13} /> H-Swipe</div><span className="text-zinc-400 text-[9px] uppercase">{horizontalGesture === 'nav' ? 'Next/Prev' : horizontalGesture}</span></button>
+
+                  <div className="lg:hidden mt-1 pt-1 flex flex-col gap-0.5 bg-white/[0.03] rounded-[18px] p-1">
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setActiveMenu('vGesture'); }}
+                      className="flex w-full items-center justify-between gap-3 rounded-[14px] px-2.5 py-2 text-left transition-colors hover:bg-white/[0.08] cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2 text-[13.5px] font-semibold text-white/90">
+                        <MoveVertical size={16} strokeWidth={2.2} className="text-white/60" />
+                        <span>V-Swipe</span>
+                      </span>
+                      <span className="text-[12px] font-medium capitalize text-white/48">
+                        {verticalGesture === 'vol_bright' ? 'Vol / Bri' : verticalGesture}
+                      </span>
+                    </button>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setActiveMenu('hGesture'); }}
+                      className="flex w-full items-center justify-between gap-3 rounded-[14px] px-2.5 py-2 text-left transition-colors hover:bg-white/[0.08] cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2 text-[13.5px] font-semibold text-white/90">
+                        <MoveHorizontal size={16} strokeWidth={2.2} className="text-white/60" />
+                        <span>H-Swipe</span>
+                      </span>
+                      <span className="text-[12px] font-medium capitalize text-white/48">
+                        {horizontalGesture === 'nav' ? 'Next / Prev' : horizontalGesture}
+                      </span>
+                    </button>
                   </div>
                 </div>
               )}
+
               {activeMenu === 'vGesture' && (
                 <div
                   data-player-menu="true"
@@ -2891,12 +3154,33 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
                   onTouchMove={(e) => e.stopPropagation()}
                   onTouchEnd={(e) => e.stopPropagation()}
                   style={{ maxHeight: `${menuMaxHeight}px` }}
-                  className="absolute bottom-11 sm:bottom-12 right-0 bg-zinc-950/95 backdrop-blur-3xl border border-white/10 ring-1 ring-white/10 rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.85)] p-2 w-44 sm:w-52 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain custom-scrollbar z-[75] flex flex-col gap-1 animate-in slide-in-from-bottom-2"
+                  className="absolute bottom-12 right-0 z-[75] flex w-[212px] max-w-[calc(100vw-24px)] flex-col gap-1 overflow-y-auto overscroll-contain rounded-[24px] bg-[#121216]/[0.94] p-2 font-sans shadow-[0_24px_64px_rgba(0,0,0,0.82)] backdrop-blur-2xl animate-in fade-in slide-in-from-bottom-2 duration-150"
                 >
-                  <button onClick={(e) => { e.stopPropagation(); setActiveMenu('main') }} className="flex items-center gap-1.5 text-[10px] px-2 py-1 font-black text-zinc-400 border-b border-white/10 mb-0.5"><ChevronLeft size={13} /> BACK</button>
-                  {['vol_bright', 'fullscreen', 'none'].map(m => (<button key={m} onClick={(e) => { e.stopPropagation(); updateLocalPrefs({ verticalGesture: m }); setActiveMenu('main') }} className={cn("text-[10px] px-2.5 py-1.5 rounded-xl text-left font-bold uppercase transition-all", verticalGesture === m ? "bg-gradient-to-r from-primary-600 to-primary-500 text-white shadow-md shadow-primary-500/25 border border-primary-500/50" : "hover:bg-white/10 hover:shadow-inner text-zinc-400")}>{m === 'vol_bright' ? 'Vol/Bri' : m}</button>))}
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setActiveMenu('main'); }}
+                    className="flex items-center gap-1.5 rounded-[14px] px-2.5 py-2 text-[13px] font-semibold text-white/60 transition-colors hover:bg-white/[0.07] hover:text-white cursor-pointer"
+                  >
+                    <ChevronLeft size={16} strokeWidth={2.5} />
+                    <span>V-Swipe</span>
+                  </button>
+                  {['vol_bright', 'fullscreen', 'none'].map((m) => (
+                    <button
+                      key={m}
+                      onClick={(e) => { e.stopPropagation(); updateLocalPrefs({ verticalGesture: m }); setActiveMenu('main'); }}
+                      className={cn(
+                        "flex items-center justify-between rounded-[16px] px-3 py-2 text-left text-[13.5px] font-semibold capitalize transition-colors cursor-pointer",
+                        verticalGesture === m
+                          ? "bg-white text-[#09090b]"
+                          : "text-white/75 hover:bg-white/[0.08] hover:text-white"
+                      )}
+                    >
+                      <span>{m === 'vol_bright' ? 'Volume & Brightness' : m}</span>
+                      {verticalGesture === m && <Check size={15} strokeWidth={2.8} />}
+                    </button>
+                  ))}
                 </div>
               )}
+
               {activeMenu === 'hGesture' && (
                 <div
                   data-player-menu="true"
@@ -2906,10 +3190,30 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
                   onTouchMove={(e) => e.stopPropagation()}
                   onTouchEnd={(e) => e.stopPropagation()}
                   style={{ maxHeight: `${menuMaxHeight}px` }}
-                  className="absolute bottom-11 sm:bottom-12 right-0 bg-zinc-950/95 backdrop-blur-3xl border border-white/10 ring-1 ring-white/10 rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.85)] p-2 w-44 sm:w-52 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain custom-scrollbar z-[75] flex flex-col gap-1 animate-in slide-in-from-bottom-2"
+                  className="absolute bottom-12 right-0 z-[75] flex w-[212px] max-w-[calc(100vw-24px)] flex-col gap-1 overflow-y-auto overscroll-contain rounded-[24px] bg-[#121216]/[0.94] p-2 font-sans shadow-[0_24px_64px_rgba(0,0,0,0.82)] backdrop-blur-2xl animate-in fade-in slide-in-from-bottom-2 duration-150"
                 >
-                  <button onClick={(e) => { e.stopPropagation(); setActiveMenu('main') }} className="flex items-center gap-1.5 text-[10px] px-2 py-1 font-black text-zinc-400 border-b border-white/10 mb-0.5"><ChevronLeft size={13} /> BACK</button>
-                  {['seek', 'nav', 'volume', 'none'].map(m => (<button key={m} onClick={(e) => { e.stopPropagation(); updateLocalPrefs({ horizontalGesture: m }); setActiveMenu('main') }} className={cn("text-[10px] px-2.5 py-1.5 rounded-xl text-left font-bold uppercase transition-all", horizontalGesture === m ? "bg-gradient-to-r from-primary-600 to-primary-500 text-white shadow-md shadow-primary-500/25 border border-primary-500/50" : "hover:bg-white/10 hover:shadow-inner text-zinc-400")}>{m === 'nav' ? 'Next / Prev' : m}</button>))}
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setActiveMenu('main'); }}
+                    className="flex items-center gap-1.5 rounded-[14px] px-2.5 py-2 text-[13px] font-semibold text-white/60 transition-colors hover:bg-white/[0.07] hover:text-white cursor-pointer"
+                  >
+                    <ChevronLeft size={16} strokeWidth={2.5} />
+                    <span>H-Swipe</span>
+                  </button>
+                  {['seek', 'nav', 'volume', 'none'].map((m) => (
+                    <button
+                      key={m}
+                      onClick={(e) => { e.stopPropagation(); updateLocalPrefs({ horizontalGesture: m }); setActiveMenu('main'); }}
+                      className={cn(
+                        "flex items-center justify-between rounded-[16px] px-3 py-2 text-left text-[13.5px] font-semibold capitalize transition-colors cursor-pointer",
+                        horizontalGesture === m
+                          ? "bg-white text-[#09090b]"
+                          : "text-white/75 hover:bg-white/[0.08] hover:text-white"
+                      )}
+                    >
+                      <span>{m === 'nav' ? 'Next / Prev' : m}</span>
+                      {horizontalGesture === m && <Check size={15} strokeWidth={2.8} />}
+                    </button>
+                  ))}
                 </div>
               )}
 
@@ -2922,13 +3226,45 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
                   onTouchMove={(e) => e.stopPropagation()}
                   onTouchEnd={(e) => e.stopPropagation()}
                   style={{ maxHeight: `${menuMaxHeight}px` }}
-                  className="absolute bottom-11 sm:bottom-12 right-0 bg-zinc-950/90 backdrop-blur-3xl border border-white/10 ring-1 ring-white/10 rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.85)] p-2 w-36 sm:w-40 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain custom-scrollbar z-[75] flex flex-col gap-1 animate-in slide-in-from-bottom-2"
+                  className="absolute bottom-12 right-0 z-[75] flex w-[188px] max-w-[calc(100vw-24px)] flex-col gap-1 overflow-y-auto overscroll-contain rounded-[24px] bg-[#121216]/[0.94] p-2 font-sans shadow-[0_24px_64px_rgba(0,0,0,0.82)] backdrop-blur-2xl animate-in fade-in slide-in-from-bottom-2 duration-150"
                 >
-                  <button onClick={(e) => { e.stopPropagation(); setActiveMenu('main') }} className="flex items-center gap-1.5 text-[10px] px-2 py-1 font-black text-zinc-400 border-b border-white/10 mb-0.5"><ChevronLeft size={13} /> BACK</button>
-                  <button onClick={(e) => { e.stopPropagation(); changeQuality(-1) }} className={cn("text-[10px] px-2.5 py-1.5 rounded-xl text-left font-bold transition-all", currentQuality === -1 ? "bg-gradient-to-r from-primary-600 to-primary-500 text-white shadow-md shadow-primary-500/25 border border-primary-500/50" : "hover:bg-white/10 hover:shadow-inner text-zinc-400")}>Auto</button>
-                  {qualities.map(q => (<button key={q.index} onClick={(e) => { e.stopPropagation(); changeQuality(q.index) }} className={cn("text-[10px] px-2.5 py-1.5 rounded-xl text-left font-bold transition-all", currentQuality === q.index ? "bg-gradient-to-r from-primary-600 to-primary-500 text-white shadow-md shadow-primary-500/25 border border-primary-500/50" : "hover:bg-white/10 hover:shadow-inner text-zinc-400")}>{q.height}p</button>))}
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setActiveMenu('main'); }}
+                    className="flex items-center gap-1.5 rounded-[14px] px-2.5 py-2 text-[13px] font-semibold text-white/60 transition-colors hover:bg-white/[0.07] hover:text-white cursor-pointer"
+                  >
+                    <ChevronLeft size={16} strokeWidth={2.5} />
+                    <span>Quality</span>
+                  </button>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); changeQuality(-1); }}
+                    className={cn(
+                      "flex items-center justify-between rounded-[16px] px-3 py-2 text-left text-[13.5px] font-semibold transition-colors cursor-pointer",
+                      currentQuality === -1
+                        ? "bg-white text-[#09090b]"
+                        : "text-white/75 hover:bg-white/[0.08] hover:text-white"
+                    )}
+                  >
+                    <span>Auto</span>
+                    {currentQuality === -1 && <Check size={15} strokeWidth={2.8} />}
+                  </button>
+                  {qualities.map((q) => (
+                    <button
+                      key={q.index}
+                      onClick={(e) => { e.stopPropagation(); changeQuality(q.index); }}
+                      className={cn(
+                        "flex items-center justify-between rounded-[16px] px-3 py-2 text-left text-[13.5px] font-semibold tabular-nums transition-colors cursor-pointer",
+                        currentQuality === q.index
+                          ? "bg-white text-[#09090b]"
+                          : "text-white/75 hover:bg-white/[0.08] hover:text-white"
+                      )}
+                    >
+                      <span>{q.height}p</span>
+                      {currentQuality === q.index && <Check size={15} strokeWidth={2.8} />}
+                    </button>
+                  ))}
                 </div>
               )}
+
               {activeMenu === 'speed' && (
                 <div
                   data-player-menu="true"
@@ -2938,12 +3274,33 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
                   onTouchMove={(e) => e.stopPropagation()}
                   onTouchEnd={(e) => e.stopPropagation()}
                   style={{ maxHeight: `${menuMaxHeight}px` }}
-                  className="absolute bottom-11 sm:bottom-12 right-0 bg-zinc-950/90 backdrop-blur-3xl border border-white/10 ring-1 ring-white/10 rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.85)] p-2 w-32 sm:w-36 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain custom-scrollbar z-[75] flex flex-col gap-1 animate-in slide-in-from-bottom-2"
+                  className="absolute bottom-12 right-0 z-[75] flex w-[180px] max-w-[calc(100vw-24px)] flex-col gap-1 overflow-y-auto overscroll-contain rounded-[24px] bg-[#121216]/[0.94] p-2 font-sans shadow-[0_24px_64px_rgba(0,0,0,0.82)] backdrop-blur-2xl animate-in fade-in slide-in-from-bottom-2 duration-150"
                 >
-                  <button onClick={(e) => { e.stopPropagation(); setActiveMenu('main') }} className="flex items-center gap-1.5 text-[10px] px-2 py-1 font-black text-zinc-400 border-b border-white/10 mb-0.5"><ChevronLeft size={13} /> BACK</button>
-                  {[0.5, 1, 1.25, 1.5, 2].map(r => (<button key={r} onClick={(e) => { e.stopPropagation(); changeSpeed(r) }} className={cn("text-[10px] px-2.5 py-1.5 rounded-xl text-left font-bold transition-all", speed === r ? "bg-gradient-to-r from-primary-600 to-primary-500 text-white shadow-md shadow-primary-500/25 border border-primary-500/50" : "hover:bg-white/10 hover:shadow-inner text-zinc-400")}>{r}x</button>))}
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setActiveMenu('main'); }}
+                    className="flex items-center gap-1.5 rounded-[14px] px-2.5 py-2 text-[13px] font-semibold text-white/60 transition-colors hover:bg-white/[0.07] hover:text-white cursor-pointer"
+                  >
+                    <ChevronLeft size={16} strokeWidth={2.5} />
+                    <span>Speed</span>
+                  </button>
+                  {[0.5, 1, 1.25, 1.5, 2].map((r) => (
+                    <button
+                      key={r}
+                      onClick={(e) => { e.stopPropagation(); changeSpeed(r); }}
+                      className={cn(
+                        "flex items-center justify-between rounded-[16px] px-3 py-2 text-left text-[13.5px] font-semibold tabular-nums transition-colors cursor-pointer",
+                        speed === r
+                          ? "bg-white text-[#09090b]"
+                          : "text-white/75 hover:bg-white/[0.08] hover:text-white"
+                      )}
+                    >
+                      <span>{r === 1 ? 'Normal (1x)' : `${r}x`}</span>
+                      {speed === r && <Check size={15} strokeWidth={2.8} />}
+                    </button>
+                  ))}
                 </div>
               )}
+
               {activeMenu === 'gestures' && (
                 <div
                   data-player-menu="true"
@@ -2953,17 +3310,46 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
                   onTouchMove={(e) => e.stopPropagation()}
                   onTouchEnd={(e) => e.stopPropagation()}
                   style={{ maxHeight: `${menuMaxHeight}px` }}
-                  className="absolute bottom-11 sm:bottom-12 right-0 bg-zinc-950/95 backdrop-blur-3xl border border-white/10 ring-1 ring-white/10 rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.85)] p-2 w-44 sm:w-52 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain custom-scrollbar z-[75] flex flex-col gap-1 animate-in slide-in-from-bottom-2"
+                  className="absolute bottom-12 right-0 z-[75] flex w-[204px] max-w-[calc(100vw-24px)] flex-col gap-1 overflow-y-auto overscroll-contain rounded-[24px] bg-[#121216]/[0.94] p-2 font-sans shadow-[0_24px_64px_rgba(0,0,0,0.82)] backdrop-blur-2xl animate-in fade-in slide-in-from-bottom-2 duration-150"
                 >
-                  <button onClick={(e) => { e.stopPropagation(); setActiveMenu('main') }} className="flex items-center gap-1.5 text-[10px] px-2 py-1 font-black text-zinc-400 border-b border-white/10 mb-0.5"><ChevronLeft size={13} /> BACK</button>
-                  {['seek', 'playpause', 'fullscreen'].map(m => (<button key={m} onClick={(e) => { e.stopPropagation(); updateLocalPrefs({ doubleTapMode: m }); setActiveMenu('none') }} className={cn("text-[10px] px-2.5 py-1.5 rounded-xl text-left font-bold uppercase transition-all", doubleTapMode === m ? "bg-gradient-to-r from-primary-600 to-primary-500 text-white shadow-md shadow-primary-500/25 border border-primary-500/50" : "hover:bg-white/10 hover:shadow-inner text-zinc-400")}>{m}</button>))}
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setActiveMenu('main'); }}
+                    className="flex items-center gap-1.5 rounded-[14px] px-2.5 py-2 text-[13px] font-semibold text-white/60 transition-colors hover:bg-white/[0.07] hover:text-white cursor-pointer"
+                  >
+                    <ChevronLeft size={16} strokeWidth={2.5} />
+                    <span>Double-Tap</span>
+                  </button>
+                  {['seek', 'playpause', 'fullscreen'].map((m) => (
+                    <button
+                      key={m}
+                      onClick={(e) => { e.stopPropagation(); updateLocalPrefs({ doubleTapMode: m }); setActiveMenu('none'); }}
+                      className={cn(
+                        "flex items-center justify-between rounded-[16px] px-3 py-2 text-left text-[13.5px] font-semibold capitalize transition-colors cursor-pointer",
+                        doubleTapMode === m
+                          ? "bg-white text-[#09090b]"
+                          : "text-white/75 hover:bg-white/[0.08] hover:text-white"
+                      )}
+                    >
+                      <span>{m === 'playpause' ? 'Play / Pause' : m}</span>
+                      {doubleTapMode === m && <Check size={15} strokeWidth={2.8} />}
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
 
             {audioTracks.length > 1 && (
               <div className="relative">
-                <button onClick={(e) => { e.stopPropagation(); setActiveMenu(activeMenu === 'audio' ? 'none' : 'audio'); }} className={cn("hover:text-primary-500 transition-colors active:scale-90 w-9 h-9 sm:w-10 sm:h-10 md:w-auto md:h-auto flex items-center justify-center p-1 md:p-0", activeMenu === 'audio' && "text-primary-500")}><AudioWaveform size={18} className="md:w-4.5 md:h-4.5" /></button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); setActiveMenu(activeMenu === 'audio' ? 'none' : 'audio'); }}
+                  className={cn(
+                    "flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center transition-all hover:scale-105 active:scale-90 cursor-pointer",
+                    activeMenu === 'audio' ? "text-white" : "text-white/55 hover:text-white"
+                  )}
+                  title="Audio Track"
+                >
+                  <PlayerGlyph name="audio" className="h-[21px] w-[21px] sm:h-[23px] sm:w-[23px]" />
+                </button>
                 {activeMenu === 'audio' && (
                   <div
                     data-player-menu="true"
@@ -2973,10 +3359,25 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
                     onTouchMove={(e) => e.stopPropagation()}
                     onTouchEnd={(e) => e.stopPropagation()}
                     style={{ maxHeight: `${menuMaxHeight}px` }}
-                    className="absolute bottom-11 sm:bottom-12 right-0 bg-zinc-950/95 backdrop-blur-3xl border border-white/10 ring-1 ring-white/10 rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.85)] p-2 w-44 sm:w-52 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain custom-scrollbar z-[75] flex flex-col gap-1 animate-in slide-in-from-bottom-2"
+                    className="absolute bottom-12 right-0 z-[75] flex w-[212px] max-w-[calc(100vw-24px)] flex-col gap-1 overflow-y-auto overscroll-contain rounded-[24px] bg-[#121216]/[0.94] p-2 font-sans shadow-[0_24px_64px_rgba(0,0,0,0.82)] backdrop-blur-2xl animate-in fade-in slide-in-from-bottom-2 duration-150"
                   >
+                    <div className="px-2.5 pb-1 pt-1.5 text-[12px] font-semibold text-white/48">
+                      Audio Track
+                    </div>
                     {audioTracks.map((t, i) => (
-                      <button key={i} onClick={(e) => { e.stopPropagation(); changeAudio(i); }} className={cn("text-[10px] px-2.5 py-1.5 rounded-xl text-left font-bold transition-all truncate active:scale-95", currentAudio === i ? "bg-gradient-to-r from-primary-600 to-primary-500 text-white shadow-md shadow-primary-500/25 border border-primary-500/50" : "hover:bg-white/10 hover:shadow-inner text-zinc-400")}>{t.name || `Audio ${i + 1}`}</button>
+                      <button
+                        key={i}
+                        onClick={(e) => { e.stopPropagation(); changeAudio(i); }}
+                        className={cn(
+                          "flex items-center justify-between gap-2 rounded-[16px] px-3 py-2 text-left text-[13.5px] font-semibold truncate transition-colors cursor-pointer",
+                          currentAudio === i
+                            ? "bg-white text-[#09090b]"
+                            : "text-white/75 hover:bg-white/[0.08] hover:text-white"
+                        )}
+                      >
+                        <span className="truncate">{t.name || `Audio ${i + 1}`}</span>
+                        {currentAudio === i && <Check size={15} strokeWidth={2.8} className="shrink-0" />}
+                      </button>
                     ))}
                   </div>
                 )}
@@ -2985,7 +3386,23 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
 
             {trackSubtitles.length > 0 && (
               <div className="relative">
-                <button onClick={(e) => { e.stopPropagation(); setActiveMenu(activeMenu === 'subs' ? 'none' : 'subs'); }} className={cn("hover:text-primary-500 transition-colors active:scale-90 w-9 h-9 sm:w-10 sm:h-10 md:w-auto md:h-auto flex items-center justify-center p-1 md:p-0", (activeMenu === 'subs' || currentSubtitle !== -1) ? "text-primary-500" : "text-white")}><Subtitles size={18} className="md:w-4.5 md:h-4.5" /></button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActiveMenu(
+                      activeMenu === 'subs' || activeMenu === 'subSettings' ? 'none' : 'subs'
+                    );
+                  }}
+                  className={cn(
+                    "flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center transition-all hover:scale-105 active:scale-90 cursor-pointer",
+                    (activeMenu === 'subs' || activeMenu === 'subSettings' || currentSubtitle !== -1)
+                      ? "text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.45)]"
+                      : "text-white/40 hover:text-white"
+                  )}
+                  title="Subtitles"
+                >
+                  <PlayerGlyph name="cc" className="h-[22px] w-[22px] sm:h-[24px] sm:w-[24px]" />
+                </button>
                 {activeMenu === 'subs' && (
                   <div
                     data-player-menu="true"
@@ -2994,39 +3411,54 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
                     onTouchStart={(e) => e.stopPropagation()}
                     onTouchMove={(e) => e.stopPropagation()}
                     onTouchEnd={(e) => e.stopPropagation()}
-                    style={{ maxHeight: trackSubtitles.length > 5 ? `${Math.max(menuMaxHeight, isMobile ? 240 : 340)}px` : `${menuMaxHeight}px` }}
+                    style={{ maxHeight: `${menuMaxHeight}px`, maxWidth: `${menuMaxWidth}px` }}
                     className={cn(
-                      "absolute bottom-11 sm:bottom-12 right-0 bg-zinc-950/95 backdrop-blur-3xl border border-white/10 ring-1 ring-white/10 rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.85)] p-2.5 max-w-[calc(100vw-24px)] overflow-hidden overscroll-contain z-[75] flex flex-col animate-in slide-in-from-bottom-2",
-                      trackSubtitles.length > 5 ? "w-[290px] sm:w-[380px] md:w-[440px]" : "w-48 sm:w-56"
+                      "absolute bottom-12 right-0 z-[95] flex w-[236px] sm:w-[256px] flex-col overflow-hidden overscroll-contain rounded-[24px] bg-[#121216]/[0.95] font-sans shadow-[0_24px_64px_rgba(0,0,0,0.85)] backdrop-blur-2xl animate-in fade-in slide-in-from-bottom-2 duration-150",
+                      isCompactMenu ? "p-2" : "p-2.5"
                     )}
                   >
-                    <div className="flex items-center justify-between gap-1 mb-1.5 pb-1.5 border-b border-white/10 shrink-0">
-                      <button onClick={(e) => { e.stopPropagation(); setActiveMenu('subSettings'); }} className="flex items-center gap-1.5 text-[10px] px-2 py-1 rounded-lg font-black text-primary-400 hover:text-primary-300 hover:bg-white/5 transition-all"><Settings size={12} /> CAPTION SETTINGS</button>
-                      <button onClick={(e) => { e.stopPropagation(); changeSubtitle(-1); }} className={cn("text-[10px] px-2.5 py-1 rounded-lg font-bold transition-all active:scale-95", currentSubtitle === -1 ? "bg-gradient-to-r from-primary-600 to-primary-500 text-white shadow-sm border border-primary-500/50" : "text-zinc-400 hover:text-white hover:bg-white/10")}>Off</button>
+                    <div className="flex items-center justify-between gap-2 pb-2 shrink-0">
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setActiveMenu('subSettings'); }}
+                        className="inline-flex items-center gap-2 rounded-full bg-white/[0.08] px-3 py-1.5 text-[12.5px] font-semibold text-white transition-colors hover:bg-white/[0.15] cursor-pointer"
+                      >
+                        <PlayerGlyph name="settings" className="h-[14px] w-[14px]" />
+                        <span>Customize</span>
+                      </button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); changeSubtitle(-1); }}
+                        className={cn(
+                          "rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold transition-colors cursor-pointer",
+                          currentSubtitle === -1
+                            ? "bg-white text-[#09090b]"
+                            : "bg-white/[0.06] text-white/65 hover:bg-white/[0.14] hover:text-white"
+                        )}
+                      >
+                        Off
+                      </button>
                     </div>
-                    <div className={cn(
-                      "overflow-y-auto flex-1 custom-scrollbar pr-0.5",
-                      trackSubtitles.length > 5 ? "grid grid-cols-2 gap-1.5" : "flex flex-col gap-1"
-                    )}>
+
+                    <div className="flex flex-1 flex-col gap-1 overflow-y-auto custom-scrollbar pr-0.5">
                       {trackSubtitles.map((t, i) => (
                         <button
                           key={i}
                           onClick={(e) => { e.stopPropagation(); changeSubtitle(i); }}
                           className={cn(
-                            "text-[10px] sm:text-[10.5px] px-2.5 py-1.5 rounded-xl text-left font-medium transition-all active:scale-95 truncate flex items-center justify-between gap-1",
+                            "flex items-center justify-between gap-2 rounded-[16px] px-3 py-2 text-left text-[13px] font-semibold transition-colors truncate cursor-pointer",
                             currentSubtitle === i
-                              ? "bg-gradient-to-r from-primary-600 to-primary-500 text-white font-bold shadow-md shadow-primary-500/25 border border-primary-500/50"
-                              : "hover:bg-white/10 hover:shadow-inner text-zinc-300 bg-white/[0.03] border border-white/[0.05]"
+                              ? "bg-white text-[#09090b]"
+                              : "bg-white/[0.04] text-white/80 hover:bg-white/[0.1] hover:text-white"
                           )}
                           title={t.label || t.name || t.lang}
                         >
                           <span className="truncate">{t.label || t.name || t.lang}</span>
-                          {currentSubtitle === i && <Check size={12} className="shrink-0 text-white" />}
+                          {currentSubtitle === i && <Check size={14} strokeWidth={2.8} className="shrink-0" />}
                         </button>
                       ))}
                     </div>
                   </div>
                 )}
+
                 {activeMenu === 'subSettings' && (
                   <div
                     data-player-menu="true"
@@ -3035,138 +3467,217 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
                     onTouchStart={(e) => e.stopPropagation()}
                     onTouchMove={(e) => e.stopPropagation()}
                     onTouchEnd={(e) => e.stopPropagation()}
-                    style={{ maxHeight: `${menuMaxHeight}px` }}
-                    className="absolute bottom-11 sm:bottom-12 right-0 bg-zinc-950/95 backdrop-blur-3xl border border-white/10 ring-1 ring-white/10 rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.9)] p-3 w-[275px] sm:w-72 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain custom-scrollbar z-[75] flex flex-col gap-2.5 animate-in slide-in-from-bottom-2"
+                    style={{ maxHeight: `${menuMaxHeight}px`, maxWidth: `${menuMaxWidth}px` }}
+                    className={cn(
+                      "absolute bottom-12 right-0 z-[75] flex w-[288px] sm:w-[316px] flex-col overflow-y-auto overscroll-contain custom-scrollbar rounded-[26px] bg-[#121216]/[0.95] font-sans shadow-[0_24px_64px_rgba(0,0,0,0.86)] backdrop-blur-2xl animate-in fade-in slide-in-from-bottom-2 duration-150",
+                      isCompactMenu ? "gap-2 p-2.5" : "gap-3 p-3.5"
+                    )}
                   >
                     {/* Header */}
-                    <div className="flex items-center justify-between text-[10px] sm:text-xs font-black text-zinc-400 border-b border-white/10 pb-1.5 shrink-0">
-                      <div className="flex items-center gap-1.5">
-                        <button onClick={(e) => { e.stopPropagation(); setActiveMenu('subs') }} className="hover:text-white transition-colors">
-                          <ChevronLeft size={13} />
-                        </button>
-                        <span>CAPTION CONTROLS</span>
-                      </div>
-                      <span className="text-[9px] uppercase font-mono font-bold px-2 py-0.5 rounded-full bg-primary-500/15 text-primary-400 border border-primary-500/30">
-                        {effectiveAudioTrack.toUpperCase()} • {subOffset === 0 ? 'SYNCED' : `${subOffset > 0 ? '+' : ''}${subOffset.toFixed(2)}s`}
+                    <div className="flex items-center justify-between gap-2 shrink-0">
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setActiveMenu('subs'); }}
+                        className="inline-flex items-center gap-1.5 rounded-full py-1 pr-2 text-[14px] font-semibold text-white/85 transition-colors hover:text-white cursor-pointer"
+                      >
+                        <ChevronLeft size={17} strokeWidth={2.5} />
+                        <span>Captions</span>
+                      </button>
+                      <span className="text-[11.5px] font-semibold tabular-nums text-white/48">
+                        {effectiveAudioTrack.toUpperCase()} · {subOffset === 0 ? 'Synced' : `${subOffset > 0 ? '+' : ''}${subOffset.toFixed(2)}s`}
                       </span>
                     </div>
 
-                    {/* Subtitle Alignment & Sync Section */}
-                    <div className="space-y-1.5 p-2 rounded-xl bg-white/[0.04] border border-white/[0.08]">
-                      <div className="flex items-center justify-between text-[9px] sm:text-[10px] font-bold uppercase text-zinc-300">
-                        <span className="flex items-center gap-1.5">
-                          <Clock size={11} className="text-primary-400" />
-                          <span>TIME ALIGNMENT</span>
+                    {/* Subtitle Timing / Sync */}
+                    <div className="space-y-2.5 rounded-[20px] bg-white/[0.05] p-3">
+                      <div className="flex items-center justify-between text-[12.5px] font-semibold">
+                        <span className="flex items-center gap-1.5 text-white/80">
+                          <Clock size={14} strokeWidth={2.2} className="text-white/55" />
+                          <span>Sync offset</span>
                         </span>
-                        <span className={cn(
-                          "font-mono font-bold px-1.5 py-0.5 rounded text-[8.5px]",
-                          subOffset === 0 ? "text-zinc-400 bg-white/5" : subOffset > 0 ? "text-emerald-400 bg-emerald-500/15" : "text-amber-400 bg-amber-500/15"
-                        )}>
-                          {subOffset > 0 ? `+${subOffset.toFixed(2)}s (Advance)` : subOffset < 0 ? `${subOffset.toFixed(2)}s (Delay)` : `0.00s (Default)`}
-                        </span>
-                      </div>
-
-                      {/* Stepper Buttons */}
-                      <div className="grid grid-cols-5 gap-1 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={(e) => { e.stopPropagation(); updateSubOffset(prev => prev - 1.0); }}
-                          title="Delay -1.0s"
-                          className="py-1 px-0.5 rounded-lg text-[9px] font-mono font-black text-zinc-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/5 transition-all active:scale-95 text-center"
-                        >
-                          -1.0s
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => { e.stopPropagation(); updateSubOffset(prev => prev - 0.25); }}
-                          title="Delay -0.25s (Hotkeys: [ or Z)"
-                          className="py-1 px-0.5 rounded-lg text-[9px] font-mono font-black text-zinc-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/5 transition-all active:scale-95 text-center"
-                        >
-                          -0.25s
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => { e.stopPropagation(); updateSubOffset(0); }}
-                          title="Reset to 0.0s (Hotkeys: \ or G)"
+                        <span
                           className={cn(
-                            "py-1 px-0.5 rounded-lg text-[9px] font-black uppercase transition-all active:scale-95 text-center",
-                            subOffset === 0
-                              ? "bg-primary-500/20 text-primary-300 border border-primary-500/40"
-                              : "text-zinc-400 hover:text-white bg-white/5 hover:bg-white/10 border border-white/5"
+                            "tabular-nums text-[12px]",
+                            subOffset === 0 ? "text-white/45" : "text-[#f3e6cc]"
                           )}
                         >
-                          0.0s
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => { e.stopPropagation(); updateSubOffset(prev => prev + 0.25); }}
-                          title="Advance +0.25s (Hotkeys: ] or X)"
-                          className="py-1 px-0.5 rounded-lg text-[9px] font-mono font-black text-zinc-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/5 transition-all active:scale-95 text-center"
-                        >
-                          +0.25s
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => { e.stopPropagation(); updateSubOffset(prev => prev + 1.0); }}
-                          title="Advance +1.0s"
-                          className="py-1 px-0.5 rounded-lg text-[9px] font-mono font-black text-zinc-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/5 transition-all active:scale-95 text-center"
-                        >
-                          +1.0s
-                        </button>
+                          {subOffset > 0 ? `+${subOffset.toFixed(2)}s` : subOffset < 0 ? `${subOffset.toFixed(2)}s` : '0.00s'}
+                        </span>
                       </div>
 
-                      {/* Precision Slider */}
-                      <div className="space-y-1 pt-1">
-                        <div className="flex items-center justify-between text-[8px] text-zinc-500 font-mono">
-                          <span>-10.0s</span>
-                          <span className="text-[7.5px] uppercase tracking-wider text-zinc-400">Sync Slider</span>
-                          <span>+10.0s</span>
-                        </div>
-                        <input
-                          type="range"
-                          min="-10"
-                          max="10"
-                          step="0.1"
-                          value={subOffset}
-                          onChange={(e) => {
-                            e.stopPropagation();
-                            updateSubOffset(parseFloat(e.target.value), false);
-                          }}
-                          className="w-full accent-primary-500 bg-white/10 rounded-full h-1 cursor-pointer"
-                          onClick={(e) => e.stopPropagation()}
-                          onTouchStart={(e) => e.stopPropagation()}
-                          onTouchMove={(e) => e.stopPropagation()}
-                        />
+                      <div className="grid grid-cols-5 gap-1">
+                        {[-1.0, -0.25, 0, 0.25, 1.0].map((step) => {
+                          const isReset = step === 0;
+                          const label = isReset ? '0s' : `${step > 0 ? '+' : ''}${step}`;
+                          return (
+                            <button
+                              key={step}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                updateSubOffset(isReset ? 0 : (prev) => prev + step);
+                              }}
+                              className={cn(
+                                "rounded-full py-1.5 text-[11.5px] font-semibold tabular-nums transition-colors cursor-pointer",
+                                isReset && subOffset === 0
+                                  ? "bg-white text-[#09090b]"
+                                  : "bg-white/[0.07] text-white/78 hover:bg-white/[0.15] hover:text-white"
+                              )}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
                       </div>
 
-                      <div className="text-[8px] text-zinc-400/80 font-mono text-center pt-0.5">
-                        Keys: <span className="text-zinc-300 font-bold">[</span> / <span className="text-zinc-300 font-bold">]</span> or <span className="text-zinc-300 font-bold">Z</span> / <span className="text-zinc-300 font-bold">X</span> (0.25s) • <span className="text-zinc-300 font-bold">\</span> (Reset)
-                      </div>
-                    </div>
-
-                    <div className="text-[10px] font-black text-zinc-400 border-b border-white/10 pb-1 mt-1 shrink-0 uppercase tracking-wider">Appearance</div>
-                    <div className="space-y-1"><span className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase">Color</span><div className="flex gap-1.5 flex-wrap">{Object.keys(SUB_COLORS).map((c) => (<button key={c} onClick={(e) => { e.stopPropagation(); updateLocalPrefs({ subStyle: { color: c } }) }} className={cn("w-5 h-5 sm:w-6 sm:h-6 rounded-full border transition-all active:scale-90 shrink-0", subStyle.color === c ? "border-white scale-110 shadow-md" : "border-transparent opacity-60")} style={{ background: SUB_COLORS[c as keyof typeof SUB_COLORS] }} />))}</div></div>
-                    <div className="space-y-1"><span className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase">Size</span><div className="flex gap-1 bg-white/5 rounded-xl p-1">{Object.keys(SUB_SIZES).map((s) => (<button key={s} onClick={(e) => { e.stopPropagation(); updateLocalPrefs({ subStyle: { size: s } }) }} className={cn("flex-1 py-1 rounded-lg text-[9px] sm:text-[10px] font-bold transition-all active:scale-90 shrink-0", subStyle.size === s ? "bg-white text-black shadow-sm" : "text-zinc-400 hover:text-zinc-200")}>{s}</button>))}</div></div>
-                    <div className="space-y-1"><span className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase">Background</span><div className="flex gap-1 bg-white/5 rounded-xl p-1 overflow-x-auto scrollbar-hide">{Object.keys(SUB_BACKGROUNDS).map((b) => (<button key={b} onClick={(e) => { e.stopPropagation(); updateLocalPrefs({ subStyle: { bg: b } }) }} className={cn("px-2 py-1 rounded-lg text-[9px] sm:text-[10px] font-bold transition-all active:scale-90 whitespace-nowrap shrink-0", subStyle.bg === b ? "bg-white text-black shadow-sm" : "text-zinc-400 hover:text-zinc-200")}>{b}</button>))}</div></div>
-
-                    {/* Opacity Slider */}
-                    <div className="space-y-1 mt-0.5">
-                      <span className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase flex justify-between">Opacity <span>{subStyle.opacity ?? 75}%</span></span>
                       <input
                         type="range"
-                        min="10"
-                        max="100"
-                        value={subStyle.opacity ?? 75}
-                        onChange={(e) => { e.stopPropagation(); updateLocalPrefs({ subStyle: { opacity: parseInt(e.target.value) } }) }}
-                        className="w-full accent-primary-500 bg-white/10 rounded-full h-1 cursor-pointer"
+                        min="-10"
+                        max="10"
+                        step="0.1"
+                        value={subOffset}
+                        onChange={(e) => {
+                          e.stopPropagation();
+                          updateSubOffset(parseFloat(e.target.value), false);
+                        }}
+                        className="w-full h-1.5 accent-white bg-white/[0.14] rounded-full cursor-pointer"
                         onClick={(e) => e.stopPropagation()}
                         onTouchStart={(e) => e.stopPropagation()}
                         onTouchMove={(e) => e.stopPropagation()}
                       />
                     </div>
 
-                    <div className="space-y-1"><span className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase">Position</span><div className="flex gap-1 bg-white/5 rounded-xl p-1">{Object.keys(SUB_LIFTS).map((l) => (<button key={l} onClick={(e) => { e.stopPropagation(); updateLocalPrefs({ subStyle: { lift: l } }) }} className={cn("flex-1 py-1 rounded-lg text-[9px] sm:text-[10px] font-bold transition-all active:scale-90 shrink-0", subStyle.lift === l ? "bg-white text-black shadow-sm" : "text-zinc-400 hover:text-zinc-200")}>{l}</button>))}</div></div>
-                    <div className="space-y-1"><span className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase">Font</span><div className="flex gap-1 bg-white/5 rounded-xl p-1 overflow-x-auto scrollbar-hide">{Object.keys(SUB_FONTS).map((f) => (<button key={f} onClick={(e) => { e.stopPropagation(); updateLocalPrefs({ subStyle: { font: f } }) }} className={cn("px-2 py-1 rounded-lg text-[9px] sm:text-[10px] font-bold transition-all active:scale-90 whitespace-nowrap shrink-0", subStyle.font === f ? "bg-white text-black shadow-sm" : "text-zinc-400 hover:text-zinc-200")}>{f}</button>))}</div></div>
+                    {/* Text Color */}
+                    <div className="space-y-2">
+                      <span className="text-[12px] font-semibold text-white/50">Color</span>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {Object.keys(SUB_COLORS).map((c) => {
+                          const isSelected = subStyle.color === c;
+                          return (
+                            <button
+                              key={c}
+                              onClick={(e) => { e.stopPropagation(); updateLocalPrefs({ subStyle: { color: c } }); }}
+                              title={c}
+                              className={cn(
+                                "flex h-7 w-7 items-center justify-center rounded-full transition-transform active:scale-90 shrink-0 cursor-pointer",
+                                isSelected ? "scale-110 shadow-[0_0_0_2px_rgba(255,255,255,0.9)]" : "opacity-65 hover:opacity-100"
+                              )}
+                              style={{ background: SUB_COLORS[c as keyof typeof SUB_COLORS] }}
+                            >
+                              {isSelected && (
+                                <Check
+                                  size={13}
+                                  strokeWidth={3}
+                                  className={c === 'White' || c === 'Yellow' || c === 'Cyan' || c === 'Green' ? 'text-black' : 'text-white'}
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Size */}
+                    <div className="space-y-1.5">
+                      <span className="text-[12px] font-semibold text-white/50">Size</span>
+                      <div className="flex gap-1 rounded-[16px] bg-white/[0.05] p-1">
+                        {Object.keys(SUB_SIZES).map((s) => (
+                          <button
+                            key={s}
+                            onClick={(e) => { e.stopPropagation(); updateLocalPrefs({ subStyle: { size: s } }); }}
+                            className={cn(
+                              "flex-1 rounded-[12px] py-1.5 text-[12px] font-semibold transition-colors cursor-pointer",
+                              subStyle.size === s
+                                ? "bg-white text-[#09090b]"
+                                : "text-white/60 hover:text-white"
+                            )}
+                          >
+                            {s}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Background Style */}
+                    <div className="space-y-1.5">
+                      <span className="text-[12px] font-semibold text-white/50">Background</span>
+                      <div className="flex gap-1 rounded-[16px] bg-white/[0.05] p-1 overflow-x-auto scrollbar-hide">
+                        {Object.keys(SUB_BACKGROUNDS).map((b) => (
+                          <button
+                            key={b}
+                            onClick={(e) => { e.stopPropagation(); updateLocalPrefs({ subStyle: { bg: b } }); }}
+                            className={cn(
+                              "rounded-[12px] px-2.5 py-1.5 text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer",
+                              subStyle.bg === b
+                                ? "bg-white text-[#09090b]"
+                                : "text-white/60 hover:text-white"
+                            )}
+                          >
+                            {b}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Opacity */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[12px] font-semibold">
+                        <span className="text-white/50">Opacity</span>
+                        <span className="tabular-nums text-white/80">{subStyle.opacity ?? 75}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="10"
+                        max="100"
+                        value={subStyle.opacity ?? 75}
+                        onChange={(e) => { e.stopPropagation(); updateLocalPrefs({ subStyle: { opacity: parseInt(e.target.value) } }); }}
+                        className="w-full h-1.5 accent-white bg-white/[0.14] rounded-full cursor-pointer"
+                        onClick={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onTouchMove={(e) => e.stopPropagation()}
+                      />
+                    </div>
+
+                    {/* Position */}
+                    <div className="space-y-1.5">
+                      <span className="text-[12px] font-semibold text-white/50">Position</span>
+                      <div className="flex gap-1 rounded-[16px] bg-white/[0.05] p-1">
+                        {Object.keys(SUB_LIFTS).map((l) => (
+                          <button
+                            key={l}
+                            onClick={(e) => { e.stopPropagation(); updateLocalPrefs({ subStyle: { lift: l } }); }}
+                            className={cn(
+                              "flex-1 rounded-[12px] py-1.5 text-[12px] font-semibold transition-colors cursor-pointer",
+                              subStyle.lift === l
+                                ? "bg-white text-[#09090b]"
+                                : "text-white/60 hover:text-white"
+                            )}
+                          >
+                            {l}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Font */}
+                    <div className="space-y-1.5">
+                      <span className="text-[12px] font-semibold text-white/50">Font</span>
+                      <div className="flex gap-1 rounded-[16px] bg-white/[0.05] p-1 overflow-x-auto scrollbar-hide">
+                        {Object.keys(SUB_FONTS).map((f) => (
+                          <button
+                            key={f}
+                            onClick={(e) => { e.stopPropagation(); updateLocalPrefs({ subStyle: { font: f } }); }}
+                            className={cn(
+                              "rounded-[12px] px-2.5 py-1.5 text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer",
+                              subStyle.font === f
+                                ? "bg-white text-[#09090b]"
+                                : "text-white/60 hover:text-white"
+                            )}
+                          >
+                            {f}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -3175,24 +3686,24 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
             <button
               onClick={(e) => { e.stopPropagation(); togglePiP(); }}
               className={cn(
-                "flex hover:text-primary-500 transition-colors active:scale-90 w-9 h-9 sm:w-10 sm:h-10 md:w-auto md:h-auto items-center justify-center p-1 md:p-0",
-                isPiPActive ? "text-primary-500" : "text-white"
+                "flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center transition-all hover:scale-105 active:scale-90 cursor-pointer",
+                isPiPActive ? "text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.45)]" : "text-white/55 hover:text-white"
               )}
               title={isPiPActive ? "Exit Picture-in-Picture" : "Picture-in-Picture"}
             >
-              <PictureInPicture2 size={18} className="md:w-4.5 md:h-4.5" />
+              <PlayerGlyph name="pip" className="h-[22px] w-[22px] sm:h-[24px] sm:w-[24px]" />
             </button>
             <button
               onClick={(e) => { e.stopPropagation(); toggleFullscreen(); }}
-              className="hover:text-primary-500 transition-colors active:scale-90 w-10 h-10 sm:w-10 sm:h-10 md:w-auto md:h-auto flex items-center justify-center p-1 md:p-0 text-white"
+              className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center text-white/80 transition-all hover:text-white hover:scale-105 active:scale-90 cursor-pointer"
               title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
             >
-              {isFullscreen ? <Minimize size={19} className="md:w-4.5 md:h-4.5" /> : <Maximize size={19} className="md:w-4.5 md:h-4.5" />}
+              <PlayerGlyph name={isFullscreen ? 'min' : 'max'} className="h-[22px] w-[22px] sm:h-[24px] sm:w-[24px]" />
             </button>
           </div>
         </div>
       </div>
-      {showSkipIntro && (
+      {!useIframe && showSkipIntro && (
         <button
           type="button"
           onClick={(e) => {
@@ -3206,15 +3717,16 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
           onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
           style={{
-            bottom: showControls ? (isMobile ? '64px' : '70px') : (isMobile ? '16px' : '20px'),
-            transition: 'bottom 0.3s ease-in-out, transform 0.3s ease-in-out',
+            bottom: showControls ? (isMobile ? '58px' : '66px') : (isMobile ? '12px' : '14px'),
+            transition: 'bottom 0.28s cubic-bezier(0.32, 0.72, 0, 1), transform 0.2s ease',
           }}
-          className="absolute left-4 sm:left-6 bg-[#0c1322] border border-white/[0.14] hover:bg-white text-white hover:text-black px-4 sm:px-5 py-2 rounded-full font-black text-[10px] sm:text-xs uppercase tracking-widest flex items-center gap-2 shadow-[0_12px_30px_rgba(0,0,0,0.6)] animate-in slide-in-from-left duration-300 z-[80] atrax-bubbly-btn atrax-squish-tap cursor-pointer pointer-events-auto"
+          className="absolute left-4 sm:left-6 z-[80] flex items-center gap-2 rounded-full bg-[#121216]/[0.88] px-4 sm:px-5 py-2.5 font-sans text-[13.5px] sm:text-[14px] font-semibold leading-none text-white shadow-[0_14px_38px_rgba(0,0,0,0.55)] backdrop-blur-2xl transition-colors hover:bg-white hover:text-[#09090b] active:scale-95 animate-in fade-in slide-in-from-left-3 duration-200 cursor-pointer pointer-events-auto"
         >
-          <FastForward size={14} className="text-amber-400" /> Skip Intro
+          <FastForward size={16} strokeWidth={2.4} className="text-[#f3e6cc] shrink-0" />
+          <span>Skip Intro</span>
         </button>
       )}
-      {showSkipOutro && (
+      {!useIframe && showSkipOutro && (
         <button
           type="button"
           onClick={(e) => {
@@ -3228,30 +3740,29 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
           onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
           style={{
-            bottom: showControls ? (isMobile ? '64px' : '70px') : (isMobile ? '16px' : '20px'),
-            transition: 'bottom 0.3s ease-in-out, transform 0.3s ease-in-out',
+            bottom: showControls ? (isMobile ? '58px' : '66px') : (isMobile ? '12px' : '14px'),
+            transition: 'bottom 0.28s cubic-bezier(0.32, 0.72, 0, 1), transform 0.2s ease',
           }}
-          className="absolute right-4 sm:right-6 bg-[#0c1322] border border-white/[0.14] hover:bg-white text-white hover:text-black px-4 sm:px-5 py-2 rounded-full font-black text-[10px] sm:text-xs uppercase tracking-widest flex items-center gap-2 shadow-[0_12px_30px_rgba(0,0,0,0.6)] animate-in slide-in-from-right duration-300 z-[80] atrax-bubbly-btn atrax-squish-tap cursor-pointer pointer-events-auto"
+          className="absolute right-4 sm:right-6 z-[80] flex items-center gap-2 rounded-full bg-[#121216]/[0.88] px-4 sm:px-5 py-2.5 font-sans text-[13.5px] sm:text-[14px] font-semibold leading-none text-white shadow-[0_14px_38px_rgba(0,0,0,0.55)] backdrop-blur-2xl transition-colors hover:bg-white hover:text-[#09090b] active:scale-95 animate-in fade-in slide-in-from-right-3 duration-200 cursor-pointer pointer-events-auto"
         >
-          <SkipForward size={14} className="text-indigo-400" /> Skip Outro
+          <span>Skip Outro</span>
+          <SkipForward size={16} strokeWidth={2.4} className="text-violet-300 shrink-0" />
         </button>
       )}
       {/* In-Player Skipped Intro Toast (LEFT) */}
       <AnimatePresence>
         {skippedHudToast === 'intro' && (
           <motion.div
-            initial={{ opacity: 0, x: -24, scale: 0.92 }}
+            initial={{ opacity: 0, x: -20, scale: 0.94 }}
             animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: -20, scale: 0.95 }}
-            transition={{ type: 'spring', stiffness: 350, damping: 25 }}
+            exit={{ opacity: 0, x: -16, scale: 0.95 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
             style={{
-              bottom: showControls ? (isMobile ? '70px' : '78px') : (isMobile ? '20px' : '26px'),
+              bottom: showControls ? (isMobile ? '76px' : '86px') : (isMobile ? '22px' : '26px'),
             }}
-            className="absolute left-4 sm:left-6 z-[85] pointer-events-none flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/85 backdrop-blur-md border border-amber-500/30 shadow-[0_8px_24px_rgba(0,0,0,0.7)] text-amber-300 text-[11px] font-mono font-bold uppercase tracking-wider"
+            className="absolute left-4 sm:left-6 z-[85] pointer-events-none flex items-center gap-2 rounded-full bg-[#121216]/[0.9] px-4 py-2 font-sans text-[13px] font-semibold leading-none text-[#f3e6cc] shadow-[0_14px_38px_rgba(0,0,0,0.55)] backdrop-blur-2xl"
           >
-            <div className="w-3.5 h-3.5 bg-amber-400 rounded-full flex items-center justify-center shrink-0">
-              <Check size={8} className="text-black stroke-[4]" />
-            </div>
+            <Check size={15} strokeWidth={2.8} className="shrink-0" />
             <span>Skipped Intro</span>
           </motion.div>
         )}
@@ -3261,19 +3772,17 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
       <AnimatePresence>
         {skippedHudToast === 'outro' && (
           <motion.div
-            initial={{ opacity: 0, x: 24, scale: 0.92 }}
+            initial={{ opacity: 0, x: 20, scale: 0.94 }}
             animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: 20, scale: 0.95 }}
-            transition={{ type: 'spring', stiffness: 350, damping: 25 }}
+            exit={{ opacity: 0, x: 16, scale: 0.95 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
             style={{
-              bottom: showControls ? (isMobile ? '70px' : '78px') : (isMobile ? '20px' : '26px'),
+              bottom: showControls ? (isMobile ? '76px' : '86px') : (isMobile ? '22px' : '26px'),
             }}
-            className="absolute right-4 sm:right-6 z-[85] pointer-events-none flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/85 backdrop-blur-md border border-indigo-500/30 shadow-[0_8px_24px_rgba(0,0,0,0.7)] text-indigo-300 text-[11px] font-mono font-bold uppercase tracking-wider"
+            className="absolute right-4 sm:right-6 z-[85] pointer-events-none flex items-center gap-2 rounded-full bg-[#121216]/[0.9] px-4 py-2 font-sans text-[13px] font-semibold leading-none text-violet-300 shadow-[0_14px_38px_rgba(0,0,0,0.55)] backdrop-blur-2xl"
           >
             <span>Skipped Outro</span>
-            <div className="w-3.5 h-3.5 bg-indigo-400 rounded-full flex items-center justify-center shrink-0">
-              <Check size={8} className="text-black stroke-[4]" />
-            </div>
+            <Check size={15} strokeWidth={2.8} className="shrink-0" />
           </motion.div>
         )}
       </AnimatePresence>

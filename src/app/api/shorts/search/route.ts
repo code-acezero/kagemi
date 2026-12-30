@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { searchAllShorts } from '@/lib/shorts';
+import { searchAllShorts, isAiDrama, SHORTS_FILTER_AI_KEY } from '@/lib/shorts';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,6 +8,9 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const query = searchParams.get('q') || '';
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
+    const filterAi =
+      searchParams.get('filterAi') === '1' ||
+      request.cookies.get(SHORTS_FILTER_AI_KEY)?.value === '1';
 
     if (!query.trim()) {
       return NextResponse.json({
@@ -17,7 +20,8 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const items = await searchAllShorts(query, page);
+    const rawItems = await searchAllShorts(query, page);
+    const items = filterAi ? rawItems.filter((it) => !isAiDrama(it)) : rawItems;
     return NextResponse.json({
       success: true,
       query,

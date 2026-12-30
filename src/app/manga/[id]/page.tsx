@@ -1,30 +1,45 @@
-"use client";
+'use client';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  ArrowLeft, Star, BookOpen, Layers, Globe, Calendar, User, 
-  ArrowUpDown, Search, Bookmark, CheckCircle2, ChevronRight, Share2, 
-  Sparkles, ExternalLink, ChevronDown, Check, Clock, Pause, XCircle, Trash2
-} from 'lucide-react';
-import MobileContainer from '@/components/Layout/MobileContainer';
 import Footer from '@/components/Anime/Footer';
+import AdsterraNativeBanner from '@/components/Ads/AdsterraNativeBanner';
+import ExploreCard from '@/components/Explore/ExploreCard';
+import KagemiRatingWidget from '@/components/UIx/KagemiRatingWidget';
+import { ExploreItem } from '@/lib/exploreEngine';
+import KagemiIcon, { KagemiIconName } from '@/components/UIx/KagemiIcons';
 import { ReadingItem, ReadingChapter } from '@/lib/manga';
 import { getLanguageMeta } from '@/lib/translator';
 import { cn } from '@/lib/utils';
 import { useUserData } from '@/context/UserDataContext';
 import { playTapSound } from '@/lib/audioManager';
 import { MangaDetailsSkeleton } from '@/components/UIx/SkeletonLoaders';
+import {
+  extractMonetSeed,
+  buildMonetPalette,
+  MonetPalette,
+  fallbackSeedFromString,
+} from '@/lib/monetTheme';
 
-const READLIST_STATUSES = [
-  { id: 'reading', label: 'Reading', color: 'text-violet-400', bg: 'bg-violet-500/20', icon: <BookOpen size={14} className="text-violet-400" /> },
-  { id: 'plan_to_read', label: 'Planned', color: 'text-sky-400', bg: 'bg-sky-500/20', icon: <Clock size={14} className="text-sky-400" /> },
-  { id: 'completed', label: 'Completed', color: 'text-emerald-400', bg: 'bg-emerald-500/20', icon: <CheckCircle2 size={14} className="text-emerald-400" /> },
-  { id: 'on_hold', label: 'On Hold', color: 'text-amber-400', bg: 'bg-amber-500/20', icon: <Pause size={14} className="text-amber-400" /> },
-  { id: 'dropped', label: 'Dropped', color: 'text-rose-400', bg: 'bg-rose-500/20', icon: <XCircle size={14} className="text-rose-400" /> },
+function cleanSynopsis(raw?: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/_([^_]+)_/g, '$1')
+    .replace(/<[^>]+>/g, '')
+    .trim();
+}
+
+const READLIST_STATUSES: Array<{ id: string; label: string; icon: KagemiIconName }> = [
+  { id: 'reading', label: 'Reading', icon: 'manga' },
+  { id: 'plan_to_read', label: 'Planned', icon: 'bookmark' },
+  { id: 'completed', label: 'Completed', icon: 'status-completed' },
+  { id: 'on_hold', label: 'On Hold', icon: 'status-paused' },
+  { id: 'dropped', label: 'Dropped', icon: 'status-dropped' },
 ];
 
 export default function MangaDetailsPage() {
@@ -43,47 +58,47 @@ export default function MangaDetailsPage() {
   const [loading, setLoading] = useState(true);
   const [loadingChapters, setLoadingChapters] = useState(true);
 
-  // Dropdown menus state
   const [showReadlistMenu, setShowReadlistMenu] = useState(false);
   const [showLangMenu, setShowLangMenu] = useState(false);
-  const [showHeroLangMenu, setShowHeroLangMenu] = useState(false);
   const [langSearch, setLangSearch] = useState('');
+  const [monet, setMonet] = useState<MonetPalette | null>(null);
+  const [relatedItems, setRelatedItems] = useState<ExploreItem[]>([]);
 
   const readlistMenuRef = useRef<HTMLDivElement>(null);
-  const topReadlistMenuRef = useRef<HTMLDivElement>(null);
   const langMenuRef = useRef<HTMLDivElement>(null);
-  const heroLangMenuRef = useRef<HTMLDivElement>(null);
 
-  // Close menus when clicking outside
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
+    const onDown = (event: MouseEvent) => {
       const target = event.target as Node;
-      if (
-        readlistMenuRef.current && !readlistMenuRef.current.contains(target) &&
-        topReadlistMenuRef.current && !topReadlistMenuRef.current.contains(target)
-      ) {
+      if (readlistMenuRef.current && !readlistMenuRef.current.contains(target)) {
         setShowReadlistMenu(false);
       }
       if (langMenuRef.current && !langMenuRef.current.contains(target)) {
         setShowLangMenu(false);
       }
-      if (heroLangMenuRef.current && !heroLangMenuRef.current.contains(target)) {
-        setShowHeroLangMenu(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowReadlistMenu(false);
+        setShowLangMenu(false);
       }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
     };
   }, []);
 
-  // Check readlist entry
-  const currentReadlistItem = useMemo(() => {
-    return readlist.find((r) => (r.anime_id || r.id) === id);
-  }, [readlist, id]);
+  const currentReadlistItem = useMemo(
+    () => readlist.find((r) => (r.anime_id || r.id) === id),
+    [readlist, id]
+  );
 
-  const isBookmarked = !!currentReadlistItem;
+  const isBookmarked = Boolean(currentReadlistItem);
   const currentStatus = currentReadlistItem?.status || 'reading';
+  const isNovel = item?.isNovel || item?.type === 'light_novel' || item?.type === 'web_novel';
 
   const handleSetReadlistStatus = async (newStatus: string) => {
     playTapSound();
@@ -111,7 +126,6 @@ export default function MangaDetailsPage() {
     setShowReadlistMenu(false);
   };
 
-  // Fetch Details
   useEffect(() => {
     if (!id) return;
     let isSubscribed = true;
@@ -124,6 +138,9 @@ export default function MangaDetailsPage() {
           const json = await res.json();
           if (isSubscribed && json.data) {
             setItem(json.data);
+            if (typeof document !== 'undefined') {
+              document.title = `${json.data.title} | Kagemi`;
+            }
           }
         }
       } catch (err) {
@@ -134,10 +151,11 @@ export default function MangaDetailsPage() {
     }
 
     loadDetails();
-    return () => { isSubscribed = false; };
+    return () => {
+      isSubscribed = false;
+    };
   }, [id]);
 
-  // Fetch Readable Chapters tailored for selected language and sort order
   useEffect(() => {
     if (!id) return;
     let isSubscribed = true;
@@ -152,12 +170,14 @@ export default function MangaDetailsPage() {
       setLoadingChapters(true);
       try {
         const langParam = selectedLang ? `&lang=${encodeURIComponent(selectedLang)}` : '';
-        const res = await fetch(`/api/manga/chapters?id=${encodeURIComponent(id)}&order=${sortOrder}${langParam}`);
+        const res = await fetch(
+          `/api/manga/chapters?id=${encodeURIComponent(id)}&order=${sortOrder}${langParam}`
+        );
         if (res.ok) {
           const json = await res.json();
           if (isSubscribed && json.data) {
             setChapters(json.data);
-            setChaptersCache(prev => ({ ...prev, [cacheKey]: json.data }));
+            setChaptersCache((prev) => ({ ...prev, [cacheKey]: json.data }));
           }
         }
       } catch (err) {
@@ -168,20 +188,17 @@ export default function MangaDetailsPage() {
     }
 
     loadChapters();
-    return () => { isSubscribed = false; };
-  }, [id, sortOrder, selectedLang]);
+    return () => {
+      isSubscribed = false;
+    };
+  }, [id, sortOrder, selectedLang, chaptersCache]);
 
-  const isNovel = item?.isNovel || item?.type === 'light_novel' || item?.type === 'web_novel';
-
-  // Compute languages available from manga metadata & loaded chapters
   const loadedLanguages = useMemo(() => {
-    if (isNovel) {
-      return ['en', 'hi', 'bn', 'es', 'fr', 'ja'];
-    }
+    if (isNovel) return ['en', 'hi', 'bn', 'es', 'fr', 'ja'];
 
     const set = new Set<string>();
     if (item?.availableLanguages && Array.isArray(item.availableLanguages)) {
-      item.availableLanguages.forEach(l => {
+      item.availableLanguages.forEach((l) => {
         if (l) set.add(l.toLowerCase());
       });
     }
@@ -201,18 +218,12 @@ export default function MangaDetailsPage() {
     });
   }, [chapters, isNovel, item?.availableLanguages]);
 
-  // Auto-select valid language if selectedLang has no chapters
   useEffect(() => {
     if (loadedLanguages.length > 0 && !loadedLanguages.includes(selectedLang)) {
-      if (loadedLanguages.includes('en')) {
-        setSelectedLang('en');
-      } else {
-        setSelectedLang(loadedLanguages[0]);
-      }
+      setSelectedLang(loadedLanguages.includes('en') ? 'en' : loadedLanguages[0]);
     }
   }, [loadedLanguages, selectedLang]);
 
-  // Count chapters per loaded language
   const languageCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const c of chapters) {
@@ -220,7 +231,7 @@ export default function MangaDetailsPage() {
       counts[l] = (counts[l] || 0) + 1;
     }
     if (item?.availableLanguages) {
-      item.availableLanguages.forEach(l => {
+      item.availableLanguages.forEach((l) => {
         const key = l.toLowerCase();
         if (!counts[key]) counts[key] = counts[selectedLang] || chapters.length || 1;
       });
@@ -228,23 +239,109 @@ export default function MangaDetailsPage() {
     return counts;
   }, [chapters, item?.availableLanguages, selectedLang]);
 
-  // Filter Chapters for currently selected language & search query
   const filteredChapters = useMemo(() => {
-    let list = isNovel 
-      ? chapters 
-      : chapters.filter(c => 
-          (c.language || 'en').toLowerCase() === selectedLang.toLowerCase() || 
-          chapters.every(ch => (ch.language || 'en').toLowerCase() === selectedLang.toLowerCase())
+    let list = isNovel
+      ? chapters
+      : chapters.filter(
+          (c) =>
+            (c.language || 'en').toLowerCase() === selectedLang.toLowerCase() ||
+            chapters.every(
+              (ch) => (ch.language || 'en').toLowerCase() === selectedLang.toLowerCase()
+            )
         );
 
     if (searchChapter.trim()) {
       const q = searchChapter.toLowerCase().trim();
-      list = list.filter(c => 
-        c.chapter.includes(q) || (c.title && c.title.toLowerCase().includes(q))
+      list = list.filter(
+        (c) => c.chapter.includes(q) || (c.title && c.title.toLowerCase().includes(q))
       );
     }
     return list;
   }, [chapters, selectedLang, searchChapter, isNovel]);
+
+  useEffect(() => {
+    if (!item) return;
+    let active = true;
+    const immediate = buildMonetPalette(fallbackSeedFromString(item.title || item.id));
+    setMonet(immediate);
+
+    if (item.cover) {
+      extractMonetSeed(item.cover, item.id, item.title)
+        .then((seed) => {
+          if (active) setMonet(buildMonetPalette(seed));
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+    };
+  }, [item?.id, item?.cover, item?.title]);
+
+  // Fetch Related & Suggested manga/novels for discovery below chapters
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    const currentGenres = new Set(
+      (item?.genres || []).map((g) => g.toLowerCase().trim())
+    );
+
+    async function loadRelated() {
+      try {
+        const res = await fetch('/api/manga/unified?limit=30');
+        if (!res.ok) return;
+        const json = await res.json();
+        const rawList: any[] = Array.isArray(json.items)
+          ? json.items
+          : Array.isArray(json.data)
+            ? json.data
+            : [];
+
+        const scored = rawList
+          .filter((r) => r && String(r.id) !== String(id) && (r.cover || r.poster || r.image))
+          .map((r) => {
+            const genres: string[] = Array.isArray(r.genres) ? r.genres : [];
+            const overlap = genres.reduce(
+              (acc, g) => acc + (currentGenres.has(String(g).toLowerCase().trim()) ? 1 : 0),
+              0
+            );
+            const rawScore = Number(r.score || r.rating || 0);
+            const normalizedScore = rawScore > 10 ? rawScore / 10 : rawScore;
+            return { raw: r, rank: overlap * 10 + normalizedScore };
+          })
+          .sort((a, b) => b.rank - a.rank)
+          .slice(0, 12);
+
+        const mapped: ExploreItem[] = scored.map(({ raw }) => {
+          const rid = String(raw.id);
+          const poster = String(raw.cover || raw.poster || raw.image || '/images/no-poster.png');
+          const safePoster = poster.includes('mangadex.org')
+            ? `/api/proxy?url=${encodeURIComponent(poster)}&referer=https://mangadex.org/`
+            : poster;
+          const scoreNum = Number(raw.score || raw.rating || 0);
+          return {
+            id: rid,
+            key: `manga:${rid}`,
+            realm: 'manga',
+            title: String(raw.title || 'Untitled'),
+            poster: safePoster,
+            href: `/manga/${rid}`,
+            format: raw.type || raw.format || 'MANGA',
+            status: raw.status || undefined,
+            year: raw.year ? Number(raw.year) : undefined,
+            score: scoreNum > 10 ? scoreNum / 10 : scoreNum > 0 ? scoreNum : undefined,
+            genres: Array.isArray(raw.genres) ? raw.genres.map(String) : [],
+          };
+        });
+
+        if (active) setRelatedItems(mapped);
+      } catch {}
+    }
+
+    loadRelated();
+    return () => {
+      active = false;
+    };
+  }, [id, item?.genres?.join(',')]);
 
   if (loading) {
     return <MangaDetailsSkeleton />;
@@ -252,66 +349,99 @@ export default function MangaDetailsPage() {
 
   if (!item) {
     return (
-      <MobileContainer hasBottomNav className="bg-[#050505] min-h-screen">
-        <div className="p-8 text-center flex flex-col items-center justify-center gap-4 py-20">
-          <BookOpen size={48} className="text-zinc-600" />
-          <h2 className="text-xl font-bold text-white">Chronicle Not Found</h2>
-          <Link href="/manga" className="px-4 py-2 rounded-full bg-violet-600 text-white text-xs font-bold">
-            Back to Library
-          </Link>
-        </div>
-      </MobileContainer>
+      <div className="flex min-h-screen w-full flex-col items-center justify-center bg-[#09090b] px-4 text-center text-white font-sans">
+        <KagemiIcon name="manga" size={48} className="mb-3 text-white/25" />
+        <h2 className="pb-0.5 text-[24px] font-semibold text-white">Title not found</h2>
+        <p className="mt-1 text-[14px] text-white/45">
+          This manga or novel is unavailable right now.
+        </p>
+        <Link
+          href="/explore?library=manga"
+          className="mt-6 inline-flex h-11 items-center gap-2 rounded-full bg-white px-6 text-[14px] font-semibold text-[#09090b] transition-transform hover:bg-white/90 active:scale-95"
+        >
+          <KagemiIcon name="explore" size={16} active />
+          <span>Browse Manga</span>
+        </Link>
+      </div>
     );
   }
 
   const firstChapter = filteredChapters[0] || chapters[0];
   const activeLangMeta = getLanguageMeta(selectedLang);
-  const currentStatusConfig = READLIST_STATUSES.find(s => s.id === currentStatus);
+  const currentStatusConfig = READLIST_STATUSES.find((s) => s.id === currentStatus);
+  const readHref = (chapId: string) =>
+    isNovel
+      ? `/novel/read/${item.id}/${chapId}?lang=${selectedLang}`
+      : `/manga/read/${item.id}/${chapId}?lang=${selectedLang}`;
+
+  const pagePalette = monet || buildMonetPalette(fallbackSeedFromString(item.title || item.id));
+  const cleanDescription = cleanSynopsis(item.description);
 
   return (
-    <MobileContainer hasBottomNav className="bg-[#050505] relative w-full">
-      {/* Background Ambience Backdrop */}
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_40%_at_50%_0%,rgba(139,92,246,0.15),transparent)] pointer-events-none" />
-      <div className="shadow-light-top" />
-      <div className="shadow-light-bottom" />
+    <div
+      className="relative flex min-h-screen w-full flex-col text-white font-sans safe-top overflow-x-clip transition-colors duration-700"
+      style={{ backgroundColor: pagePalette.surface }}
+    >
+      {/* Full-Page Poster-Adapted Monet Atmosphere */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 transition-opacity duration-700"
+        style={{
+          background: `radial-gradient(ellipse 85% 58% at 18% 8%, ${pagePalette.ambientGlow} 0%, transparent 62%), radial-gradient(ellipse 75% 55% at 88% 35%, ${pagePalette.ambientGlowSoft} 0%, transparent 68%), radial-gradient(ellipse 80% 60% at 50% 100%, ${pagePalette.ambientGlowSoft} 0%, transparent 72%)`,
+        }}
+      />
+      {item.cover && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 top-0 z-0 h-[520px] overflow-hidden opacity-[0.16]"
+        >
+          <img
+            src={item.cover}
+            alt=""
+            className="h-full w-full scale-110 object-cover object-top blur-[72px] saturate-150"
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background: `linear-gradient(180deg, transparent 0%, ${pagePalette.surface} 100%)`,
+            }}
+          />
+        </div>
+      )}
 
-      <div className="min-h-full flex flex-col relative z-10 px-2 sm:px-4 pt-3 pb-6 md:pb-8">
-        
-        {/* Top Navigation */}
-        <div className="flex items-center justify-between mb-4">
+      <div className="relative z-10 w-full flex-1 px-3 pb-28 pt-1.5 sm:px-5 sm:pt-2 space-y-5">
+        {/* Top Bar: Back + Library shortcut */}
+        <div className="flex items-center justify-between gap-3">
           <button
-            onClick={() => router.back()}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-white text-xs font-bold transition-all active:scale-95"
+            type="button"
+            onClick={() => {
+              playTapSound();
+              router.back();
+            }}
+            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white/[0.08] px-4 text-[13.5px] font-semibold text-white backdrop-blur-md transition-colors hover:bg-white/[0.15] active:scale-95 cursor-pointer"
           >
-            <ArrowLeft size={14} />
+            <KagemiIcon name="chevron-left" size={16} />
             <span>Back</span>
           </button>
 
-          <div className="flex items-center gap-2">
-            <div className="relative" ref={topReadlistMenuRef}>
-              <button
-                onClick={() => {
-                  playTapSound();
-                  setShowReadlistMenu(!showReadlistMenu);
-                }}
-                className={cn(
-                  "p-2 rounded-full border text-xs font-bold transition-all active:scale-90 flex items-center justify-center",
-                  isBookmarked 
-                    ? "bg-violet-600 border-violet-400 text-white shadow-[0_0_15px_rgba(139,92,246,0.5)]" 
-                    : "bg-white/5 hover:bg-white/10 border-white/10 text-zinc-300"
-                )}
-                title={isBookmarked ? `In Readlist: ${currentStatusConfig?.label || 'Reading'}` : "Add to Read"}
-              >
-                <Bookmark size={16} className={isBookmarked ? "fill-white" : ""} />
-              </button>
-            </div>
-          </div>
+          <Link
+            href="/library?mode=readlist"
+            onClick={() => playTapSound()}
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-white/[0.08] px-4 text-[13px] font-medium text-white/85 backdrop-blur-md transition-colors hover:bg-white/[0.15] hover:text-white"
+          >
+            <KagemiIcon name="bookmark" size={15} active={isBookmarked} />
+            <span>Readlist</span>
+          </Link>
         </div>
 
-        {/* Hero Banner Card */}
-        <div className="relative w-full rounded-3xl overflow-visible mb-6 border border-white/10 bg-gradient-to-b from-white/[0.04] to-transparent p-4 sm:p-6 md:p-8 flex flex-col md:flex-row items-center md:items-start gap-6 backdrop-blur-md">
-          {/* Cover Art */}
-          <div className="relative w-44 md:w-56 aspect-[2/3] shrink-0 rounded-2xl overflow-hidden shadow-[0_15px_40px_rgba(0,0,0,0.8)] border border-white/10">
+        {/* Symmetrical Editorial Hero (cover height = top-to-bottom text stack) */}
+        <section
+          className="flex flex-col items-center gap-6 rounded-[32px] p-5 backdrop-blur-xl sm:p-7 md:flex-row md:items-stretch md:gap-8"
+          style={{
+            backgroundColor: `color-mix(in srgb, ${pagePalette.surfaceLow} 68%, transparent)`,
+          }}
+        >
+          <div className="relative aspect-[2/3] w-48 shrink-0 overflow-hidden rounded-[22px] bg-black/40 shadow-[0_24px_64px_rgba(0,0,0,0.68)] sm:w-52 md:w-56">
             <Image
               src={item.cover}
               alt={item.title}
@@ -321,363 +451,284 @@ export default function MangaDetailsPage() {
             />
           </div>
 
-          {/* Details Column */}
-          <div className="flex-1 flex flex-col text-left">
-            <div className="flex flex-wrap items-center gap-2 mb-2">
-              <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-violet-600 text-white shadow-sm">
-                {item.type.replace('_', ' ')}
-              </span>
-              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-white/10 text-zinc-300">
-                {item.status}
-              </span>
-              {item.score && (
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
-                  <Star size={10} className="fill-amber-400 text-amber-400" />
-                  {item.score}
+          <div className="flex min-w-0 flex-1 flex-col items-center justify-between gap-5 text-center md:self-stretch md:items-stretch md:text-left">
+            {/* Top Stack: Meta + Title + Genres */}
+            <div className="flex flex-col items-center md:items-start">
+              <div className="mb-2 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[13px] font-medium text-white/65 md:justify-start">
+                <span
+                  className="font-semibold capitalize"
+                  style={{ color: pagePalette.primary }}
+                >
+                  {item.type.replace(/_/g, ' ')}
                 </span>
+                {item.status && <span className="capitalize">· {item.status}</span>}
+                {item.score && (
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#f3e6cc] tabular-nums">
+                    ·
+                    <KagemiIcon name="star" size={13} active className="text-[#f3e6cc]" />
+                    <span>{item.score}</span>
+                  </span>
+                )}
+              </div>
+
+              <h1 className="pb-1 text-[26px] sm:text-[34px] md:text-[40px] font-semibold leading-[1.1] tracking-tight text-white">
+                {item.title}
+              </h1>
+              {item.romajiTitle && item.romajiTitle !== item.title && (
+                <p className="mt-0.5 text-[14px] text-white/50">{item.romajiTitle}</p>
               )}
-              {loadedLanguages.length > 0 && (
-                <div className="relative" ref={heroLangMenuRef}>
+
+              {item.genres && item.genres.length > 0 && (
+                <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2 md:justify-start">
+                  {item.genres.slice(0, 6).map((g) => (
+                    <Link
+                      key={g}
+                      href={`/explore?library=manga&genre=${encodeURIComponent(g.toLowerCase())}`}
+                      onClick={() => playTapSound()}
+                      className="rounded-full bg-white/[0.08] px-3.5 py-1.5 text-[12.5px] font-medium text-white/82 transition-colors hover:bg-white hover:text-[#09090b]"
+                    >
+                      {g}
+                    </Link>
+                  ))}
+                </div>
+              )}
+
+              {cleanDescription && (
+                <p className="mt-4 max-w-3xl text-[14.5px] leading-relaxed text-white/70 line-clamp-4 md:line-clamp-5">
+                  {cleanDescription}
+                </p>
+              )}
+            </div>
+
+            {/* Bottom Row (aligned symmetrically with cover bottom edge) */}
+            <div className="flex flex-wrap items-center justify-center gap-3 md:justify-between">
+              <div className="flex flex-wrap items-center justify-center gap-2.5 md:justify-start">
+                {firstChapter && (
+                  <Link
+                    href={readHref(firstChapter.id)}
+                    onClick={() => playTapSound()}
+                    className="inline-flex h-11 items-center gap-2 rounded-full px-6 text-[14px] font-semibold transition-transform hover:opacity-92 active:scale-95"
+                    style={{
+                      backgroundColor: pagePalette.primary,
+                      color: pagePalette.onPrimary,
+                    }}
+                  >
+                    <KagemiIcon name="manga" size={17} active />
+                    <span>Read chapter {firstChapter.chapter}</span>
+                  </Link>
+                )}
+
+                {/* Readlist Status Dropdown */}
+                <div ref={readlistMenuRef} className="relative">
                   <button
+                    type="button"
                     onClick={() => {
                       playTapSound();
-                      setShowHeroLangMenu(!showHeroLangMenu);
+                      setShowReadlistMenu((v) => !v);
                     }}
                     className={cn(
-                      "text-[10px] font-bold px-2.5 py-0.5 rounded-full border flex items-center gap-1.5 transition-all select-none active:scale-95 shadow-sm",
-                      showHeroLangMenu || (selectedLang && selectedLang !== 'en')
-                        ? "bg-violet-600 text-white border-violet-400 shadow-[0_0_12px_rgba(139,92,246,0.35)]"
-                        : "bg-white/10 hover:bg-white/15 text-zinc-300 hover:text-white border-white/10"
+                      'inline-flex h-11 items-center gap-2 rounded-full px-5 text-[14px] font-semibold transition-colors active:scale-95 cursor-pointer',
+                      isBookmarked
+                        ? 'bg-[#f3e6cc]/[0.16] text-[#f3e6cc] hover:bg-[#f3e6cc]/[0.24]'
+                        : 'bg-white/[0.09] text-white hover:bg-white/[0.16]'
                     )}
-                    title="Change Reading Language"
                   >
-                    <span>{activeLangMeta?.flag || '🌐'}</span>
+                    <KagemiIcon name="bookmark" size={16} active={isBookmarked} />
                     <span>
-                      {selectedLang === 'en'
-                        ? `${loadedLanguages.length} Languages`
-                        : (activeLangMeta?.native || activeLangMeta?.label || selectedLang.toUpperCase())}
+                      {isBookmarked ? currentStatusConfig?.label || 'Saved' : 'Add to readlist'}
                     </span>
-                    <ChevronDown size={10} className={cn("text-zinc-400 transition-transform duration-200", showHeroLangMenu && "rotate-180")} />
+                    <KagemiIcon
+                      name="chevron-down"
+                      size={14}
+                      className={cn('opacity-70 transition-transform duration-200', showReadlistMenu && 'rotate-180')}
+                    />
                   </button>
 
-                  {/* Hero Language Dropdown Popover */}
                   <AnimatePresence>
-                    {showHeroLangMenu && (
+                    {showReadlistMenu && (
                       <motion.div
-                        initial={{ opacity: 0, scale: 0.95, y: -6 }}
-                        animate={{ opacity: 1, scale: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.95, y: -6 }}
-                        transition={{ type: "spring", stiffness: 450, damping: 28 }}
-                        className="absolute left-0 top-full mt-2 w-72 sm:w-80 max-h-[380px] overflow-hidden rounded-3xl shadow-[0_24px_60px_rgba(0,0,0,0.85),0_0_24px_rgba(139,92,246,0.18)] border border-violet-500/25 bg-zinc-900/95 backdrop-blur-3xl z-50 flex flex-col p-3"
+                        initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                        transition={{ duration: 0.16, ease: [0.32, 0.72, 0, 1] }}
+                        className="absolute left-0 top-[calc(100%+8px)] z-50 w-52 overflow-hidden rounded-[24px] bg-[#141419]/[0.96] p-1.5 backdrop-blur-2xl shadow-[0_24px_64px_rgba(0,0,0,0.8)]"
                       >
-                        <div className="relative mb-2.5 shrink-0">
-                          <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-violet-400" />
-                          <input
-                            type="text"
-                            value={langSearch}
-                            onChange={(e) => setLangSearch(e.target.value)}
-                            placeholder="Search language..."
-                            className="w-full bg-white/[0.08] hover:bg-white/[0.12] focus:bg-white/[0.15] border border-white/10 focus:border-violet-400/80 rounded-full pl-9 pr-3.5 py-1.5 text-xs text-white placeholder-zinc-400 outline-none transition-all"
-                          />
-                        </div>
+                        <div className="space-y-0.5">
+                          {READLIST_STATUSES.map((statusItem) => {
+                            const isCurrent = isBookmarked && currentStatus === statusItem.id;
+                            return (
+                              <button
+                                key={statusItem.id}
+                                type="button"
+                                onClick={() => handleSetReadlistStatus(statusItem.id)}
+                                className={cn(
+                                  'flex w-full items-center justify-between gap-2 rounded-[16px] px-3.5 py-2.5 text-left text-[13.5px] font-medium transition-colors cursor-pointer',
+                                  isCurrent
+                                    ? 'bg-white text-[#09090b] font-semibold'
+                                    : 'text-white/82 hover:bg-white/[0.08] hover:text-white'
+                                )}
+                              >
+                                <span className="flex items-center gap-2.5">
+                                  <KagemiIcon name={statusItem.icon} size={15} active={isCurrent} />
+                                  <span>{statusItem.label}</span>
+                                </span>
+                                {isCurrent && <KagemiIcon name="check" size={14} strokeWidth={2.8} />}
+                              </button>
+                            );
+                          })}
 
-                        <div className="overflow-y-auto max-h-[260px] flex flex-col gap-1 pr-1 scrollbar-thin scrollbar-thumb-white/10">
-                          {loadedLanguages
-                            .filter((langCode) => {
-                              if (!langSearch.trim()) return true;
-                              const meta = getLanguageMeta(langCode);
-                              const q = langSearch.toLowerCase().trim();
-                              return (
-                                langCode.toLowerCase().includes(q) ||
-                                meta.label.toLowerCase().includes(q) ||
-                                meta.native.toLowerCase().includes(q)
-                              );
-                            })
-                            .map((langCode) => {
-                              const meta = getLanguageMeta(langCode);
-                              const count = languageCounts[langCode] || 0;
-                              const isSelected = selectedLang.toLowerCase() === langCode.toLowerCase();
-
-                              return (
-                                <button
-                                  key={langCode}
-                                  onClick={() => {
-                                    playTapSound();
-                                    setSelectedLang(langCode);
-                                    setShowHeroLangMenu(false);
-                                  }}
-                                  className={cn(
-                                    "w-full text-left px-3 py-2 rounded-2xl transition-all flex items-center justify-between text-xs",
-                                    isSelected
-                                      ? "bg-violet-600 text-white shadow-[0_4px_16px_rgba(139,92,246,0.4)] font-bold"
-                                      : "bg-white/[0.04] hover:bg-violet-500/10 text-zinc-200 hover:text-white"
-                                  )}
-                                >
-                                  <div className="flex items-center gap-2.5">
-                                    <span className="text-base leading-none">{meta.flag || '🌐'}</span>
-                                    <span className="font-semibold">{meta.native || meta.label}</span>
-                                  </div>
-                                  <div className="flex items-center gap-1.5">
-                                    <span className={cn(
-                                      "text-[10px] px-2 py-0.5 rounded-full font-mono",
-                                      isSelected ? "bg-white/20 text-white" : "bg-black/40 text-zinc-400"
-                                    )}>
-                                      {count > 0 ? `${count} ch` : langCode.toUpperCase()}
-                                    </span>
-                                    {isSelected && <Check size={13} className="stroke-[3]" />}
-                                  </div>
-                                </button>
-                              );
-                            })}
+                          {isBookmarked && (
+                            <button
+                              type="button"
+                              onClick={handleRemoveFromReadlist}
+                              className="mt-1 flex w-full items-center gap-2.5 rounded-[16px] px-3.5 py-2.5 text-left text-[13.5px] font-medium text-[#f87171] transition-colors hover:bg-[#b91c1c]/15 cursor-pointer"
+                            >
+                              <KagemiIcon name="trash" size={15} />
+                              <span>Remove from list</span>
+                            </button>
+                          )}
                         </div>
                       </motion.div>
                     )}
                   </AnimatePresence>
                 </div>
-              )}
-            </div>
 
-            <h1 className="text-2xl md:text-4xl font-black text-white font-serif leading-tight mb-1">
-              {item.title}
-            </h1>
-            {item.romajiTitle && item.romajiTitle !== item.title && (
-              <p className="text-xs text-zinc-400 italic mb-3">{item.romajiTitle}</p>
-            )}
-
-            {/* Clickable Genres matching Anime Watch Page */}
-            <div className="flex flex-wrap gap-2 mb-4">
-              {item.genres?.map((g) => (
-                <Link
-                  key={g}
-                  href={`/explore?library=manga&genre=${encodeURIComponent(g.toLowerCase())}`}
-                  onClick={() => playTapSound()}
-                  className="text-[10px] font-bold px-3 py-1 rounded-full bg-white/5 hover:bg-violet-600 border border-white/10 hover:border-violet-500 text-zinc-300 hover:text-white transition-all uppercase tracking-wider active:scale-95 shadow-sm hover:shadow-[0_0_15px_rgba(139,92,246,0.35)]"
-                  title={`Explore ${g} ${isNovel ? 'novels' : 'manga'}`}
-                >
-                  {g}
-                </Link>
-              ))}
-            </div>
-
-            {/* Synopsis */}
-            <p className="text-xs text-zinc-300 leading-relaxed max-w-3xl mb-6">
-              {item.description}
-            </p>
-
-            {/* Quick Action Buttons */}
-            <div className="flex flex-wrap items-center gap-3">
-              {firstChapter && (
-                <Link
-                  href={isNovel ? `/novel/read/${item.id}/${firstChapter.id}?lang=${selectedLang}` : `/manga/read/${item.id}/${firstChapter.id}?lang=${selectedLang}`}
-                  onClick={() => playTapSound()}
-                  className="px-6 py-3 rounded-full bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white font-bold text-xs uppercase tracking-wider transition-all shadow-[0_0_25px_rgba(139,92,246,0.5)] active:scale-95 flex items-center gap-2"
-                >
-                  <BookOpen size={16} />
-                  <span>Read Chapter {firstChapter.chapter}</span>
-                </Link>
-              )}
-
-              {/* Add to Read Button with Dropdown Menu */}
-              <div className="relative shrink-0" ref={readlistMenuRef}>
-                <button
-                  onClick={() => {
-                    playTapSound();
-                    setShowReadlistMenu(!showReadlistMenu);
-                  }}
-                  className={cn(
-                    "px-5 py-3 rounded-full border text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-2 active:scale-95 shadow-md",
-                    isBookmarked
-                      ? "bg-violet-600/30 border-violet-500/60 text-violet-200 shadow-[0_0_20px_rgba(139,92,246,0.35)] hover:bg-violet-600/40"
-                      : "bg-white/5 hover:bg-white/10 border-white/10 text-zinc-300 hover:text-white"
-                  )}
-                >
-                  <Bookmark size={15} className={isBookmarked ? "fill-violet-400 text-violet-400" : ""} />
-                  <span>{isBookmarked ? (currentStatusConfig?.label || 'In Readlist') : 'Add to Read'}</span>
-                  <ChevronDown size={14} className={cn("text-zinc-400 transition-transform duration-200", showReadlistMenu && "rotate-180")} />
-                </button>
-
-                {/* Readlist Options Popover Menu */}
-                <AnimatePresence>
-                  {showReadlistMenu && (
-                    <motion.div
-                      initial={{ opacity: 0, scale: 0.95, y: -6 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.95, y: -6 }}
-                      transition={{ type: "spring", stiffness: 450, damping: 28 }}
-                      className="absolute left-0 top-full mt-2 w-56 rounded-2xl border border-white/10 bg-[#0d0d0e]/95 backdrop-blur-2xl shadow-[0_20px_50px_rgba(0,0,0,0.85),0_0_20px_rgba(139,92,246,0.2)] p-2 z-[100] flex flex-col gap-1"
-                    >
-                      <div className="px-3 py-1.5 flex items-center justify-between border-b border-white/10 pb-2 mb-1">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-zinc-400">
-                          Reading Status
-                        </span>
-                        {isBookmarked && (
-                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 border border-violet-500/30">
-                            Saved
-                          </span>
-                        )}
-                      </div>
-                      
-                      {READLIST_STATUSES.map((statusItem) => {
-                        const isCurrent = isBookmarked && currentStatus === statusItem.id;
-                        return (
-                          <button
-                            key={statusItem.id}
-                            onClick={() => handleSetReadlistStatus(statusItem.id)}
-                            className={cn(
-                              "w-full text-left px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-between",
-                              isCurrent 
-                                ? "bg-violet-600 text-white shadow-sm"
-                                : "text-zinc-300 hover:text-white hover:bg-white/5"
-                            )}
-                          >
-                            <div className="flex items-center gap-2">
-                              {statusItem.icon}
-                              <span>{statusItem.label}</span>
-                            </div>
-                            {isCurrent && <Check size={13} className="stroke-[3]" />}
-                          </button>
-                        );
-                      })}
-
-                      {isBookmarked && (
-                        <>
-                          <div className="h-px bg-white/10 my-1" />
-                          <button
-                            onClick={handleRemoveFromReadlist}
-                            className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-all flex items-center gap-2"
-                          >
-                            <Trash2 size={13} />
-                            <span>Remove from Readlist</span>
-                          </button>
-                        </>
-                      )}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                {/* Unified 1-10 Community Rating Widget */}
+                <KagemiRatingWidget
+                  mediaType={isNovel ? 'novel' : 'manga'}
+                  mediaId={item.id}
+                  title={item.title}
+                  poster={item.cover}
+                  externalScore={item.score}
+                />
               </div>
 
-              {isBookmarked && (
-                <Link
-                  href="/library?mode=readlist"
-                  onClick={() => playTapSound()}
-                  className="p-3 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-400 hover:text-white transition-all text-xs"
-                  title="View in Readlist"
-                >
-                  <ExternalLink size={15} />
-                </Link>
-              )}
+              {/* Quiet right-aligned summary filling the hero row symmetrically */}
+              <div className="hidden items-center gap-5 text-[13px] text-white/55 lg:flex">
+                <div className="text-right">
+                  <span className="block text-[15px] font-semibold text-white/90 tabular-nums">
+                    {filteredChapters.length}
+                  </span>
+                  <span className="text-[11.5px] text-white/45">Chapters</span>
+                </div>
+                <div className="text-right">
+                  <span className="block text-[15px] font-semibold uppercase text-white/90">
+                    {selectedLang}
+                  </span>
+                  <span className="text-[11.5px] text-white/45">Language</span>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
+        </section>
 
-        {/* Chapters Section */}
-        <div className="w-full bg-white/[0.02] border border-white/5 rounded-3xl p-4 md:p-6 backdrop-blur-md">
-          {/* Section Header Controls: Sleek Single Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/[0.06] mb-5">
-            {/* Title & Badge */}
-            <div className="flex items-center gap-3">
-              <Layers className="text-violet-400" size={20} />
-              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                <span>Chronicle Chapters</span>
-                <span className="text-xs px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-zinc-400 font-mono">
-                  {filteredChapters.length}
-                </span>
+        {/* Chapters Section (Monet-tinted tonal surface) */}
+        <section
+          className="rounded-[32px] p-5 backdrop-blur-xl sm:p-7"
+          style={{
+            backgroundColor: `color-mix(in srgb, ${pagePalette.surfaceLow} 62%, transparent)`,
+          }}
+        >
+          <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div className="flex items-center gap-2.5">
+              <KagemiIcon name="layers" size={24} active className="shrink-0 text-white/85" />
+              <h2 className="text-[20px] sm:text-[22px] font-semibold leading-none text-white">
+                Chapters
               </h2>
+              <span className="text-[20px] sm:text-[22px] font-semibold leading-none text-white/45 tabular-nums">
+                {filteredChapters.length}
+              </span>
             </div>
 
-            {/* Actions: Language Filter Button, Sort Order & Chapter Search */}
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Single Language Filter Button with Bouncy Dropdown */}
-              <div className="relative shrink-0" ref={langMenuRef}>
+            <div className="flex flex-wrap items-center gap-2.5 md:ml-auto md:flex-nowrap">
+              {/* Language Selector */}
+              <div ref={langMenuRef} className="relative">
                 <button
+                  type="button"
                   onClick={() => {
                     playTapSound();
-                    setShowLangMenu(!showLangMenu);
+                    setShowLangMenu((v) => !v);
                   }}
                   className={cn(
-                    "px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-2 border select-none shadow-sm backdrop-blur-md active:scale-95",
-                    showLangMenu || (selectedLang && selectedLang !== 'en')
-                      ? "bg-violet-600 text-white border-violet-400 shadow-[0_0_16px_rgba(139,92,246,0.4)]"
-                      : "bg-white/[0.05] hover:bg-white/[0.10] text-zinc-300 hover:text-white border-white/10"
+                    'flex h-10 items-center gap-2 rounded-full px-4 text-[13px] font-semibold whitespace-nowrap transition-colors cursor-pointer',
+                    showLangMenu || selectedLang !== 'en'
+                      ? 'bg-white/[0.14] text-white'
+                      : 'bg-white/[0.06] text-white/85 hover:bg-white/[0.11]'
                   )}
-                  title="Language Filter"
                 >
-                  <span className="text-sm leading-none">{activeLangMeta?.flag || '🌐'}</span>
-                  <span className="font-semibold tracking-wide">
-                    {selectedLang === 'en'
-                      ? 'English (Primary)'
-                      : (activeLangMeta?.native || activeLangMeta?.label || selectedLang.toUpperCase())}
+                  <span className="text-[14px] leading-none">{activeLangMeta?.flag || '🌐'}</span>
+                  <span>
+                    {activeLangMeta?.native || activeLangMeta?.label || selectedLang.toUpperCase()}
                   </span>
-                  <ChevronDown size={13} className={cn("text-violet-300 transition-transform duration-200", showLangMenu && "rotate-180")} />
+                  <KagemiIcon
+                    name="chevron-down"
+                    size={13}
+                    className={cn('opacity-65 transition-transform duration-200', showLangMenu && 'rotate-180')}
+                  />
                 </button>
 
-                {/* Dropdown Menu */}
                 <AnimatePresence>
                   {showLangMenu && (
                     <motion.div
-                      initial={{ opacity: 0, scale: 0.95, y: -6 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.95, y: -6 }}
-                      transition={{ type: "spring", stiffness: 450, damping: 28 }}
-                      className="absolute right-0 top-full mt-2 w-72 sm:w-80 max-h-[380px] overflow-hidden rounded-3xl shadow-[0_24px_60px_rgba(0,0,0,0.85),0_0_24px_rgba(139,92,246,0.18)] border border-violet-500/25 bg-zinc-900/95 backdrop-blur-3xl z-50 flex flex-col p-3"
+                      initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                      transition={{ duration: 0.16, ease: [0.32, 0.72, 0, 1] }}
+                      className="absolute right-0 top-[calc(100%+8px)] z-50 w-64 overflow-hidden rounded-[24px] bg-[#141419]/95 p-2 backdrop-blur-2xl shadow-[0_24px_64px_rgba(0,0,0,0.8)]"
                     >
-                      <div className="relative mb-2.5 shrink-0">
-                        <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-violet-400" />
+                      <div className="relative mb-2">
+                        <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40">
+                          <KagemiIcon name="search" size={14} />
+                        </span>
                         <input
                           type="text"
                           value={langSearch}
                           onChange={(e) => setLangSearch(e.target.value)}
                           placeholder="Search language..."
-                          className="w-full bg-white/[0.08] hover:bg-white/[0.12] focus:bg-white/[0.15] border border-white/10 focus:border-violet-400/80 rounded-full pl-9 pr-3.5 py-1.5 text-xs text-white placeholder-zinc-400 outline-none transition-all"
+                          className="h-9 w-full rounded-full bg-white/[0.07] pl-9 pr-3 text-[13px] text-white placeholder-white/40 outline-none focus:bg-white/[0.12]"
                         />
                       </div>
 
-                      {/* List of languages */}
-                      <div className="overflow-y-auto max-h-[280px] flex flex-col gap-1 pr-1 scrollbar-thin scrollbar-thumb-white/10">
+                      <div className="max-h-60 overflow-y-auto custom-scrollbar space-y-0.5">
                         {loadedLanguages
-                          .filter((langCode) => {
+                          .filter((code) => {
                             if (!langSearch.trim()) return true;
-                            const meta = getLanguageMeta(langCode);
+                            const meta = getLanguageMeta(code);
                             const q = langSearch.toLowerCase().trim();
                             return (
-                              langCode.toLowerCase().includes(q) ||
+                              code.toLowerCase().includes(q) ||
                               meta.label.toLowerCase().includes(q) ||
                               meta.native.toLowerCase().includes(q)
                             );
                           })
-                          .map((langCode) => {
-                            const meta = getLanguageMeta(langCode);
-                            const count = languageCounts[langCode] || 0;
-                            const isSelected = selectedLang.toLowerCase() === langCode.toLowerCase();
-
+                          .map((code) => {
+                            const meta = getLanguageMeta(code);
+                            const count = languageCounts[code] || 0;
+                            const isSelected = selectedLang.toLowerCase() === code.toLowerCase();
                             return (
                               <button
-                                key={langCode}
+                                key={code}
+                                type="button"
                                 onClick={() => {
                                   playTapSound();
-                                  setSelectedLang(langCode);
+                                  setSelectedLang(code);
                                   setShowLangMenu(false);
                                 }}
                                 className={cn(
-                                  "w-full text-left px-3 py-2 rounded-2xl transition-all flex items-center justify-between text-xs",
+                                  'flex w-full items-center justify-between gap-2 rounded-[16px] px-3 py-2 text-left text-[13px] font-medium transition-colors cursor-pointer',
                                   isSelected
-                                    ? "bg-violet-600 text-white shadow-[0_4px_16px_rgba(139,92,246,0.4)] font-bold"
-                                    : "bg-white/[0.04] hover:bg-violet-500/10 text-zinc-200 hover:text-white"
+                                    ? 'bg-white text-[#09090b] font-semibold'
+                                    : 'text-white/82 hover:bg-white/[0.08] hover:text-white'
                                 )}
                               >
-                                <div className="flex items-center gap-2.5">
-                                  <span className="text-base leading-none">{meta.flag || '🌐'}</span>
-                                  <span className="font-semibold">{meta.native || meta.label}</span>
-                                </div>
-                                <div className="flex items-center gap-1.5">
-                                  <span className={cn(
-                                    "text-[10px] px-2 py-0.5 rounded-full font-mono",
-                                    isSelected ? "bg-white/20 text-white" : "bg-black/40 text-zinc-400"
-                                  )}>
-                                    {count > 0 ? `${count} ch` : langCode.toUpperCase()}
-                                  </span>
-                                  {isSelected && <Check size={13} className="stroke-[3]" />}
-                                </div>
+                                <span className="flex items-center gap-2 truncate">
+                                  <span>{meta.flag || '🌐'}</span>
+                                  <span className="truncate">{meta.native || meta.label}</span>
+                                </span>
+                                <span className="flex items-center gap-1.5 shrink-0 text-[11.5px] opacity-65 tabular-nums">
+                                  <span>{count > 0 ? `${count}` : code.toUpperCase()}</span>
+                                  {isSelected && <KagemiIcon name="check" size={13} strokeWidth={2.8} />}
+                                </span>
                               </button>
                             );
                           })}
@@ -687,99 +738,122 @@ export default function MangaDetailsPage() {
                 </AnimatePresence>
               </div>
 
-              {/* Sort Order Toggle */}
+              {/* Sort Toggle */}
               <button
+                type="button"
                 onClick={() => {
                   playTapSound();
-                  setSortOrder(o => o === 'asc' ? 'desc' : 'asc');
+                  setSortOrder((o) => (o === 'asc' ? 'desc' : 'asc'));
                 }}
-                className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition-all text-xs font-semibold flex items-center gap-1.5 active:scale-95"
-                title={`Sort ${sortOrder === 'asc' ? 'Descending' : 'Ascending'}`}
+                className="flex h-10 items-center gap-1.5 rounded-full bg-white/[0.06] px-4 text-[13px] font-semibold text-white/85 whitespace-nowrap transition-colors hover:bg-white/[0.11] hover:text-white cursor-pointer"
               >
-                <ArrowUpDown size={13} />
-                <span className="text-[11px] font-bold">
-                  {sortOrder === 'asc' ? 'Ch 1 → End' : 'End → Ch 1'}
-                </span>
+                <KagemiIcon name="sort-az" size={14} />
+                <span>{sortOrder === 'asc' ? 'Oldest first' : 'Newest first'}</span>
               </button>
 
-              {/* Chapter Filter Search Input */}
-              <div className="relative">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500" size={13} />
+              {/* Chapter Search */}
+              <div className="relative flex-1 min-w-[140px] md:w-44 md:flex-none">
+                <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40">
+                  <KagemiIcon name="search" size={15} />
+                </span>
                 <input
                   type="text"
                   value={searchChapter}
                   onChange={(e) => setSearchChapter(e.target.value)}
-                  placeholder="Search chapter..."
-                  className="bg-white/5 border border-white/10 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-violet-500/50 w-32 sm:w-40"
+                  placeholder="Find chapter..."
+                  className="h-10 w-full rounded-full bg-white/[0.06] pl-10 pr-3 text-[13px] text-white placeholder-white/40 outline-none focus:bg-white/[0.11]"
                 />
               </div>
             </div>
           </div>
 
-          {/* Chapters List Grid */}
+          {/* Chapters Grid */}
           {loadingChapters ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 animate-pulse py-4">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
               {[...Array(9)].map((_, i) => (
-                <div key={i} className="h-14 bg-white/5 rounded-2xl border border-white/5" />
+                <div key={i} className="h-[60px] rounded-[20px] bg-white/[0.04]" />
               ))}
             </div>
           ) : filteredChapters.length === 0 ? (
-            <div className="py-16 text-center text-zinc-500 text-xs flex flex-col items-center gap-3">
-              <BookOpen size={32} className="text-zinc-600" />
-              <p className="font-semibold text-zinc-400">No chapters found for this selection.</p>
-              {loadedLanguages.length > 0 && (
-                <p className="text-zinc-500 text-[11px]">
-                  Try switching languages using the Language Filter button above.
-                </p>
-              )}
+            <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
+              <KagemiIcon name="manga" size={36} className="text-white/22" />
+              <p className="text-[15px] font-semibold text-white/70">No chapters found</p>
+              <p className="text-[13px] text-white/42">
+                Try switching language or clearing your search.
+              </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {filteredChapters.map((chap) => {
-                const targetUrl = isNovel 
-                  ? `/novel/read/${item.id}/${chap.id}?lang=${selectedLang}`
-                  : `/manga/read/${item.id}/${chap.id}?lang=${selectedLang}`;
-
-                return (
-                  <Link
-                    key={chap.id}
-                    href={targetUrl}
-                    onClick={() => playTapSound()}
-                    className="flex items-center justify-between p-3 rounded-2xl bg-white/[0.03] hover:bg-violet-600/10 border border-white/5 hover:border-violet-500/30 transition-all group active:scale-[0.99] shadow-sm"
-                  >
-                    <div className="min-w-0 pr-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-white group-hover:text-violet-300">
-                          Chapter {chap.chapter}
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredChapters.map((chap) => (
+                <Link
+                  key={chap.id}
+                  href={readHref(chap.id)}
+                  onClick={() => playTapSound()}
+                  className="group flex items-center justify-between gap-3 rounded-[20px] bg-white/[0.035] px-4 py-3.5 transition-colors hover:bg-white/[0.085]"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[14.5px] font-semibold text-white">
+                        Chapter {chap.chapter}
+                      </span>
+                      {chap.title && !chap.title.toLowerCase().startsWith('chapter') && (
+                        <span className="truncate text-[13px] text-white/48">
+                          {chap.title}
                         </span>
-                        {chap.title && (
-                          <span className="text-xs text-zinc-400 line-clamp-1">
-                            - {chap.title}
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[10px] text-zinc-500">
-                        {chap.scanlationGroup || 'Grimoire Archive'}
-                      </span>
+                      )}
                     </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white/5 border border-white/5 text-zinc-400">
-                        {chap.language.toUpperCase()}
-                      </span>
-                      <ChevronRight size={14} className="text-zinc-500 group-hover:text-violet-400 transition-colors" />
-                    </div>
-                  </Link>
-                );
-              })}
+                    <span className="mt-0.5 block truncate text-[12px] text-white/38">
+                      {chap.scanlationGroup || 'Archive'}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="text-[11px] font-semibold uppercase text-white/40">
+                      {chap.language}
+                    </span>
+                    <KagemiIcon
+                      name="chevron-right"
+                      size={15}
+                      className="text-white/35 transition-transform group-hover:translate-x-0.5 group-hover:text-white"
+                    />
+                  </div>
+                </Link>
+              ))}
             </div>
           )}
-        </div>
+        </section>
 
-        <div className="mt-6 md:mt-8">
-          <Footer />
-        </div>
+        {/* Sponsored Native Strip (non-intrusive, dismissible, Monet-adaptive) */}
+        <AdsterraNativeBanner location="general" />
+
+        {/* Related & Suggested Titles */}
+        {relatedItems.length > 0 && (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between gap-3 px-1">
+              <div className="flex items-center gap-2.5">
+                <KagemiIcon name="manga" size={22} active className="text-white/85" />
+                <h2 className="text-[20px] sm:text-[22px] font-semibold text-white">
+                  You might also like
+                </h2>
+              </div>
+              <Link
+                href="/explore?library=manga"
+                onClick={() => playTapSound()}
+                className="text-[13px] font-semibold text-white/58 transition-colors hover:text-white"
+              >
+                View all
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+              {relatedItems.map((rel) => (
+                <ExploreCard key={rel.key} item={rel} />
+              ))}
+            </div>
+          </section>
+        )}
       </div>
-    </MobileContainer>
+
+      <Footer compact hideAds />
+    </div>
   );
 }

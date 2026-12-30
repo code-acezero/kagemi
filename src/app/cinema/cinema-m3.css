@@ -1,0 +1,187 @@
+/* ==========================================================================
+   Kagemi Flixverse — Material You (Monet) + iOS Fluid Motion Tokens
+   Borderless, strokeless tonal elevation with rounded puffed typography.
+   ========================================================================== */
+
+.m3-scope {
+  /* Kagemi Pure Monochrome — Subtle Monet glow only on active media */
+  --m3-surface: #09090b;
+  --m3-surface-low: #121215;
+  --m3-surface-container: #1c1c21;
+  --m3-surface-high: #26262c;
+  --m3-surface-highest: #303038;
+
+  --m3-primary: #ffffff;
+  --m3-on-primary: #09090b;
+  --m3-primary-container: #27272e;
+  --m3-on-primary-container: #fafafa;
+  --m3-secondary-container: #1e1e24;
+  --m3-signature: #ffffff;
+
+  --m3-on-surface: #fafafa;
+  --m3-on-surface-variant: #a1a1aa;
+
+  --m3-ambient: rgba(255, 255, 255, 0.05);
+  --m3-ambient-soft: rgba(255, 255, 255, 0.02);
+
+  /* iOS Fluid Motion Curves (HIG motion.md) */
+  --ios-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --ios-settle: cubic-bezier(0.22, 1, 0.36, 1);
+  --ios-press: cubic-bezier(0.4, 0, 0.2, 1);
+
+  font-family: var(--font-m3-body), var(--font-poppins), ui-rounded, system-ui, sans-serif;
+  background-color: var(--m3-surface);
+  color: var(--m3-on-surface);
+  transition: background-color 720ms var(--ios-ease), color 500ms var(--ios-ease);
+}
+
+.m3-display {
+  font-family: var(--font-m3-display), var(--font-m3-body), ui-rounded, system-ui, sans-serif;
+  letter-spacing: -0.015em;
+}
+
+.m3-body {
+  font-family: var(--font-m3-body), ui-rounded, system-ui, sans-serif;
+}
+
+/* Smooth Monet surface transitions (GPU-friendly colors only, no layout thrash) */
+.m3-surface-transition {
+  transition:
+    background-color 650ms var(--ios-ease),
+    color 450ms var(--ios-ease);
+}
+
+/* Borderless Ambient Monet Glow behind Spotlight Stage */
+.m3-ambient-wash {
+  background:
+    radial-gradient(58% 72% at 24% 18%, var(--m3-ambient), transparent 72%),
+    radial-gradient(46% 58% at 78% 12%, var(--m3-ambient-soft), transparent 70%);
+  transition: background 900ms var(--ios-ease);
+}
+
+/* Real-media ambient color bleed around every poster card (zero canvas/JS lag) */
+.m3-poster-glow {
+  position: absolute;
+  inset: -4px 4px -6px 4px;
+  border-radius: 26px;
+  object-fit: cover;
+  filter: blur(22px) saturate(1.55);
+  opacity: 0.3;
+  transform: translate3d(0, 6px, 0) scale(0.92);
+  transition:
+    opacity 420ms var(--ios-ease),
+    transform 460ms var(--ios-ease);
+  pointer-events: none;
+  z-index: 0;
+  will-change: opacity, transform;
+}
+
+@media (hover: hover) {
+  .m3-card:hover .m3-poster-glow {
+    opacity: 0.62;
+    transform: translate3d(0, 9px, 0) scale(0.98);
+  }
+}
+
+/* iOS Tactile Press & Lift (transform-only, 60fps GPU composited) */
+.m3-press {
+  transition:
+    transform 260ms var(--ios-ease),
+    background-color 280ms var(--ios-ease),
+    opacity 260ms var(--ios-ease);
+}
+
+.m3-press:active {
+  transform: scale(0.96);
+}
+
+@media (hover: hover) {
+  .m3-card:hover .m3-poster-wrap {
+    transform: translateY(-4px) scale(1.015);
+  }
+  .m3-card:hover .m3-poster-img {
+    transform: scale(1.045);
+  }
+  .m3-card:hover .m3-save-btn {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.m3-poster-wrap {
+  transition: transform 420ms var(--ios-ease);
+  will-change: transform;
+}
+
+.m3-poster-img {
+  transition: transform 560ms var(--ios-settle);
+  will-change: transform;
+}
+
+.m3-save-btn {
+  opacity: 0;
+  transform: scale(0.88);
+  transition:
+    opacity 260ms var(--ios-ease),
+    transform 300ms var(--ios-ease),
+    background-color 260ms var(--ios-ease);
+}
+
+.m3-save-btn[data-saved="true"] {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Hide scrollbars cleanly */
+.m3-scroll {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.m3-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Gentle fade-in for page/filter swaps (replaces heavy JS CylinderPageSlider) */
+@keyframes m3FadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.m3-fade-up {
+  animation: m3FadeUp 380ms var(--ios-settle) both;
+}
+
+/* Subtle shimmer skeleton using tonal Monet surfaces */
+@keyframes m3Shimmer {
+  0% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+  100% { opacity: 0.45; }
+}
+
+.m3-skeleton {
+  background-color: var(--m3-surface-container);
+  animation: m3Shimmer 1.6s ease-in-out infinite;
+}
+
+/* Strict Apple HIG Reduce Motion compliance */
+@media (prefers-reduced-motion: reduce) {
+  .m3-scope,
+  .m3-surface-transition,
+  .m3-press,
+  .m3-poster-wrap,
+  .m3-poster-img,
+  .m3-poster-glow,
+  .m3-save-btn,
+  .m3-fade-up,
+  .m3-skeleton {
+    animation: none !important;
+    transition-duration: 1ms !important;
+  }
+}

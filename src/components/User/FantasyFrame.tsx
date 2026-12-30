@@ -265,93 +265,201 @@ export function getFrameColors(frameId: string = 'none', lvl: number = 1) {
   }
 }
 
-// ─── User Level Badge (Inverted Pyramid / Chevron) ────────────────────────────
+// ─── User Level Badge (Sleek Noir-Mint Gaming Hex-Shield Crest) ──────────────
+function getGamingCrestTheme(lvl: number) {
+  if (lvl >= 100) {
+    return {
+      rank: 5,
+      bgFrom: '#5eead4',
+      bgVia: '#14b8a6',
+      bgTo: '#0f766e',
+      innerFrom: '#99f6e4',
+      innerTo: '#14b8a6',
+      accent: '#f0fdfa',
+      wing: '#2dd4bf',
+      text: '#042f2e',
+      glow: 'rgba(20, 184, 166, 0.72)',
+      rim: '#ccfbf1',
+    };
+  }
+  if (lvl >= 75) {
+    return {
+      rank: 4,
+      bgFrom: '#f4f4f5',
+      bgVia: '#ccfbf1',
+      bgTo: '#5eead4',
+      innerFrom: '#f0fdfa',
+      innerTo: '#99f6e4',
+      accent: '#0d9488',
+      wing: '#99f6e4',
+      text: '#115e59',
+      glow: 'rgba(94, 234, 212, 0.56)',
+      rim: '#ffffff',
+    };
+  }
+  if (lvl >= 50) {
+    return {
+      rank: 3,
+      bgFrom: '#ffffff',
+      bgVia: '#e4e4e7',
+      bgTo: '#a1a1aa',
+      innerFrom: '#fafafa',
+      innerTo: '#d4d4d8',
+      accent: '#09090b',
+      wing: '#e4e4e7',
+      text: '#09090b',
+      glow: 'rgba(255, 255, 255, 0.42)',
+      rim: '#ffffff',
+    };
+  }
+  if (lvl >= 25) {
+    return {
+      rank: 2,
+      bgFrom: '#1a3a2f',
+      bgVia: '#0f231d',
+      bgTo: '#08130f',
+      innerFrom: '#163329',
+      innerTo: '#0a1712',
+      accent: '#2dd4bf',
+      wing: '#14b8a6',
+      text: '#5eead4',
+      glow: 'rgba(20, 184, 166, 0.45)',
+      rim: 'rgba(94, 234, 212, 0.65)',
+    };
+  }
+  if (lvl >= 10) {
+    return {
+      rank: 1,
+      bgFrom: '#262b29',
+      bgVia: '#151918',
+      bgTo: '#0c0f0e',
+      innerFrom: '#1f2523',
+      innerTo: '#101413',
+      accent: '#2dd4bf',
+      wing: '#3f4744',
+      text: '#99f6e4',
+      glow: 'rgba(45, 212, 191, 0.3)',
+      rim: 'rgba(94, 234, 212, 0.38)',
+    };
+  }
+  return {
+    rank: 0,
+    bgFrom: '#303038',
+    bgVia: '#1b1b20',
+    bgTo: '#0e0e12',
+    innerFrom: '#25252c',
+    innerTo: '#141418',
+    accent: '#a1a1aa',
+    wing: '#3f3f46',
+    text: '#f4f4f5',
+    glow: 'rgba(255, 255, 255, 0.14)',
+    rim: 'rgba(255, 255, 255, 0.28)',
+  };
+}
+
 export function UserLevelBadge({ level, frameId = 'none', className = 'w-full h-full' }: { level: number | string; frameId?: string; className?: string }) {
-  const numLvl   = typeof level === 'string' ? parseInt(level) || 1 : level;
-  const colors   = getFrameColors(frameId, numLvl);
-  const reactId  = useId();
-  const gradId   = `ulb_${numLvl}_${frameId}_${reactId.replace(/:/g, '_')}`;
-  const hasGlow  = numLvl >= 10 || frameId !== 'none';
-  const hasGem   = numLvl >= 25 || frameId !== 'none';
-  const hasWings = numLvl >= 50 || ['shadow', 'celestial', 'divine', 'admin', 'moderator', 'magic_circle', 'cosmic_ring', 'shadow_monarch', 'super_saiyan', 'domain_expansion', 'bankai_ice', 'sun_breathing', 'susanoo', 'rinnegan'].includes(frameId);
-  const hasCrown = numLvl >= 75 || ['divine', 'admin', 'shadow_monarch', 'domain_expansion', 'rinnegan'].includes(frameId);
-  const isGod    = numLvl >= 100 || ['divine', 'admin', 'shadow_monarch', 'domain_expansion', 'rinnegan'].includes(frameId);
+  const numLvl = typeof level === 'string' ? parseInt(level) || 1 : level;
+  const t = getGamingCrestTheme(numLvl);
+  const reactId = useId().replace(/:/g, '_');
+  const gradId = `ulb_${numLvl}_${frameId}_${reactId}`;
+  const digits = String(numLvl).length;
+  const fontSize = digits >= 3 ? 15.8 : digits === 2 ? 18.2 : 20.5;
 
   return (
     <div className={`relative flex items-center justify-center shrink-0 ${className}`}>
-      <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full overflow-visible" style={{ filter: hasGlow ? `drop-shadow(0 0 ${isGod ? '8px' : '5px'} ${colors.shadow})` : 'none' }}>
+      <svg
+        viewBox="0 0 48 36"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className="w-full h-full overflow-visible"
+        style={{
+          filter: `drop-shadow(0 3px 6px rgba(0,0,0,0.65)) drop-shadow(0 0 ${t.rank >= 4 ? '9px' : '5px'} ${t.glow})`,
+        }}
+      >
         <defs>
-          <linearGradient id={gradId} x1="16" y1="4" x2="16" y2="28" gradientUnits="userSpaceOnUse">
-            <stop stopColor={colors.from} />
-            <stop offset="0.5" stopColor={colors.via} />
-            <stop offset="1" stopColor={colors.to} />
+          <linearGradient id={`${gradId}_bg`} x1="24" y1="3" x2="24" y2="33" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor={t.bgFrom} />
+            <stop offset="52%" stopColor={t.bgVia} />
+            <stop offset="100%" stopColor={t.bgTo} />
           </linearGradient>
-          <linearGradient id={`${gradId}_gem`} x1="0" y1="0" x2="1" y2="1">
-            <stop stopColor="#ffffff80" />
-            <stop offset="1" stopColor={colors.gem} />
+          <linearGradient id={`${gradId}_in`} x1="24" y1="6" x2="24" y2="30" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor={t.innerFrom} />
+            <stop offset="100%" stopColor={t.innerTo} />
+          </linearGradient>
+          <linearGradient id={`${gradId}_sheen`} x1="0" y1="4" x2="0" y2="17" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="rgba(255,255,255,0.34)" />
+            <stop offset="100%" stopColor="rgba(255,255,255,0)" />
           </linearGradient>
         </defs>
 
-        {/* Wing ornaments for lv50+ */}
-        {hasWings && (
+        {/* Minimal side rank fins (tier 2+) */}
+        {t.rank >= 2 && (
           <>
-            <path d="M2 10 C4 8 7 9 6 13 L4 12 Z"  fill={colors.from} opacity="0.7" />
-            <path d="M30 10 C28 8 25 9 26 13 L28 12 Z" fill={colors.from} opacity="0.7" />
-          </>
-        )}
-        
-        {/* Extra Wings for lv100+ */}
-        {isGod && (
-          <>
-            <path d="M0 14 C3 11 8 13 7 18 L4 16 Z"  fill={colors.via} opacity="0.9" />
-            <path d="M32 14 C29 11 24 13 25 18 L28 16 Z" fill={colors.via} opacity="0.9" />
+            <path d="M9 12L2.5 14.8L5.5 21.8L9.6 20.6Z" fill={t.wing} opacity="0.88" />
+            <path d="M39 12L45.5 14.8L42.5 21.8L38.4 20.6Z" fill={t.wing} opacity="0.88" />
           </>
         )}
 
-        {/* Crown tips for lv75+ */}
-        {hasCrown && (
+        {/* Secondary swept prestige wings (tier 4+) */}
+        {t.rank >= 4 && (
           <>
-            <path d="M16 0 L13 6 L16 5 L19 6 Z" fill={colors.stroke} />
-            <path d="M10 2 L9 7 L11 6.5 Z"      fill={colors.stroke} opacity="0.7" />
-            <path d="M22 2 L23 7 L21 6.5 Z"     fill={colors.stroke} opacity="0.7" />
+            <path d="M8.5 18.5L1 21.5L5.2 26.8L10.8 24.4Z" fill={t.accent} opacity="0.72" />
+            <path d="M39.5 18.5L47 21.5L42.8 26.8L37.2 24.4Z" fill={t.accent} opacity="0.72" />
           </>
         )}
 
-        {/* Main inverted pyramid body */}
+        {/* Crown apex notch (tier 3+) */}
+        {t.rank >= 3 && (
+          <path d="M20.2 5.2L24 0.8L27.8 5.2L24 6.8Z" fill={t.rim} />
+        )}
+
+        {/* Outer sculpted gaming hex-shield plate */}
         <path
-          d="M2 6 L30 6 L16 28 Z"
-          fill={`url(#${gradId})`}
-          stroke={colors.stroke}
-          strokeWidth={isGod ? "2" : "1.5"}
-          strokeLinejoin="round"
+          d="M12.2 4.8C13.1 4.1 14.2 3.8 15.3 3.8H32.7C33.8 3.8 34.9 4.1 35.8 4.8L40.4 8.6C41.7 9.7 42.2 11.4 41.8 13.1L39.6 22.8C39.2 24.3 38.3 25.7 37 26.6L26.9 33.4C25.1 34.6 22.9 34.6 21.1 33.4L11 26.6C9.7 25.7 8.8 24.3 8.4 22.8L6.2 13.1C5.8 11.4 6.3 9.7 7.6 8.6L12.2 4.8Z"
+          fill={`url(#${gradId}_bg)`}
         />
 
-        {/* Horizontal bands (engrave lines) */}
-        {numLvl >= 10 && <line x1="7"  y1="12" x2="25" y2="12" stroke="rgba(255,255,255,0.3)" strokeWidth="1" />}
-        {numLvl >= 25 && <line x1="10" y1="17" x2="22" y2="17" stroke="rgba(255,255,255,0.3)" strokeWidth="1" />}
-        {numLvl >= 50 && <line x1="13" y1="22" x2="19" y2="22" stroke="rgba(255,255,255,0.25)" strokeWidth="1" />}
+        {/* Subtle inner bevel armor rim */}
+        <path
+          d="M14.1 7.2C14.7 6.8 15.3 6.6 16 6.6H32C32.7 6.6 33.3 6.8 33.9 7.2L37.6 10.3C38.5 11.1 38.9 12.2 38.6 13.4L36.7 21.5C36.5 22.5 35.8 23.5 34.9 24.1L26.2 30C24.9 30.9 23.1 30.9 21.8 30L13.1 24.1C12.2 23.5 11.5 22.5 11.3 21.5L9.4 13.4C9.1 12.2 9.5 11.1 10.4 10.3L14.1 7.2Z"
+          fill={`url(#${gradId}_in)`}
+          stroke={t.rim}
+          strokeWidth="0.9"
+        />
 
-        {/* Center gem for lv25+ */}
-        {hasGem && (
-          <polygon points="16,9 18,12 16,15 14,12" fill={`url(#${gradId}_gem)`} stroke="rgba(255,255,255,0.5)" strokeWidth="0.5" />
-        )}
-        
-        {/* Extra bottom gem for lv100+ */}
-        {isGod && (
-          <polygon points="16,18 17.5,21 16,24 14.5,21" fill={`url(#${gradId}_gem)`} stroke="rgba(255,255,255,0.6)" strokeWidth="0.5" />
+        {/* Top bevel light catch */}
+        <path
+          d="M13 8.2H35L37.5 11.6L36.4 16H11.6L10.5 11.6L13 8.2Z"
+          fill={`url(#${gradId}_sheen)`}
+        />
+
+        {/* Bottom mint/carbon chevron energy accent (tier 1+) */}
+        {t.rank >= 1 && (
+          <path
+            d="M19.6 27.6L24 30.2L28.4 27.6"
+            stroke={t.accent}
+            strokeWidth="1.65"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         )}
 
-        {/* Level number */}
+        {/* Crisp enlarged level numeral in Kagemi's rounded puffed font (Fredoka) */}
         <text
-          x="16"
-          y="22"
+          x="24"
+          y="17.8"
           textAnchor="middle"
-          fill={colors.textFill || "rgba(255,255,255,1)"}
-          fontSize={isGod ? "18" : "22"}
-          fontWeight="900"
-          fontFamily="monospace"
-          letterSpacing="-0.5"
-          style={{ textShadow: colors.textShadow || (hasGlow ? '0 2px 4px rgba(0,0,0,0.8)' : '0 1px 2px rgba(0,0,0,0.8)') }}
+          dominantBaseline="central"
+          fill={t.text}
+          stroke={t.text}
+          strokeWidth="0.35"
+          paintOrder="stroke"
+          fontSize={fontSize}
+          fontWeight="800"
+          letterSpacing="-0.55"
+          style={{
+            fontFamily: 'var(--font-m3-display), "Fredoka", ui-rounded, sans-serif',
+          }}
         >
           {numLvl}
         </text>
@@ -426,7 +534,7 @@ const FRAME_DEFS: Record<string, FrameDef> = {
   silver:    { border: '#94a3b8', glow: '0 0 5px rgba(148,163,184,0.35)', bg: 'conic-gradient(#64748b, #cbd5e1, #94a3b8, #cbd5e1, #64748b)', corner: '#cbd5e1', assetUrl: '/frames/frame_vines.png', assetBlend: 'screen', assetScale: 1.2, animate: 'breathe' },
   sapphire:  { border: '#3b82f6', glow: '0 0 6px rgba(59,130,246,0.4)', bg: 'conic-gradient(#1e3a8a, #60a5fa, #2563eb, #60a5fa, #1e3a8a)', corner: '#93c5fd', assetUrl: '/frames/frame_magic.png', assetBlend: 'screen', assetScale: 1.25, animate: 'breathe' },
   crimson:   { border: '#dc2626', glow: '0 0 6px rgba(220,38,38,0.4)', bg: 'conic-gradient(#7f1d1d, #ef4444, #b91c1c, #ef4444, #7f1d1d)', corner: '#f87171', assetUrl: '/frames/frame_blades.png', assetBlend: 'screen', assetScale: 1.3, animate: 'spin-fast' },
-  emerald:   { border: '#10b981', glow: '0 0 6px rgba(16,185,129,0.4)', bg: 'conic-gradient(#064e3b, #34d399, #059669, #34d399, #064e3b)', corner: '#6ee7b7', assetUrl: '/frames/frame_vines.png', assetBlend: 'screen', assetScale: 1.25, animate: 'breathe' },
+  emerald:   { border: '#14b8a6', glow: '0 0 6px rgba(16,185,129,0.4)', bg: 'conic-gradient(#115e59, #2dd4bf, #0d9488, #2dd4bf, #115e59)', corner: '#5eead4', assetUrl: '/frames/frame_vines.png', assetBlend: 'screen', assetScale: 1.25, animate: 'breathe' },
   golden:    { border: '#f59e0b', glow: '0 0 7px rgba(245,158,11,0.45)', bg: 'conic-gradient(#78350f, #fbbf24, #d97706, #fbbf24, #78350f)', corner: '#fde68a', animate: 'spin', rings: 1 },
   shadow:    { border: '#7c3aed', glow: '0 0 8px rgba(124,58,237,0.45)', bg: 'conic-gradient(#1e1b4b, #8b5cf6, #4c1d95, #8b5cf6, #1e1b4b)', corner: '#c4b5fd', animate: 'spinReverse', rings: 1, particles: true },
   celestial: { border: '#38bdf8', glow: '0 0 8px rgba(56,189,248,0.45)', bg: 'conic-gradient(#0284c7, #38bdf8, #a855f7, #ec4899, #38bdf8, #0284c7)', corner: '#bae6fd', assetUrl: '/frames/frame_gyro.png', assetBlend: 'screen', assetScale: 1.4, animate: 'orbit', rings: 2 },
@@ -456,7 +564,7 @@ const FRAME_DEFS: Record<string, FrameDef> = {
   fluffy_hamster_bread:     { border: '#eab308', glow: '0 0 10px rgba(234,179,8,0.7)', bg: 'conic-gradient(#854d0e, #eab308, #fef9c3, #eab308, #854d0e)', corner: '#fef3c7', rings: 1, animate: 'breathe', special: 'cute_accents' },
   sleepy_cloud_moon:        { border: '#818cf8', glow: '0 0 10px rgba(129,140,248,0.7)', bg: 'conic-gradient(#1e1b4b, #818cf8, #fbcfe8, #818cf8, #1e1b4b)', corner: '#e0e7ff', rings: 1, animate: 'aurora', special: 'cute_accents' },
 
-  magic_circle:     { border: '#06b6d4', glow: '0 0 10px rgba(6,182,212,0.5)', bg: 'conic-gradient(#0891b2, #22d3ee, #10b981, #22d3ee, #0891b2)', corner: '#67e8f9', assetUrl: '/frames/frame_magic.png', assetBlend: 'screen', assetScale: 1.25, animate: 'spin', rings: 2 },
+  magic_circle:     { border: '#06b6d4', glow: '0 0 10px rgba(6,182,212,0.5)', bg: 'conic-gradient(#0891b2, #22d3ee, #14b8a6, #22d3ee, #0891b2)', corner: '#67e8f9', assetUrl: '/frames/frame_magic.png', assetBlend: 'screen', assetScale: 1.25, animate: 'spin', rings: 2 },
   cosmic_ring:      { border: '#f472b6', glow: '0 0 10px rgba(244,114,182,0.6)', bg: 'conic-gradient(#db2777, #f472b6, #fbbf24, #f472b6, #db2777)', corner: '#fbcfe8', animate: 'aurora', rings: 2, particles: true },
   shadow_monarch:   { border: '#a855f7', glow: '0 0 12px rgba(168,85,247,0.6)', bg: 'conic-gradient(#3b0764, #a855f7, #1e1b4b, #7e22ce, #3b0764)', corner: '#c084fc', assetUrl: '/frames/frame_celestial.png', assetBlend: 'screen', assetScale: 1.35, animate: 'celestial-burst', rings: 2, particles: true },
   super_saiyan:     { border: '#fbbf24', glow: '0 0 12px rgba(251,191,36,0.7)', bg: 'conic-gradient(#78350f, #fbbf24, #fef08a, #f59e0b, #78350f)', corner: '#fde047', assetUrl: '/frames/frame_fire.png', assetBlend: 'screen', assetScale: 1.3, animate: 'spin-fast', rings: 2 },
@@ -479,7 +587,7 @@ const FRAME_DEFS: Record<string, FrameDef> = {
   chaos_singularity: { border: '#7c3aed', glow: '0 0 14px rgba(124,58,237,0.8)', bg: 'conic-gradient(#09090b, #7c3aed, #000000, #a855f7, #09090b)', corner: '#e9d5ff', animate: 'orbit', rings: 3, particles: true },
   genshin_pyro: { border: '#ef4444', glow: '0 0 10px rgba(239,68,68,0.7)', bg: 'conic-gradient(#7f1d1d, #ef4444, #f97316, #ef4444, #7f1d1d)', corner: '#fca5a5', animate: 'spin-fast', rings: 1, particles: false },
   genshin_hydro: { border: '#0284c7', glow: '0 0 10px rgba(2,132,199,0.7)', bg: 'conic-gradient(#082f49, #0284c7, #38bdf8, #0284c7, #082f49)', corner: '#7dd3fc', animate: 'breathe', rings: 2, particles: false },
-  genshin_anemo: { border: '#10b981', glow: '0 0 10px rgba(16,185,129,0.7)', bg: 'conic-gradient(#064e3b, #10b981, #6ee7b7, #10b981, #064e3b)', corner: '#a7f3d0', animate: 'spin', rings: 2, particles: false },
+  genshin_anemo: { border: '#14b8a6', glow: '0 0 10px rgba(16,185,129,0.7)', bg: 'conic-gradient(#115e59, #14b8a6, #5eead4, #14b8a6, #115e59)', corner: '#99f6e4', animate: 'spin', rings: 2, particles: false },
   genshin_electro: { border: '#a855f7', glow: '0 0 12px rgba(168,85,247,0.75)', bg: 'conic-gradient(#3b0764, #a855f7, #c084fc, #a855f7, #3b0764)', corner: '#e9d5ff', animate: 'spin-fast', rings: 2, particles: true },
   genshin_dendro: { border: '#84cc16', glow: '0 0 10px rgba(132,204,22,0.7)', bg: 'conic-gradient(#365314, #84cc16, #bef264, #84cc16, #365314)', corner: '#d9f99d', animate: 'breathe', rings: 1, particles: false },
   genshin_cryo: { border: '#67e8f9', glow: '0 0 10px rgba(103,232,249,0.7)', bg: 'conic-gradient(#164e63, #67e8f9, #ffffff, #67e8f9, #164e63)', corner: '#cffafe', animate: 'spinReverse', rings: 1, particles: false },
@@ -491,7 +599,7 @@ const FRAME_DEFS: Record<string, FrameDef> = {
   hsr_acheron: { border: '#e11d48', glow: '0 0 14px rgba(225,29,72,0.85)', bg: 'conic-gradient(#000000, #e11d48, #ffffff, #881337, #000000)', corner: '#fda4af', animate: 'celestial-burst', rings: 2, particles: true },
   hsr_danheng: { border: '#14b8a6', glow: '0 0 12px rgba(20,184,166,0.75)', bg: 'conic-gradient(#134e4a, #14b8a6, #99f6e4, #14b8a6, #134e4a)', corner: '#5eead4', animate: 'aurora', rings: 2, particles: false },
   hsr_jingyuan: { border: '#f59e0b', glow: '0 0 12px rgba(245,158,11,0.75)', bg: 'conic-gradient(#78350f, #f59e0b, #fef08a, #f59e0b, #78350f)', corner: '#fde047', animate: 'spin', rings: 2, particles: false },
-  hsr_firefly: { border: '#10b981', glow: '0 0 14px rgba(16,185,129,0.8)', bg: 'conic-gradient(#064e3b, #10b981, #f97316, #10b981, #064e3b)', corner: '#6ee7b7', animate: 'spin-fast', rings: 2, particles: true },
+  hsr_firefly: { border: '#14b8a6', glow: '0 0 14px rgba(16,185,129,0.8)', bg: 'conic-gradient(#115e59, #14b8a6, #f97316, #14b8a6, #115e59)', corner: '#5eead4', animate: 'spin-fast', rings: 2, particles: true },
   hsr_kafka: { border: '#d946ef', glow: '0 0 12px rgba(217,70,239,0.7)', bg: 'conic-gradient(#701a75, #d946ef, #4a044e, #d946ef, #701a75)', corner: '#f0abfc', animate: 'breathe', rings: 2, particles: false },
   hsr_blackswan: { border: '#8b5cf6', glow: '0 0 12px rgba(139,92,246,0.7)', bg: 'conic-gradient(#2e1065, #8b5cf6, #c084fc, #8b5cf6, #2e1065)', corner: '#ddd6fe', animate: 'orbit', rings: 2, particles: true },
   hsr_sunday: { border: '#fbbf24', glow: '0 0 12px rgba(251,191,36,0.75)', bg: 'conic-gradient(#78350f, #fbbf24, #ffffff, #fbbf24, #78350f)', corner: '#fef08a', animate: 'divine', rings: 2, particles: false },
@@ -503,7 +611,7 @@ const FRAME_DEFS: Record<string, FrameDef> = {
   fgo_ubw: { border: '#ea580c', glow: '0 0 12px rgba(234,88,12,0.75)', bg: 'conic-gradient(#7c2d12, #ea580c, #78716c, #ea580c, #7c2d12)', corner: '#fdba74', animate: 'spin', rings: 2, particles: false },
   fgo_ea: { border: '#b91c1c', glow: '0 0 14px rgba(185,28,28,0.85)', bg: 'conic-gradient(#450a0a, #b91c1c, #fbbf24, #b91c1c, #450a0a)', corner: '#fca5a5', animate: 'spin-fast', rings: 3, particles: true },
   fgo_camelot: { border: '#94a3b8', glow: '0 0 12px rgba(148,163,184,0.7)', bg: 'conic-gradient(#334155, #94a3b8, #e2e8f0, #94a3b8, #334155)', corner: '#f1f5f9', animate: 'breathe', rings: 1, particles: false },
-  fgo_merlin: { border: '#ec4899', glow: '0 0 12px rgba(236,72,153,0.7)', bg: 'conic-gradient(#831843, #ec4899, #34d399, #ec4899, #831843)', corner: '#fbcfe8', animate: 'aurora', rings: 2, particles: true },
+  fgo_merlin: { border: '#ec4899', glow: '0 0 12px rgba(236,72,153,0.7)', bg: 'conic-gradient(#831843, #ec4899, #2dd4bf, #ec4899, #831843)', corner: '#fbcfe8', animate: 'aurora', rings: 2, particles: true },
   fgo_rhongomyniad: { border: '#38bdf8', glow: '0 0 14px rgba(56,189,248,0.8)', bg: 'conic-gradient(#075985, #38bdf8, #ffffff, #38bdf8, #075985)', corner: '#bae6fd', animate: 'divine', rings: 2, particles: false },
   fgo_tiamat: { border: '#701a75', glow: '0 0 12px rgba(112,26,117,0.75)', bg: 'conic-gradient(#000000, #701a75, #f43f5e, #701a75, #000000)', corner: '#f0abfc', animate: 'spinReverse', rings: 2, particles: false },
   fgo_tsukihime: { border: '#e11d48', glow: '0 0 14px rgba(225,29,72,0.8)', bg: 'conic-gradient(#4c0519, #e11d48, #ffffff, #e11d48, #4c0519)', corner: '#fda4af', animate: 'aurora', rings: 2, particles: false },
@@ -522,7 +630,7 @@ const FRAME_DEFS: Record<string, FrameDef> = {
   bleach_kyoka: { border: '#38bdf8', glow: '0 0 12px rgba(56,189,248,0.75)', bg: 'conic-gradient(#075985, #38bdf8, #a855f7, #38bdf8, #075985)', corner: '#bae6fd', animate: 'aurora', rings: 2, particles: false },
   bleach_katen: { border: '#4c1d95', glow: '0 0 14px rgba(76,29,149,0.8)', bg: 'conic-gradient(#1e1b4b, #4c1d95, #f472b6, #4c1d95, #1e1b4b)', corner: '#c4b5fd', animate: 'spinReverse', rings: 2, particles: false },
   bleach_grimmjow: { border: '#06b6d4', glow: '0 0 12px rgba(6,182,212,0.75)', bg: 'conic-gradient(#164e63, #06b6d4, #67e8f9, #06b6d4, #164e63)', corner: '#a5f3fc', animate: 'spin-fast', rings: 1, particles: false },
-  bleach_ulquiorra: { border: '#10b981', glow: '0 0 14px rgba(16,185,129,0.8)', bg: 'conic-gradient(#064e3b, #10b981, #000000, #10b981, #064e3b)', corner: '#6ee7b7', animate: 'spin', rings: 2, particles: true },
+  bleach_ulquiorra: { border: '#14b8a6', glow: '0 0 14px rgba(16,185,129,0.8)', bg: 'conic-gradient(#115e59, #14b8a6, #000000, #14b8a6, #115e59)', corner: '#5eead4', animate: 'spin', rings: 2, particles: true },
   jjk_unlimited_void: { border: '#38bdf8', glow: '0 0 16px rgba(56,189,248,0.9)', bg: 'conic-gradient(#000000, #38bdf8, #a855f7, #38bdf8, #000000)', corner: '#bae6fd', animate: 'celestial-burst', rings: 3, particles: true },
   jjk_hollow_purple: { border: '#c084fc', glow: '0 0 14px rgba(192,132,252,0.8)', bg: 'conic-gradient(#ef4444, #3b82f6, #a855f7, #c084fc, #ef4444)', corner: '#f3e8ff', animate: 'spin-fast', rings: 2, particles: false },
   jjk_cleave_dismantle: { border: '#dc2626', glow: '0 0 14px rgba(220,38,38,0.8)', bg: 'conic-gradient(#450a0a, #dc2626, #18181b, #dc2626, #450a0a)', corner: '#fca5a5', animate: 'spin', rings: 2, particles: false },
@@ -800,13 +908,13 @@ function FantasyFrame({
 
         {/* Level Badge */}
         {shouldShowTag && (
-          <div 
+          <div
             className="absolute left-1/2 z-30 pointer-events-none flex items-center justify-center"
-            style={{ 
-              width: '40%',
-              height: '40%',
-              bottom: '0%', 
-              transform: 'translate(-50%, 50%)'
+            style={{
+              height: '42%',
+              width: '56%',
+              bottom: '0%',
+              transform: 'translate(-50%, 42%)',
             }}
           >
             <UserLevelBadge level={level!} frameId={normalized} className="w-full h-full overflow-visible" />
@@ -866,15 +974,15 @@ function FantasyFrame({
         </div>
       )}
 
-      {/* ── 3. LEVEL BADGE: Centered right on the bottom rim of the avatar ── */}
+      {/* ── 3. LEVEL BADGE: Puffed capsule centered on the bottom rim ── */}
       {shouldShowTag && (
-        <div 
+        <div
           className="absolute left-1/2 z-30 pointer-events-none flex items-center justify-center"
-          style={{ 
-            width: '40%',
-            height: '40%',
-            bottom: '0%', 
-            transform: 'translate(-50%, 50%)'
+          style={{
+            height: '38%',
+            width: '50%',
+            bottom: '0%',
+            transform: 'translate(-50%, 42%)',
           }}
         >
           <UserLevelBadge level={level!} frameId={normalized} className="w-full h-full overflow-visible" />

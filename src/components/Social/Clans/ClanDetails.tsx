@@ -13,11 +13,13 @@ import ClanEmblemModal, { ANIME_CLAN_EMBLEMS } from './ClanEmblemModal';
 import ProfileAvatar from '@/components/User/ProfileAvatar';
 import ClanLevelBadge, { getClanBadgeInfo, ClanShieldBadge, ClanXPProgressBar, addClanXP, CLAN_RANKS } from './ClanLevelBadge';
 import { getLevelColors } from '@/components/User/FantasyFrame';
-import InstagramPostCard from '../InstagramPostCard';
-import InstagramPostComposer from '../InstagramPostComposer';
-import InstagramCommentsModal from '../InstagramCommentsModal';
+import NholmPostCard from '../NholmPostCard';
+import NholmPostComposer from '../NholmPostComposer';
+import NholmCommentsModal from '../NholmCommentsModal';
 import MonetLineIcon from '@/components/UIx/MonetLineIcon';
 import { playGummyPop } from '@/lib/audioManager';
+import { extractMonetSeed, buildMonetPalette, applyMonetToElement } from '@/lib/monetTheme';
+import { getDisplayName } from '@/lib/identity';
 
 export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, onBack: () => void, onUpdate: () => void }) {
   const router = useRouter();
@@ -193,24 +195,47 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
     }
   }, []);
 
-  // Automatic Emblem Color Theme Extraction
-  const themeColor = React.useMemo(() => {
-    const url = localClan.avatar_url || '';
-    if (!url) return '#6366f1';
-    
-    // Extract vibrant hex color from SVG Data URI or image
-    if (url.includes('svg')) {
-      const hexes = url.match(/#(?:[0-9a-fA-F]{3}){1,2}/g);
-      if (hexes && hexes.length > 0) {
-        const vibrant = hexes.find(c => {
-          const h = c.toLowerCase();
-          return h !== '#000' && h !== '#000000' && h !== '#fff' && h !== '#ffffff' && h !== '#0a0a0a' && h !== '#0b0b0e' && h !== '#14141c' && h !== '#111' && h !== '#050505';
-        });
-        if (vibrant) return vibrant;
-      }
+  // Auto-adapt Scoped Monet Theme from Clan Avatar + Cover Image
+  const clanHeroRef = useRef<HTMLDivElement>(null);
+  const [monetAccent, setMonetAccent] = useState<string>('#f3e6cc');
+  const [monetGlow, setMonetGlow] = useState<string>('rgba(243, 230, 204, 0.14)');
+
+  useEffect(() => {
+    const primaryImg = localClan.avatar_url || localClan.banner_url || '';
+    const isRemote = /^https?:\/\//i.test(primaryImg);
+    if (!primaryImg || !isRemote) {
+      setMonetAccent('#f3e6cc');
+      setMonetGlow('rgba(243, 230, 204, 0.14)');
+      return;
     }
-    return '#6366f1';
-  }, [localClan.avatar_url]);
+
+    let cancelled = false;
+    extractMonetSeed(primaryImg, localClan.id, localClan.name)
+      .then((seed) => {
+        if (cancelled) return;
+        const pal = buildMonetPalette(seed);
+        if (clanHeroRef.current) {
+          applyMonetToElement(clanHeroRef.current, pal);
+        }
+        const resolved = (pal as any)?.cream || (pal as any)?.accent || (pal as any)?.primary;
+        if (typeof resolved === 'string' && resolved.startsWith('#')) {
+          setMonetAccent(resolved);
+          setMonetGlow(`${resolved}24`);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMonetAccent('#f3e6cc');
+          setMonetGlow('rgba(243, 230, 204, 0.14)');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [localClan.avatar_url, localClan.banner_url, localClan.id, localClan.name]);
+
+  const themeColor = monetAccent;
 
   useEffect(() => {
     setLocalClan(clan);
@@ -239,7 +264,8 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
   // Check if current user is admin/owner
   const currentUserMember = members.find(m => m.user_id === user?.id);
   const isAdmin = currentUserMember && ['owner', 'admin'].includes(currentUserMember.role);
-  const isMember = !!currentUserMember;
+  const isClanOwner = Boolean(user && localClan.owner_id === user.id);
+  const isMember = isClanOwner || !!currentUserMember;
 
   useEffect(() => {
     fetchDetails();
@@ -527,13 +553,22 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
   const headerColors = headerBadgeInfo.color;
 
   return (
-    <div className="w-full flex flex-col h-full bg-[#0a0a0a] rounded-[2rem] overflow-hidden border border-white/10 relative shadow-2xl">
-        <button onClick={onBack} className="absolute top-4 left-4 z-50 bg-black/60 p-2 rounded-full border border-white/15 hover:bg-white/15 text-white transition-all backdrop-blur-md shadow-lg"><ChevronLeft size={20}/></button>
-        
-        {/* Combined Cover & Header Area with Continuous Upward Black Gradient Blend */}
-        <div className="w-full relative shrink-0 overflow-hidden bg-[#0a0a0a]">
-            {/* Cover Photo Container (Facebook Group Repositioning Style) */}
-            <div 
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-transparent">
+        <button
+          onClick={onBack}
+          aria-label="Back to Clans"
+          className="absolute left-4 top-4 z-50 flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-xl transition-colors hover:bg-black/75 cursor-pointer"
+        >
+          <ChevronLeft size={19} />
+        </button>
+
+        {/* Seamless Cover & Editorial Clan Header (Scoped Monet Theme) */}
+        <div
+          ref={clanHeroRef}
+          className="relative w-full shrink-0 overflow-hidden rounded-[28px] bg-[#0d0d11]"
+          style={{ boxShadow: `0 24px 60px -30px ${monetGlow}` }}
+        >
+            <div
               ref={coverBannerRef}
               onClick={() => {
                 if (typeof window !== 'undefined' && window.innerWidth < 768 && isAdmin && !isRepositioning) {
@@ -546,8 +581,8 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
               onTouchStart={handleCoverMouseDown}
               onTouchMove={handleCoverMouseMove}
               onTouchEnd={handleCoverMouseUp}
-              className={`w-full relative overflow-hidden min-h-[300px] sm:min-h-[360px] flex flex-col justify-end select-none group ${
-                isRepositioning ? 'cursor-grab active:cursor-grabbing ring-2 ring-primary-500 z-40' : ''
+              className={`group relative flex min-h-[240px] w-full flex-col justify-end overflow-hidden select-none sm:min-h-[290px] ${
+                isRepositioning ? 'z-40 cursor-grab active:cursor-grabbing ring-2 ring-[#f3e6cc]/60' : ''
               }`}
             >
                 <img
@@ -643,90 +678,79 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
                   </div>
                 )}
 
-                {/* CONTINUOUS GRADIENT: Solid Black growing upward from bottom over cover image */}
-                <div className="absolute inset-x-0 bottom-0 h-[120%] bg-gradient-to-t from-[#0a0a0a] via-[#0a0a0a] via-25% to-transparent pointer-events-none z-10" />
+                {/* Smooth Gradient Fade into Carbon Canvas */}
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[85%] bg-gradient-to-t from-[#0d0d11] via-[#0d0d11]/80 to-transparent" />
 
-                {/* Profile Info Header sitting INSIDE the gradient container for a SEAMLESS blend */}
-                <div className="px-4 sm:px-8 pb-5 sm:pt-20 flex flex-row items-end gap-3.5 sm:gap-5 relative z-20 bg-transparent">
-                    {/* BIG EMBLEM ON THE LEFT WITH DYNAMIC GRADIENT SLIM FRAME */}
+                {/* Clan Identity Row */}
+                <div className="relative z-20 flex flex-row items-end gap-4 px-5 pb-5 sm:gap-5 sm:px-7 sm:pb-6">
+                    {/* Slim Monet Rank Frame Emblem */}
                     <div
-                      className="w-20 h-20 sm:w-28 sm:h-28 md:w-32 md:h-32 rounded-3xl bg-[#0c0c10] overflow-visible shadow-2xl relative group shrink-0 z-30 transition-all transform hover:scale-105 p-[3px]"
+                      className="relative z-30 h-20 w-20 shrink-0 overflow-hidden rounded-[22px] p-[2px] sm:h-24 sm:w-24"
                       style={{
-                        background: `linear-gradient(135deg, ${headerColors.from || headerColors.secondary}, ${headerColors.primary}, ${headerColors.stroke})`,
-                        boxShadow: `0 14px 40px -8px ${headerColors.glow}, 0 0 25px ${headerColors.glow}`
+                        background: `linear-gradient(145deg, ${headerColors.from}cc, ${headerColors.primary}aa, ${headerColors.secondary}66)`,
                       }}
                     >
-                        <img src={localClan.avatar_url || 'https://cdn.myanimelist.net/images/characters/8/422170.jpg'} className="w-full h-full object-cover rounded-[22px] bg-black" />
-                        
-                        {/* Level Shield Badge at Bottom Center of Emblem */}
-                        <div 
-                          className="absolute left-1/2 bottom-0 z-40 flex items-center justify-center pointer-events-none -translate-x-1/2 translate-y-1/2"
-                          style={{ width: '40px', height: '44px' }}
-                        >
-                          <ClanShieldBadge level={headerClanLevel} size={40} className="drop-shadow-2xl" />
-                        </div>
+                        <img
+                          src={localClan.avatar_url || 'https://cdn.myanimelist.net/images/characters/8/422170.jpg'}
+                          alt={localClan.name}
+                          className="h-full w-full rounded-[20px] bg-[#0e0e12] object-cover"
+                        />
                     </div>
 
-                    {/* TITLE, LEVEL MARK & TWIN SYMMETRICAL ACTION BUTTONS */}
-                    <div className="flex-1 flex flex-col justify-end text-left min-w-0 pb-1">
-                        {/* ROW 1: Title on Left, LEVEL NAME TITLE (e.g. Celestial Realm, Bronze Novice) on Right */}
-                        <div className="flex items-center justify-between gap-2.5 w-full flex-wrap sm:flex-nowrap">
-                            <h1 className="text-lg sm:text-2xl md:text-3xl font-black text-white leading-tight truncate tracking-tight drop-shadow-md">
-                                {localClan.name} 
-                            </h1>
-
-                            {/* Level Name Title on Right Side Inline with Title */}
-                            <div className="shrink-0 scale-90 sm:scale-100 origin-right">
-                                <span 
-                                  className="px-3.5 py-1 bg-black/60 rounded-full border text-xs font-black uppercase tracking-wider shadow-md backdrop-blur-md font-mono"
-                                  style={{
-                                    borderColor: `${headerColors.stroke}80`,
-                                    color: headerColors.stroke,
-                                    boxShadow: `0 0 12px ${headerColors.glow}`
-                                  }}
-                                >
-                                  <span>{headerBadgeInfo.title}</span>
-                                </span>
+                    {/* Title, Rank & Actions */}
+                    <div className="flex min-w-0 flex-1 flex-col justify-end gap-2 pb-0.5 text-left">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex min-w-0 flex-wrap items-end gap-2.5">
+                              <h1 className="truncate text-[22px] font-semibold leading-none tracking-tight text-white sm:text-[28px]">
+                                  {localClan.name}
+                              </h1>
+                              <span
+                                className="mb-[2px] inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium leading-none whitespace-nowrap"
+                                style={{
+                                  backgroundColor: `${headerColors.primary}1a`,
+                                  color: headerColors.primary,
+                                }}
+                              >
+                                <ClanShieldBadge level={headerClanLevel} size={13} showLevel={false} />
+                                <span>{headerBadgeInfo.title}</span>
+                              </span>
                             </div>
                         </div>
 
-                        {/* ROW 2 (BOTTOM): Privacy & Members on Left, MANAGE & JOINED TWIN SYMMETRICAL PILLS Parallel on Right */}
-                        <div className="mt-3 flex items-center justify-between gap-2 w-full flex-wrap">
-                            <p className="text-zinc-300 text-[11px] sm:text-xs flex items-center gap-2 font-medium drop-shadow-sm">
-                                <span className="flex items-center gap-1">
-                                  {localClan.privacy === 'private' ? <Lock size={12} className="text-yellow-400"/> : <Globe size={12} className="text-emerald-400"/>} 
-                                  {localClan.privacy === 'private' ? 'Private Clan' : 'Public Clan'}
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <p className="flex items-center gap-2 text-[12.5px] font-medium text-white/55">
+                                <span className="inline-flex items-center gap-1">
+                                  {localClan.privacy === 'private' ? <Lock size={12} /> : <Globe size={12} />}
+                                  {localClan.privacy === 'private' ? 'Private' : 'Public'}
                                 </span>
-                                <span>•</span>
-                                <span>{members.length} Members</span>
+                                <span className="text-white/25">·</span>
+                                <span>{Math.max(members.length, isClanOwner ? 1 : 0)} {Math.max(members.length, isClanOwner ? 1 : 0) === 1 ? 'member' : 'members'}</span>
+                                <span className="text-white/25">·</span>
+                                <span>Lv. {headerClanLevel}</span>
                             </p>
 
-                            {/* Action Bar Buttons: IDENTICAL TWIN SYMMETRICAL PILLS (w-[80px] h-7 px-0 text-[10px]) */}
-                            <div className="flex items-center gap-2 shrink-0 ml-auto">
+                            <div className="ml-auto flex shrink-0 items-center gap-2">
                                 {isMember && (
-                                  <div className="relative">
-                                    <button
-                                      onClick={async () => {
-                                          const { data: conv } = await supabase.from('chat_conversations').select('id').eq('clan_id', localClan.id).single();
-                                          if (conv) router.push(`/messages?chatId=${conv.id}`);
-                                      }}
-                                      className="w-7 h-7 bg-white/10 hover:bg-white/20 text-zinc-200 hover:text-white rounded-full flex items-center justify-center border border-white/20 shadow-sm transition-all"
-                                      title="Clan Chat"
-                                    >
-                                      <MessageSquare size={12} />
-                                    </button>
+                                  <button
+                                    onClick={async () => {
+                                        const { data: conv } = await supabase.from('chat_conversations').select('id').eq('clan_id', localClan.id).maybeSingle();
+                                        if (conv) router.push(`/messages?chatId=${conv.id}`);
+                                    }}
+                                    className="relative flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.08] text-white/80 transition-colors hover:bg-white/[0.15] hover:text-white cursor-pointer"
+                                    title="Clan Chat"
+                                  >
+                                    <MessageSquare size={15} />
                                     {unreadCount > 0 && (
-                                      <span className="absolute -top-1.5 -right-1.5 bg-primary-500 text-white text-[9px] font-bold px-1 py-0.5 rounded-full shadow-sm shadow-primary-500/50">
+                                      <span className="absolute -right-1 -top-1 rounded-full bg-[#f3e6cc] px-1.5 text-[9.5px] font-semibold text-[#161412]">
                                           {unreadCount > 99 ? '99+' : unreadCount}
                                       </span>
                                     )}
-                                  </div>
+                                  </button>
                                 )}
                                 {isAdmin && (
                                   <button
                                     onClick={() => { setPanelTab('manage'); setIsPanelOpen(true); }}
-                                    className="w-[84px] h-7 bg-white/10 hover:bg-white/20 text-zinc-200 hover:text-white rounded-full font-bold text-[10px] uppercase tracking-wider flex md:hidden items-center justify-center border border-white/20 shadow-sm transition-all cursor-pointer"
-                                    style={{ borderColor: `${themeColor}60` }}
+                                    className="flex h-9 items-center justify-center rounded-full bg-white/[0.08] px-4 text-[12.5px] font-semibold text-white transition-colors hover:bg-white/[0.15] md:hidden cursor-pointer"
                                   >
                                     Manage
                                   </button>
@@ -735,14 +759,13 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
                                 {!isMember ? (
                                   <button
                                     onClick={handleJoinRequest}
-                                    className="w-[84px] h-7 text-white rounded-full font-bold text-[10px] uppercase tracking-wider flex items-center justify-center shadow-md transition-all"
-                                    style={{ backgroundColor: themeColor }}
+                                    className="flex h-9 items-center justify-center rounded-full bg-[#f3e6cc] px-5 text-[13px] font-semibold text-[#161412] transition-transform hover:scale-[1.02] active:scale-95 cursor-pointer"
                                   >
                                     Join
                                   </button>
                                 ) : (
-                                  <span className="w-[84px] h-7 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-bold text-[10px] uppercase tracking-wider rounded-full flex items-center justify-center shadow-sm">
-                                    Joined
+                                  <span className="flex h-9 items-center justify-center rounded-full bg-[#2dd4bf]/14 px-4 text-[12.5px] font-semibold text-[#5eead4]">
+                                    {isClanOwner ? 'Owner' : 'Joined'}
                                   </span>
                                 )}
                             </div>
@@ -752,12 +775,11 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
             </div>
         </div>
 
-        {/* Default Main Feed Container */}
-        <div ref={feedRef} onScroll={handleScroll} className="flex-1 overflow-y-auto custom-scrollbar p-4 md:p-6 relative">
-            <div className="space-y-4 w-full">
-                {/* Create Post Input */}
+        {/* Main Feed Container */}
+        <div ref={feedRef} onScroll={handleScroll} className="relative flex-1 overflow-y-auto pt-4 custom-scrollbar">
+            <div className="w-full space-y-4">
                 {isMember && (
-                  <InstagramPostComposer
+                  <NholmPostComposer
                     user={user}
                     profile={profile}
                     onAuthRequired={() => toast.error("Login required")}
@@ -776,13 +798,12 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
                   />
                 )}
                 
-                {/* Feed List */}
-                <div className="space-y-3">
+                <div className="space-y-4">
                     {posts.length === 0 ? (
-                        <div className="text-center bg-black/40 rounded-2xl border border-white/10 p-8">
-                            <MessageSquare size={28} className="text-zinc-600 mb-2 w-full" />
-                            <p className="text-zinc-400 font-bold text-xs">No posts yet</p>
-                            <p className="text-[11px] text-zinc-500 mt-0.5">Start the conversation in the clan!</p>
+                        <div className="flex flex-col items-center justify-center gap-2 rounded-[26px] bg-white/[0.025] px-6 py-12 text-center">
+                            <MessageSquare size={26} className="text-white/25" />
+                            <p className="text-[14.5px] font-semibold text-white/75">No posts yet</p>
+                            <p className="text-[12.5px] text-white/42">Start the first conversation in {localClan.name}.</p>
                         </div>
                     ) : (
                         posts.map(post => {
@@ -791,13 +812,13 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
                             user: post.profiles || post.user
                           };
                           return (
-                            <InstagramPostCard
+                            <NholmPostCard
                               key={post.id}
                               post={normalizedPost}
                               onLike={() => handleLike(post)}
                               onComment={async () => {
                                 setActivePostForComments(normalizedPost);
-                                const { data } = await supabase.from('social_comments').select('*, user:profiles(*)').eq('post_id', post.id);
+                                const { data } = await supabase.from('social_comments').select('*, user:profiles!social_comments_user_id_fkey_profiles(*)').eq('post_id', post.id);
                                 setComments(data || []);
                               }}
                               onShare={() => {
@@ -823,19 +844,19 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
           const hasAlpha = (localClan as any)?.alpha_settings?.enabled || (localClan as any)?.alpha_id;
 
           const renderPanelTabs = () => (
-            <div className="pb-3 shrink-0">
-              <div className="bg-[#14141c] border border-white/10 p-1 rounded-2xl flex relative shadow-inner">
+            <div className="shrink-0 pb-3.5">
+              <div className="relative flex rounded-full bg-white/[0.045] p-1">
                 <button
                   onClick={() => setPanelTab('about')}
-                  className={`flex-1 py-2 text-xs font-bold uppercase tracking-wider relative z-10 transition-colors flex items-center justify-center gap-1 cursor-pointer ${
-                    panelTab === 'about' ? 'text-white' : 'text-zinc-400 hover:text-white'
+                  className={`relative z-10 flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-[13px] font-semibold transition-colors cursor-pointer ${
+                    panelTab === 'about' ? 'text-[#09090b]' : 'text-white/55 hover:text-white'
                   }`}
                 >
                   {panelTab === 'about' && (
                     <motion.div
                       layoutId="ios-panel-tab"
-                      className="absolute inset-0 bg-primary-600 rounded-xl shadow-md -z-10"
-                      transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                      className="absolute inset-0 -z-10 rounded-full bg-white"
+                      transition={{ type: 'spring', stiffness: 440, damping: 32 }}
                     />
                   )}
                   <Flame size={14} /> About
@@ -843,15 +864,15 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
 
                 <button
                   onClick={() => setPanelTab('members')}
-                  className={`flex-1 py-2 text-xs font-bold uppercase tracking-wider relative z-10 transition-colors flex items-center justify-center gap-1 cursor-pointer ${
-                    panelTab === 'members' ? 'text-white' : 'text-zinc-400 hover:text-white'
+                  className={`relative z-10 flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-[13px] font-semibold transition-colors cursor-pointer ${
+                    panelTab === 'members' ? 'text-[#09090b]' : 'text-white/55 hover:text-white'
                   }`}
                 >
                   {panelTab === 'members' && (
                     <motion.div
                       layoutId="ios-panel-tab"
-                      className="absolute inset-0 bg-primary-600 rounded-xl shadow-md -z-10"
-                      transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                      className="absolute inset-0 -z-10 rounded-full bg-white"
+                      transition={{ type: 'spring', stiffness: 440, damping: 32 }}
                     />
                   )}
                   <Users size={14} /> Members
@@ -860,15 +881,15 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
                 {isAdmin && (
                   <button
                     onClick={() => setPanelTab('manage')}
-                    className={`flex-1 py-2 text-xs font-bold uppercase tracking-wider relative z-10 transition-colors flex items-center justify-center gap-1 cursor-pointer ${
-                      panelTab === 'manage' ? 'text-white' : 'text-zinc-400 hover:text-white'
+                    className={`relative z-10 flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-[13px] font-semibold transition-colors cursor-pointer ${
+                      panelTab === 'manage' ? 'text-[#09090b]' : 'text-white/55 hover:text-white'
                     }`}
                   >
                     {panelTab === 'manage' && (
                       <motion.div
                         layoutId="ios-panel-tab"
-                        className="absolute inset-0 bg-primary-600 rounded-xl shadow-md -z-10"
-                        transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                        className="absolute inset-0 -z-10 rounded-full bg-white"
+                        transition={{ type: 'spring', stiffness: 440, damping: 32 }}
                       />
                     )}
                     <Settings size={14} /> Manage
@@ -879,14 +900,14 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
           );
 
           const renderPanelContent = () => (
-            <div className="flex-1 overflow-y-auto custom-scrollbar pt-2">
+            <div className="flex-1 overflow-y-auto pt-1 custom-scrollbar">
               <AnimatePresence mode="wait">
-                {/* ABOUT TAB */}
+                {/* ABOUT TAB — Clean Borderless Nholm UI */}
                 {panelTab === 'about' && (
-                  <motion.div key="about" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className="space-y-4 pb-12 font-sans">
+                  <motion.div key="about" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} className="space-y-3.5 pb-12 font-sans">
                     <ClanXPProgressBar level={(localClan as any).level || 1} xp={(localClan as any).xp || 0} themeColor={themeColor} />
-                    
-                    {/* CLAN RANK & PROGRESSION OVERVIEW */}
+
+                    {/* Clean Rank Progression Card (zero overlap) */}
                     {(() => {
                       const currLevel = (localClan as any).level || 1;
                       const currInfo = getClanBadgeInfo(currLevel);
@@ -894,73 +915,85 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
                       const nextRankObj = CLAN_RANKS[currentRankIndex + 1] || null;
 
                       return (
-                        <div className="bg-[#0c0c12]/90 border border-white/10 p-4 rounded-2xl space-y-3 shadow-xl backdrop-blur-xl">
-                          <div className="flex items-center justify-between">
-                            <h4 className="font-bold text-white text-xs uppercase tracking-wider flex items-center gap-2">
-                              <Shield size={15} className="text-amber-400" /> Rank Intelligence & Progression
+                        <div className="space-y-3 rounded-[24px] bg-white/[0.035] p-4">
+                          <div className="flex items-center justify-between gap-2">
+                            <h4 className="text-[13.5px] font-semibold text-white">
+                              Rank progression
                             </h4>
                             <button
                               type="button"
                               onClick={() => setRankListModalOpen(true)}
-                              className="text-[10px] font-bold text-primary-400 hover:text-primary-300 underline uppercase tracking-wider cursor-pointer"
+                              className="text-[12px] font-medium text-[#f3e6cc]/85 transition-colors hover:text-[#f3e6cc] cursor-pointer"
                             >
-                              View All Ranks
+                              All ranks
                             </button>
                           </div>
 
-                          <div className="grid grid-cols-3 gap-2 pt-1 text-center">
-                            {/* CURRENT RANK */}
-                            <div className="bg-black/40 border border-white/10 p-2.5 rounded-xl flex flex-col items-center justify-center">
-                              <span className="text-[9px] font-bold uppercase text-zinc-400 tracking-wider">Current Rank</span>
-                              <div className="mt-1 flex items-center gap-1">
-                                <ClanShieldBadge level={currLevel} size={18} showLevel={false} />
-                                <span className="text-xs font-black text-white truncate max-w-[80px]">{currInfo.title}</span>
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <div className="flex items-center gap-2.5 rounded-[18px] bg-white/[0.04] p-3 min-w-0">
+                              <ClanShieldBadge level={currLevel} size={26} showLevel={false} />
+                              <div className="min-w-0">
+                                <span className="block text-[10.5px] text-white/40">Current</span>
+                                <span className="block truncate text-[12.5px] font-semibold text-white">
+                                  {currInfo.title}
+                                </span>
                               </div>
                             </div>
 
-                            {/* NEXT RANK (CLICKABLE TO OPEN RANK PROGRESSION LIST VIEW) */}
                             <button
                               type="button"
                               onClick={() => setRankListModalOpen(true)}
-                              className="bg-black/40 border border-primary-500/30 hover:border-primary-500 p-2.5 rounded-xl flex flex-col items-center justify-center transition-all cursor-pointer group active:scale-95"
+                              className="flex items-center gap-2.5 rounded-[18px] bg-white/[0.04] p-3 text-left transition-colors hover:bg-white/[0.075] min-w-0 cursor-pointer"
                             >
-                              <span className="text-[9px] font-bold uppercase text-primary-400 tracking-wider flex items-center gap-0.5">
-                                Next Rank <ChevronRight size={10} className="group-hover:translate-x-0.5 transition-transform" />
-                              </span>
-                              <div className="mt-1 flex items-center gap-1">
-                                {nextRankObj ? (
-                                  <>
-                                    <ClanShieldBadge level={nextRankObj.level} size={18} showLevel={false} />
-                                    <span className="text-xs font-black text-primary-300 group-hover:underline truncate max-w-[80px]">{nextRankObj.title}</span>
-                                  </>
-                                ) : (
-                                  <span className="text-[10px] font-bold text-emerald-400">MAX RANK</span>
-                                )}
-                              </div>
+                              {nextRankObj ? (
+                                <>
+                                  <ClanShieldBadge level={nextRankObj.level} size={26} showLevel={false} />
+                                  <div className="min-w-0">
+                                    <span className="block text-[10.5px] text-[#f3e6cc]/80">Next</span>
+                                    <span className="block truncate text-[12.5px] font-semibold text-white">
+                                      {nextRankObj.title}
+                                    </span>
+                                  </div>
+                                </>
+                              ) : (
+                                <span className="text-[12.5px] font-semibold text-[#5eead4]">Max Rank</span>
+                              )}
                             </button>
-
-                            {/* TOTAL RANKS */}
-                            <div className="bg-black/40 border border-white/10 p-2.5 rounded-xl flex flex-col items-center justify-center">
-                              <span className="text-[9px] font-bold uppercase text-zinc-400 tracking-wider">Total Ranks</span>
-                              <span className="text-xs font-mono font-black text-white mt-1">10 Ranks Total</span>
-                            </div>
                           </div>
                         </div>
                       );
                     })()}
 
-                    {/* MEMBER CP CONTRIBUTION LEADERBOARD */}
-                    <div className="bg-[#0c0c12]/90 border border-white/10 p-4 rounded-2xl space-y-3 shadow-xl backdrop-blur-xl">
+                    {/* About & Stats */}
+                    <div className="space-y-3 rounded-[24px] bg-white/[0.035] p-4">
+                      <h4 className="text-[13.5px] font-semibold text-white">About</h4>
+                      <p className="text-[13px] leading-relaxed text-white/60">
+                        {localClan.description || 'No description provided yet.'}
+                      </p>
+                      <div className="grid grid-cols-2 gap-2.5 pt-1">
+                        <div className="rounded-[18px] bg-white/[0.04] px-3.5 py-3">
+                          <span className="block text-[11px] text-white/42">Members</span>
+                          <span className="text-[17px] font-semibold text-white">
+                            {Math.max(members.length, isClanOwner ? 1 : 0)}
+                          </span>
+                        </div>
+                        <div className="rounded-[18px] bg-white/[0.04] px-3.5 py-3">
+                          <span className="block text-[11px] text-white/42">Posts</span>
+                          <span className="text-[17px] font-semibold text-white">{posts.length}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Top Contributors */}
+                    <div className="space-y-3 rounded-[24px] bg-white/[0.035] p-4">
                       <div className="flex items-center justify-between">
-                        <h4 className="font-bold text-white text-xs uppercase tracking-wider flex items-center gap-2">
-                          <Trophy size={15} className="text-amber-400" /> Operative CP Leaderboard
-                        </h4>
-                        <span className="text-[10px] font-mono text-zinc-400 font-bold">{members.length} Members</span>
+                        <h4 className="text-[13.5px] font-semibold text-white">Top contributors</h4>
+                        <span className="text-[11.5px] text-white/40">{members.length}</span>
                       </div>
 
-                      <div className="space-y-2 max-h-56 overflow-y-auto custom-scrollbar pr-1">
+                      <div className="max-h-56 space-y-2 overflow-y-auto pr-1 custom-scrollbar">
                         {members.length === 0 ? (
-                          <p className="text-[11px] text-zinc-500 py-1 font-mono">No member activity recorded yet.</p>
+                          <p className="py-1 text-[12.5px] text-white/40">No activity recorded yet.</p>
                         ) : (
                           members
                             .map((m) => {
@@ -970,98 +1003,37 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
                                 return pUserId && mUserId && pUserId === mUserId;
                               }).length;
                               const actualContribution = Number((m as any).contribution_cp || (m as any).cp || (m as any).xp || 0) + (memberPostCount * 50);
-
-                              return {
-                                ...m,
-                                contribution: actualContribution
-                              };
+                              return { ...m, contribution: actualContribution };
                             })
                             .sort((a, b) => b.contribution - a.contribution)
                             .map((m, rankIdx) => {
                               const isOwner = localClan.owner_id === m.user_id || m.role === 'owner' || m.role === 'admin';
-                              const isMod = m.role === 'moderator' || m.role === 'mod';
-
                               return (
                                 <div
                                   key={m.user_id}
-                                  className={`flex items-center justify-between p-2.5 rounded-xl border transition-all ${
-                                    rankIdx === 0
-                                      ? 'bg-amber-500/10 border-amber-500/30 shadow-[0_0_10px_rgba(245,158,11,0.15)]'
-                                      : rankIdx === 1
-                                      ? 'bg-slate-300/10 border-slate-300/30'
-                                      : rankIdx === 2
-                                      ? 'bg-amber-800/10 border-amber-700/30'
-                                      : 'bg-black/40 border-white/5'
-                                  }`}
+                                  className="flex items-center justify-between rounded-[16px] bg-white/[0.035] px-3 py-2"
                                 >
-                                  <div className="flex items-center gap-3 min-w-0">
-                                    <div className="w-5 h-5 shrink-0 flex items-center justify-center font-mono font-black text-xs">
-                                      {rankIdx === 0 ? '🥇' : rankIdx === 1 ? '🥈' : rankIdx === 2 ? '🥉' : `#${rankIdx + 1}`}
-                                    </div>
-
-                                    <ProfileAvatar profile={m.profiles} className="w-8 h-8 shrink-0" />
-
+                                  <div className="flex min-w-0 items-center gap-2.5">
+                                    <span className="w-4 shrink-0 text-center text-[11.5px] font-semibold text-white/45">
+                                      {rankIdx + 1}
+                                    </span>
+                                    <ProfileAvatar profile={m.profiles} className="h-8 w-8 shrink-0" />
                                     <div className="min-w-0">
-                                      <h5 className={`text-xs truncate ${
-                                        isOwner
-                                          ? 'text-amber-400 font-extrabold drop-shadow-[0_0_8px_rgba(251,191,36,0.5)]'
-                                          : isMod
-                                          ? 'text-red-400 font-bold drop-shadow-[0_0_6px_rgba(248,113,113,0.5)]'
-                                          : 'text-white font-semibold'
-                                      }`}>
-                                        {m.profiles?.username || 'Operative'}
+                                      <h5 className="truncate text-[13px] font-semibold text-white">
+                                        {m.profiles?.full_name || m.profiles?.username || 'Member'}
                                       </h5>
-                                      <span className="text-[9px] font-mono text-zinc-400 uppercase">
-                                        {m.role === 'owner' ? 'Leader' : m.role || 'Member'}
+                                      <span className={`text-[11px] ${isOwner ? 'text-[#f3e6cc]' : 'text-white/40'}`}>
+                                        {isOwner ? 'Owner' : m.role || 'Member'}
                                       </span>
                                     </div>
                                   </div>
-
-                                  <div className="text-right shrink-0 font-mono font-black text-xs text-emerald-400">
-                                    +{m.contribution} <span className="text-[9px] text-zinc-400 font-normal">CP</span>
-                                  </div>
+                                  <span className="shrink-0 text-[12px] font-semibold text-[#5eead4]">
+                                    +{m.contribution} CP
+                                  </span>
                                 </div>
                               );
                             })
                         )}
-                      </div>
-                    </div>
-                    
-                    {/* SECTOR INTEL / ABOUT THIS CLAN */}
-                    <div className="bg-[#0c0c12]/90 border border-white/10 p-4.5 rounded-2xl space-y-2 shadow-xl backdrop-blur-xl">
-                      <h4 className="font-bold text-white text-xs uppercase tracking-wider flex items-center gap-2">
-                        <Flame size={14} className="text-primary-400" /> Sector Overview & Philosophy
-                      </h4>
-                      <p className="text-xs text-zinc-300 leading-relaxed font-medium">{localClan.description || "No description provided for this sector."}</p>
-                    </div>
-
-                    {/* SECTOR STATISTICS GRID */}
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="bg-[#0c0c12]/90 border border-white/10 p-3.5 rounded-2xl shadow-xl backdrop-blur-xl">
-                        <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-1.5 mb-1">
-                          <Users size={12} className="text-primary-400" /> Operatives
-                        </div>
-                        <div className="text-base font-black text-white font-mono">{members.length} Members</div>
-                      </div>
-
-                      <div className="bg-[#0c0c12]/90 border border-white/10 p-3.5 rounded-2xl shadow-xl backdrop-blur-xl">
-                        <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-1.5 mb-1">
-                          <MessageSquare size={12} className="text-primary-400" /> Transmissions
-                        </div>
-                        <div className="text-base font-black text-white font-mono">{posts.length} Posts</div>
-                      </div>
-                    </div>
-
-                    {/* SECURITY PROTOCOL MATRIX */}
-                    <div className="bg-[#0c0c12]/90 border border-white/10 p-4 rounded-2xl space-y-3 shadow-xl backdrop-blur-xl">
-                      <div className="flex items-center gap-3 text-xs text-zinc-300">
-                        <div className="p-2.5 bg-primary-600/15 border border-primary-500/30 rounded-xl text-primary-400 shrink-0">
-                          <Lock size={16} />
-                        </div>
-                        <div>
-                          <span className="font-bold text-white block uppercase tracking-wider text-[11px]">{localClan.privacy === 'private' ? 'Private Sector' : 'Public Domain'}</span>
-                          <span className="text-[10px] text-zinc-400">{localClan.privacy === 'private' ? 'Only verified operatives can view posts and roster.' : 'Anyone in OtakuVerse can view posts and roster.'}</span>
-                        </div>
                       </div>
                     </div>
                     
@@ -1074,276 +1046,372 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
                   </motion.div>
                 )}
 
-                {/* MEMBERS TAB */}
+                {/* MEMBERS TAB — Clean Borderless Nholm UI */}
                 {panelTab === 'members' && (
-                  <motion.div key="members" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className="space-y-4 pb-12 font-sans">
-                    
-                    {/* ALPHA AI MEMBER RECRUITMENT SECTION */}
+                  <motion.div key="members" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} className="space-y-3.5 pb-12 font-sans">
+
+                    {/* Alpha AI Co-Leader Card */}
                     {!hasAlpha ? (
-                      <div className="bg-gradient-to-r from-primary-950/40 via-black to-[#0c0c12] border border-primary-500/30 p-4 rounded-2xl space-y-3 shadow-xl backdrop-blur-xl relative overflow-hidden">
-                        <div className="flex items-center gap-3">
-                          <ProfileAvatar 
-                            profile={alphaProfile || { 
-                              username: 'Alpha', 
+                      <div className="space-y-3 rounded-[24px] bg-white/[0.035] p-4">
+                        <div className="flex items-start gap-3">
+                          <ProfileAvatar
+                            profile={alphaProfile || {
+                              username: 'Alpha',
                               avatar_url: '/images/alpha/alpha-av.png',
                               admin_title: 'First Shadow',
                               role: 'moderator'
-                            }} 
-                            className="w-11 h-11 shrink-0" 
+                            }}
+                            className="h-11 w-11 shrink-0"
+                            showLevel={false}
                           />
-                          <div>
-                            <h4 className="font-bold text-white text-xs uppercase tracking-wider flex items-center gap-1.5">
-                              Recruit Alpha <span className="bg-primary-500/20 text-primary-300 text-[9px] px-2 py-0.5 rounded-full border border-primary-500/30 font-mono">FIRST SHADOW</span>
-                            </h4>
-                            <p className="text-[10px] text-zinc-400 mt-0.5">Deploy Alpha AI to auto-moderate discourse and process entry requests autonomously.</p>
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h4 className="text-[14.5px] font-semibold text-white">Alpha</h4>
+                              <span className="text-[11.5px] font-medium text-[#5eead4]">
+                                (AI Mod)
+                              </span>
+                            </div>
+                            <p className="text-[12.5px] leading-relaxed text-white/52">
+                              Auto-moderate threads and handle join requests smoothly.
+                            </p>
                           </div>
                         </div>
                         {isAdmin ? (
                           <button
                             onClick={handleInstallAlpha}
                             disabled={saving}
-                            className="w-full bg-gradient-to-r from-primary-600 to-primary-700 hover:from-primary-500 hover:to-primary-600 text-white font-bold py-2.5 rounded-xl text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-md cursor-pointer border border-white/10 active:scale-98"
+                            className="flex h-10 w-full items-center justify-center gap-2 rounded-full bg-[#f3e6cc] text-[13px] font-semibold text-[#161412] transition-all hover:bg-[#faf2e1] active:scale-[0.99] disabled:opacity-45 cursor-pointer"
+                            style={{ backgroundColor: themeColor, color: '#111113' }}
                           >
-                            {saving ? <Loader2 className="animate-spin" size={14}/> : 'Recruit Alpha AI to Clan'}
+                            {saving ? <Loader2 className="animate-spin" size={14} /> : 'Add Alpha to clan'}
                           </button>
                         ) : (
-                          <div className="text-[10px] text-zinc-500 font-mono text-center py-1">Leader/Admin authorization required for Alpha recruitment.</div>
+                          <p className="text-[11.5px] text-white/38">
+                            Admins can enable Alpha for this clan.
+                          </p>
                         )}
                       </div>
                     ) : (
-                      <div className="bg-gradient-to-r from-primary-950/40 via-black to-[#0c0c12] border border-primary-500/40 p-4 rounded-2xl shadow-xl space-y-2 backdrop-blur-xl relative overflow-hidden">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-3">
-                            <ProfileAvatar 
-                              profile={alphaProfile || { 
-                                username: 'Alpha', 
+                      <div className="space-y-2.5 rounded-[24px] bg-white/[0.035] p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <ProfileAvatar
+                              profile={alphaProfile || {
+                                username: 'Alpha',
                                 avatar_url: '/images/alpha/alpha-av.png',
                                 admin_title: 'First Shadow',
                                 role: 'moderator'
-                              }} 
-                              className="w-11 h-11 shrink-0" 
+                              }}
+                              className="h-10 w-10 shrink-0"
+                              showLevel={false}
                             />
-                            <div>
+                            <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                <h5 className="font-bold text-white text-xs">Alpha</h5>
-                                <span className="bg-primary-500/20 text-primary-300 border border-primary-500/30 text-[9px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">First Shadow</span>
+                                <h5 className="text-[14px] font-semibold text-white">Alpha</h5>
+                                <span className="text-[11.5px] font-medium text-[#5eead4]">(AI Mod)</span>
                               </div>
-                              <span className="text-[10px] text-primary-400/90 font-medium">AI Co-Leader & Moderator</span>
+                              <span className="text-[11.5px] text-white/45">Active moderator</span>
                             </div>
                           </div>
                           {isAdmin && (
                             <button
                               onClick={() => setPanelTab('manage')}
-                              className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-[10px] font-bold border border-white/10 transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
+                              className="rounded-full bg-white/[0.07] px-3.5 py-1.5 text-[12px] font-medium text-white/85 transition-colors hover:bg-white/[0.14] cursor-pointer"
                             >
-                              <Settings size={12} /> Directives
+                              Rules
                             </button>
                           )}
                         </div>
                         {formData.alpha_settings?.moderation_rules && (
-                          <p className="text-[10px] text-zinc-400 bg-black/40 p-2.5 rounded-xl border border-white/5 italic font-mono mt-1">
-                            "{formData.alpha_settings.moderation_rules}"
+                          <p className="rounded-[16px] bg-white/[0.035] p-3 text-[12px] italic text-white/55">
+                            “{formData.alpha_settings.moderation_rules}”
                           </p>
                         )}
                       </div>
                     )}
 
-                    {/* PENDING JOIN REQUESTS (FOR ADMIN / OWNER) */}
-                    {isAdmin && (
-                      <div className="bg-[#0c0c12]/90 border border-white/10 p-4 rounded-2xl shadow-xl space-y-3 backdrop-blur-xl">
-                        <h4 className="font-bold text-white text-xs uppercase tracking-wider flex items-center justify-between">
-                          <span className="flex items-center gap-2"><UserCheck size={14} className="text-primary-400" /> Pending Join Requests</span>
-                          <span className="bg-primary-600/30 text-primary-300 border border-primary-500/40 text-[9px] px-2 py-0.5 rounded-full font-mono font-bold">{requests.length}</span>
-                        </h4>
-                        
-                        {requests.length === 0 ? (
-                          <p className="text-[11px] text-zinc-500 py-1">No pending membership requests right now.</p>
-                        ) : (
-                          <div className="space-y-2 max-h-52 overflow-y-auto pr-1 custom-scrollbar">
-                            {requests.map(r => (
-                              <div key={r.id} className="flex justify-between items-center bg-[#050508] p-2.5 rounded-xl border border-white/5 text-xs hover:border-white/15 transition-all">
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  <ProfileAvatar profile={r.profiles} className="w-8 h-8 shrink-0" />
-                                  <div className="min-w-0">
-                                    <span className="text-xs text-white font-bold truncate block">{r.profiles?.username}</span>
-                                    <span className="text-[9px] font-mono text-zinc-500">Lv. {r.profiles?.level || 1}</span>
-                                  </div>
-                                </div>
-                                <div className="flex gap-1.5 shrink-0">
-                                  <button onClick={() => handleRequest(r.id, r.user_id, 'approved')} className="bg-green-500/15 text-green-400 hover:bg-green-500 hover:text-white p-2 rounded-xl transition-all border border-green-500/20 active:scale-95 cursor-pointer"><Check size={13}/></button>
-                                  <button onClick={() => handleRequest(r.id, r.user_id, 'rejected')} className="bg-red-500/15 text-red-400 hover:bg-red-500 hover:text-white p-2 rounded-xl transition-all border border-red-500/20 active:scale-95 cursor-pointer"><X size={13}/></button>
+                    {/* Pending Join Requests (Admin / Owner) */}
+                    {isAdmin && requests.length > 0 && (
+                      <div className="space-y-2.5 rounded-[24px] bg-white/[0.035] p-4">
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-[13.5px] font-semibold text-white">Join requests</h4>
+                          <span className="text-[11.5px] font-medium text-[#f3e6cc]">{requests.length}</span>
+                        </div>
+                        <div className="max-h-52 space-y-2 overflow-y-auto pr-1 custom-scrollbar">
+                          {requests.map(r => (
+                            <div key={r.id} className="flex items-center justify-between gap-2 rounded-[16px] bg-white/[0.04] p-2.5">
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <ProfileAvatar profile={r.profiles} className="h-8 w-8 shrink-0" showLevel={false} />
+                                <div className="min-w-0">
+                                  <span className="block truncate text-[13px] font-semibold text-white">
+                                    {getDisplayName(r.profiles, 'Member')}
+                                  </span>
+                                  <span className="text-[11px] text-white/40">Lv. {r.profiles?.level || 1}</span>
                                 </div>
                               </div>
-                            ))}
-                          </div>
-                        )}
+                              <div className="flex shrink-0 gap-1.5">
+                                <button
+                                  onClick={() => handleRequest(r.id, r.user_id, 'approved')}
+                                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[#2dd4bf]/16 text-[#5eead4] transition-colors hover:bg-[#2dd4bf] hover:text-[#09090b] cursor-pointer"
+                                  title="Approve"
+                                >
+                                  <Check size={14} />
+                                </button>
+                                <button
+                                  onClick={() => handleRequest(r.id, r.user_id, 'rejected')}
+                                  className="flex h-8 w-8 items-center justify-center rounded-full bg-rose-500/16 text-rose-400 transition-colors hover:bg-rose-500 hover:text-white cursor-pointer"
+                                  title="Decline"
+                                >
+                                  <X size={14} />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
 
-                    {/* CLAN ROSTER */}
-                    <div className="space-y-3">
-                      <h4 className="font-bold text-white text-xs uppercase tracking-wider flex items-center justify-between">
-                        <span className="flex items-center gap-2"><Users size={14} className="text-primary-400" /> Operative Roster</span>
-                        <span className="text-[10px] font-mono text-zinc-500">{members.length} members</span>
-                      </h4>
-                      <div className="space-y-2">
-                        {members.map(m => (
-                          <div key={m.user_id} className="flex items-center justify-between p-3 rounded-2xl bg-[#0c0c12]/90 border border-white/10 shadow-md hover:border-white/20 transition-all">
-                            <div className="flex items-center gap-3 min-w-0">
-                              <ProfileAvatar profile={m.profiles} className="w-9 h-9 shrink-0" />
-                              <div className="min-w-0">
-                                <h5 className="font-bold text-white text-xs truncate">{m.profiles?.username}</h5>
-                                <span className="text-[9px] font-mono text-zinc-400">Lv. {m.profiles?.level || 1}</span>
-                              </div>
-                            </div>
-                            {isAdmin && m.role !== 'owner' ? (
-                              <div className="flex items-center gap-2 shrink-0">
-                                  <select 
-                                    value={m.role} 
-                                    onChange={e => updateRole(m.user_id, e.target.value)} 
-                                    className="bg-[#1a1a24] text-[10px] text-white font-bold rounded-lg px-2.5 py-1.5 border border-white/10 focus:outline-none focus:border-primary-500/50 cursor-pointer hover:bg-[#252535] transition-colors appearance-none"
-                                  >
-                                      <option value="member">Member</option>
-                                      <option value="admin">Admin</option>
-                                  </select>
-                                  <button 
-                                    onClick={() => kickMember(m.user_id)} 
-                                    className="text-zinc-500 hover:text-red-400 hover:bg-red-500/10 p-2 rounded-lg transition-colors cursor-pointer"
-                                  >
-                                    <Trash2 size={14}/>
-                                  </button>
-                              </div>
-                            ) : (
-                              <span className={`text-[9px] uppercase font-bold tracking-wider px-2.5 py-1 rounded-full border ${m.role === 'owner' ? 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20 shadow-[0_0_10px_rgba(234,179,8,0.15)]' : m.role === 'admin' ? 'bg-red-500/10 text-red-400 border-red-500/20' : 'bg-zinc-800 text-zinc-400 border-white/5'}`}>
-                                {m.role === 'owner' ? 'Leader' : m.role}
-                              </span>
-                            )}
-                          </div>
-                        ))}
+                    {/* Clean Members Roster */}
+                    <div className="space-y-2.5 rounded-[24px] bg-white/[0.035] p-4">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-[13.5px] font-semibold text-white">Members</h4>
+                        <span className="text-[12px] text-white/42">{members.length}</span>
                       </div>
+
+                      {members.length === 0 ? (
+                        <p className="py-2 text-[12.5px] text-white/40">No members listed yet.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {members.map(m => {
+                            const isOwnerRow = m.role === 'owner' || localClan.owner_id === m.user_id;
+                            return (
+                              <div
+                                key={m.user_id}
+                                className="flex items-center justify-between gap-2 rounded-[16px] bg-white/[0.035] px-3 py-2.5"
+                              >
+                                <div className="flex min-w-0 items-center gap-2.5">
+                                  <ProfileAvatar profile={m.profiles} className="h-9 w-9 shrink-0" showLevel={false} />
+                                  <div className="min-w-0">
+                                    <h5 className="truncate text-[13.5px] font-semibold text-white">
+                                      {getDisplayName(m.profiles, 'Member')}
+                                    </h5>
+                                    <span className="text-[11px] text-white/42">
+                                      Lv. {m.profiles?.level || 1}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {isAdmin && !isOwnerRow ? (
+                                  <div className="flex shrink-0 items-center gap-1.5">
+                                    <select
+                                      value={m.role}
+                                      onChange={e => updateRole(m.user_id, e.target.value)}
+                                      className="h-8 cursor-pointer rounded-full bg-white/[0.07] px-3 text-[11.5px] font-medium text-white outline-none transition-colors hover:bg-white/[0.12]"
+                                    >
+                                      <option value="member" className="bg-zinc-900">Member</option>
+                                      <option value="admin" className="bg-zinc-900">Admin</option>
+                                    </select>
+                                    <button
+                                      onClick={() => kickMember(m.user_id)}
+                                      className="flex h-8 w-8 items-center justify-center rounded-full text-white/45 transition-colors hover:bg-rose-500/15 hover:text-rose-400 cursor-pointer"
+                                      title="Remove member"
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span
+                                    className={
+                                      isOwnerRow
+                                        ? 'text-[11.5px] font-medium text-[#f3e6cc]'
+                                        : m.role === 'admin'
+                                          ? 'text-[11.5px] font-medium text-[#5eead4]'
+                                          : 'text-[11.5px] font-medium text-white/42'
+                                    }
+                                  >
+                                    {isOwnerRow ? 'Owner' : m.role === 'admin' ? 'Admin' : 'Member'}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   </motion.div>
                 )}
 
-                {/* MANAGE TAB */}
+                {/* MANAGE TAB — Clean Borderless Nholm UI */}
                 {panelTab === 'manage' && isAdmin && (
-                  <motion.div key="manage" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className="space-y-4 pb-12 font-sans">
-                    
-                    {/* CLAN GENERAL SETTINGS */}
-                    <div className="bg-[#0c0c12]/90 border border-white/10 p-4.5 rounded-2xl space-y-4 shadow-xl backdrop-blur-xl">
-                      <div className="flex items-center justify-between pb-2 border-b border-white/5">
-                        <h4 className="font-bold text-white text-xs uppercase tracking-wider flex items-center gap-2">
-                          <Settings size={14} className="text-primary-400" /> General Clan Settings
-                        </h4>
-                      </div>
+                  <motion.div key="manage" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} className="space-y-3.5 pb-12 font-sans">
 
-                      {/* ACTIVE EMBLEM MANAGEMENT CARD */}
-                      <div className="space-y-3 pt-1 border-b border-white/5 pb-4">
-                        <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest block pl-1">
-                          Clan Sigil & Emblem
-                        </label>
-                        <div className="flex flex-col items-center justify-center p-4 bg-black/40 rounded-2xl border border-white/10 shadow-inner text-center gap-3">
-                          <div className="relative mb-1">
-                            <img 
-                              src={localClan.avatar_url || '/emblems/sg_emblem.png'} 
-                              alt="Clan Emblem" 
-                              className="w-20 h-20 rounded-2xl border-2 border-primary-500/50 object-cover shadow-[0_0_25px_rgba(220,38,38,0.3)]" 
-                            />
-                            <span className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 bg-primary-600 text-white text-[9px] font-bold px-2.5 py-0.5 rounded-full border border-white/10 uppercase tracking-wider font-mono shadow-md whitespace-nowrap">
-                              Active Sigil
-                            </span>
+                    {/* Clan Emblem Card */}
+                    <div className="space-y-4 rounded-[24px] bg-white/[0.035] p-4">
+                      <h4 className="text-[13.5px] font-semibold text-white">Clan settings</h4>
+
+                      <div className="flex items-center gap-4 rounded-[20px] bg-white/[0.04] p-3.5">
+                        <div
+                          className="h-16 w-16 shrink-0 overflow-hidden rounded-[18px] p-[1.75px]"
+                          style={{
+                            background: `linear-gradient(145deg, ${headerColors.from}cc, ${headerColors.primary}99, ${headerColors.secondary}66)`,
+                          }}
+                        >
+                          <img
+                            src={localClan.avatar_url || '/emblems/sg_emblem.png'}
+                            alt="Clan Emblem"
+                            className="h-full w-full rounded-[16px] bg-[#0e0e12] object-cover"
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <div>
+                            <p className="text-[13.5px] font-semibold text-white leading-tight">
+                              Clan emblem
+                            </p>
+                            <p className="text-[11.5px] text-white/45 mt-0.5">
+                              Presets or custom crop
+                            </p>
                           </div>
-
-                          <div className="pt-1">
-                            <p className="text-[10px] text-zinc-400">Select from verified presets or crop a custom upload</p>
-                          </div>
-
-                          {/* Button positioned under the active emblem */}
-                          <button 
+                          <button
                             type="button"
-                            onClick={() => setEmblemModalOpen(true)} 
-                            className="w-full max-w-xs py-2.5 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer border border-white/10 flex items-center justify-center gap-2"
+                            onClick={() => setEmblemModalOpen(true)}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white/[0.1] px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-white/[0.18] cursor-pointer"
                           >
-                            <ImageIcon size={14} /> Change / Crop Emblem
+                            <ImageIcon size={13} />
+                            <span>Change emblem</span>
                           </button>
                         </div>
                       </div>
 
-                      <div className="space-y-2">
-                          <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest block pl-1">Description</label>
-                          <textarea 
-                            value={formData.description} 
-                            onChange={e => setFormData({ ...formData, description: e.target.value })} 
-                            placeholder="State the clan's purpose, rules, or philosophy..."
-                            className="w-full bg-black/40 border border-white/5 focus:border-primary-500/50 rounded-[16px] p-3 text-xs text-white placeholder-zinc-700 resize-none h-20 focus:outline-none focus:ring-2 focus:ring-primary-500/10 transition-all font-medium custom-scrollbar shadow-inner" 
-                          />
+                      {/* Description */}
+                      <div className="space-y-1.5">
+                        <label className="block pl-1 text-[12.5px] font-medium text-white/60">
+                          Description
+                        </label>
+                        <textarea
+                          value={formData.description}
+                          onChange={e => setFormData({ ...formData, description: e.target.value })}
+                          placeholder="What is your clan about?"
+                          className="h-20 w-full resize-none rounded-[18px] bg-white/[0.045] p-3.5 text-[13.5px] text-white placeholder-white/32 outline-none transition-colors focus:bg-white/[0.08] custom-scrollbar"
+                        />
                       </div>
 
-                      <div className="space-y-2">
-                          <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest block pl-1 flex items-center gap-1.5">
-                            <Lock size={12} className="text-primary-500" /> Privacy Matrix
-                          </label>
-                          <select 
-                            value={formData.privacy} 
-                            onChange={e => setFormData({ ...formData, privacy: e.target.value })} 
-                            className="w-full bg-black/40 border border-white/5 rounded-[16px] px-4 py-2.5 text-xs text-white focus:outline-none focus:border-primary-500/50 transition-all cursor-pointer font-medium appearance-none shadow-inner"
+                      {/* Privacy Segmented Toggle */}
+                      <div className="space-y-1.5">
+                        <label className="block pl-1 text-[12.5px] font-medium text-white/60">
+                          Privacy
+                        </label>
+                        <div className="flex rounded-full bg-white/[0.045] p-1">
+                          <button
+                            type="button"
+                            onClick={() => setFormData({ ...formData, privacy: 'public' })}
+                            className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-[12.5px] font-medium transition-colors cursor-pointer ${
+                              formData.privacy !== 'private'
+                                ? 'bg-white text-[#09090b] font-semibold'
+                                : 'text-white/55 hover:text-white'
+                            }`}
                           >
-                              <option value="public">Public (Open for discovery)</option>
-                              <option value="private">Private (Invite & approval only)</option>
-                          </select>
+                            <Globe size={13} /> Public
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFormData({ ...formData, privacy: 'private' })}
+                            className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-[12.5px] font-medium transition-colors cursor-pointer ${
+                              formData.privacy === 'private'
+                                ? 'bg-white text-[#09090b] font-semibold'
+                                : 'text-white/55 hover:text-white'
+                            }`}
+                          >
+                            <Lock size={13} /> Private
+                          </button>
+                        </div>
                       </div>
 
-                      <button 
-                        onClick={handleSaveConfig} 
-                        disabled={saving} 
-                        className="w-full bg-gradient-to-r from-primary-600 to-primary-800 hover:from-primary-500 hover:to-primary-700 text-white font-black py-3 rounded-[14px] mt-2 flex justify-center items-center text-xs uppercase tracking-[0.2em] shadow-md transition-all cursor-pointer border border-white/10"
+                      <button
+                        onClick={handleSaveConfig}
+                        disabled={saving}
+                        className="flex h-10 w-full items-center justify-center rounded-full text-[13.5px] font-semibold transition-all hover:brightness-105 active:scale-[0.99] disabled:opacity-45 cursor-pointer"
+                        style={(() => {
+                          const hex = (themeColor || '#f3e6cc').replace('#', '');
+                          const isLight =
+                            hex.length === 6 &&
+                            (parseInt(hex.slice(0, 2), 16) * 299 +
+                              parseInt(hex.slice(2, 4), 16) * 587 +
+                              parseInt(hex.slice(4, 6), 16) * 114) /
+                              1000 >
+                              150;
+                          return {
+                            backgroundColor: themeColor || '#f3e6cc',
+                            color: isLight ? '#141311' : '#ffffff',
+                          };
+                        })()}
                       >
-                          {saving ? <Loader2 className="animate-spin" size={16}/> : 'Save General Settings'}
+                        {saving ? <Loader2 className="animate-spin" size={16} /> : 'Save changes'}
                       </button>
                     </div>
 
-                    {/* ALPHA MANAGEMENT & RULES SECTION (ONLY IF ALPHA IS ADDED) */}
+                    {/* Alpha AI Rules (only when active) */}
                     {hasAlpha && (
-                      <div className="bg-[#0c0c12]/90 border border-primary-500/30 p-4.5 rounded-2xl space-y-4 shadow-xl backdrop-blur-xl relative overflow-hidden">
-                        <div className="flex items-center justify-between pb-2 border-b border-white/5">
-                          <h4 className="font-bold text-white text-xs uppercase tracking-wider flex items-center gap-2">
-                            <Bot size={14} className="text-primary-400" /> Alpha AI Directives & Rules
-                          </h4>
+                      <div className="space-y-3.5 rounded-[24px] bg-white/[0.035] p-4">
+                        <div className="flex items-center gap-2">
+                          <Bot size={15} className="text-[#5eead4]" />
+                          <h4 className="text-[13.5px] font-semibold text-white">Alpha rules</h4>
                         </div>
 
-                        <div className="space-y-4">
-                          <div className="flex items-center justify-between bg-black/40 p-3.5 rounded-xl border border-white/5">
-                            <div>
-                              <h5 className="text-white font-bold text-xs">Autonomous Entry</h5>
-                              <p className="text-[9px] text-zinc-400">Alpha reviews and processes join requests automatically.</p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setFormData({ ...formData, alpha_settings: { ...formData.alpha_settings, auto_approve_joins: !formData.alpha_settings?.auto_approve_joins }})}
-                              className={`w-11 h-6 rounded-full relative transition-all border ${formData.alpha_settings?.auto_approve_joins ? 'bg-primary-600 border-primary-400' : 'bg-zinc-800 border-white/10'}`}
-                            >
-                              <div className={`absolute top-0.5 left-0.5 w-4.5 h-4.5 bg-white rounded-full transition-transform ${formData.alpha_settings?.auto_approve_joins ? 'translate-x-5' : 'translate-x-0'}`} />
-                            </button>
+                        <div className="flex items-center justify-between gap-3 rounded-[18px] bg-white/[0.04] px-3.5 py-3">
+                          <div>
+                            <h5 className="text-[13px] font-semibold text-white">Auto-approve joins</h5>
+                            <p className="text-[11.5px] text-white/45">Review requests automatically</p>
                           </div>
-
-                          <div className="space-y-2">
-                            <label className="text-[10px] font-black text-primary-400 uppercase tracking-widest block pl-1">Primary Directives & Rules</label>
-                            <textarea 
-                              value={formData.alpha_settings?.moderation_rules || ''} 
-                              onChange={e => setFormData({ ...formData, alpha_settings: { ...formData.alpha_settings, moderation_rules: e.target.value }})}
-                              placeholder="e.g., 'Delete spoiler posts.', 'Reject users below level 3.', 'Keep discussions respectful.'"
-                              className="w-full bg-black/40 border border-primary-500/20 rounded-[16px] p-3 text-xs text-white placeholder-zinc-700 resize-none h-24 focus:outline-none focus:ring-2 focus:ring-primary-500/20 transition-colors custom-scrollbar font-medium shadow-inner" 
-                            />
-                          </div>
-
-                          <button 
-                            onClick={handleSaveConfig} 
-                            disabled={saving} 
-                            className="w-full bg-white hover:bg-zinc-200 text-black font-black py-3 rounded-[14px] flex justify-center items-center text-xs uppercase tracking-[0.2em] shadow-lg transition-all cursor-pointer"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormData({
+                                ...formData,
+                                alpha_settings: {
+                                  ...formData.alpha_settings,
+                                  auto_approve_joins: !formData.alpha_settings?.auto_approve_joins,
+                                },
+                              })
+                            }
+                            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors cursor-pointer ${
+                              formData.alpha_settings?.auto_approve_joins ? 'bg-[#2dd4bf]' : 'bg-white/[0.12]'
+                            }`}
                           >
-                            {saving ? <Loader2 className="animate-spin" size={16}/> : 'Transmit Directives'}
+                            <span
+                              className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white transition-transform ${
+                                formData.alpha_settings?.auto_approve_joins ? 'translate-x-5' : 'translate-x-0'
+                              }`}
+                            />
                           </button>
                         </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block pl-1 text-[12.5px] font-medium text-white/60">
+                            Moderation rules
+                          </label>
+                          <textarea
+                            value={formData.alpha_settings?.moderation_rules || ''}
+                            onChange={e =>
+                              setFormData({
+                                ...formData,
+                                alpha_settings: {
+                                  ...formData.alpha_settings,
+                                  moderation_rules: e.target.value,
+                                },
+                              })
+                            }
+                            placeholder="e.g. Keep discussions respectful, mark spoilers..."
+                            className="h-24 w-full resize-none rounded-[18px] bg-white/[0.045] p-3.5 text-[13.5px] text-white placeholder-white/32 outline-none transition-colors focus:bg-white/[0.08] custom-scrollbar"
+                          />
+                        </div>
+
+                        <button
+                          onClick={handleSaveConfig}
+                          disabled={saving}
+                          className="flex h-10 w-full items-center justify-center rounded-full bg-white text-[13.5px] font-semibold text-[#09090b] transition-all hover:bg-zinc-200 active:scale-[0.99] disabled:opacity-45 cursor-pointer"
+                        >
+                          {saving ? <Loader2 className="animate-spin" size={16} /> : 'Save rules'}
+                        </button>
                       </div>
                     )}
                   </motion.div>
@@ -1356,7 +1424,7 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
             <>
               {/* Desktop Portal View */}
               {portalTarget && createPortal(
-                <div className="w-full h-full bg-[#050505] p-4 flex flex-col relative z-10 overflow-y-auto custom-scrollbar font-sans">
+                <div className="relative z-10 flex h-full w-full flex-col overflow-y-auto bg-transparent p-0 font-sans custom-scrollbar">
                   {renderPanelTabs()}
                   {renderPanelContent()}
                 </div>,
@@ -1396,8 +1464,8 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
             </>
           );
         })()}
-        {/* Instagram Comments Modal for Clan Posts */}
-        <InstagramCommentsModal
+        {/* Nholm Comments Modal for Clan Posts */}
+        <NholmCommentsModal
           post={activePostForComments}
           comments={comments}
           onClose={() => setActivePostForComments(null)}
@@ -1409,7 +1477,7 @@ export default function ClanDetails({ clan, onBack, onUpdate }: { clan: Clan, on
               parent_id: parentId || null,
               content: text
             });
-            const { data } = await supabase.from('social_comments').select('*, user:profiles(*)').eq('post_id', activePostForComments!.id);
+            const { data } = await supabase.from('social_comments').select('*, user:profiles!social_comments_user_id_fkey_profiles(*)').eq('post_id', activePostForComments!.id);
             setComments(data || []);
             fetchDetails();
             toast.success("Comment posted");

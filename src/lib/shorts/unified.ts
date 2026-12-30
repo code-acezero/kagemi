@@ -27,9 +27,22 @@ import {
 } from './sources/dramadunyam';
 import { 
   getMacCMSShorts, 
+  getAllMacCMSShorts,
   getMacCMSDetail, 
-  searchMacCMS 
+  searchMacCMS,
+  isMacCMSId,
+  MACCMS_PROVIDERS,
 } from './maccms';
+import {
+  getDramaFrenFeed,
+  getDramaFrenDetail,
+  searchDramaFren,
+} from './sources/dramafren';
+import {
+  getDailymotionShortsFeed,
+  getDailymotionShortDetail,
+  searchDailymotionShorts,
+} from './sources/dailymotion';
 import { 
   CURATED_HINDI_DRAMAS, 
   CURATED_ENGLISH_DRAMAS 
@@ -261,40 +274,42 @@ export async function getUnifiedShortDramaFeed(
       };
     }
 
-    // 4. Unlocked 67k Catalog (Feifan + Baofeng + Full Narto)
+    // 4. Unlocked Catalog (All 13 MacCMS Providers + DramaFren)
     if (tab === 'unlocked_67k') {
-      const provider = page % 2 === 0 ? 'maccms_bfzy' : 'maccms_ffzy';
-      const [maccmsRes, nartoRes] = await Promise.allSettled([
-        getMacCMSShorts(page, provider),
-        getNartoDramaFeed('original', page)
+      const [macRes, dfRes] = await Promise.allSettled([
+        getAllMacCMSShorts(page),
+        getDramaFrenFeed(page, 16),
       ]);
 
-      const maccmsItems = maccmsRes.status === 'fulfilled' ? maccmsRes.value.items : [];
-      const nartoItems = nartoRes.status === 'fulfilled' ? nartoRes.value.items : [];
+      const macItems = macRes.status === 'fulfilled' ? macRes.value.items : [];
+      const dfItems = dfRes.status === 'fulfilled' ? dfRes.value.items : [];
 
-      const combined = deduplicateShorts([...nartoItems, ...maccmsItems]);
+      const combined = deduplicateShorts([...macItems, ...dfItems]);
 
       return {
         items: combined,
-        hasMore: page < 10,
+        hasMore: page < 15,
         page,
         total: combined.length
       };
     }
 
     // 5. Default: 'trending'
-    // Harmonized blend: Top HepDrama + Narto Studios + DramaDünyam + Curated Blockbusters + MacCMS
-    const [hepRes, nartoRes, ddRes, maccmsRes] = await Promise.allSettled([
-      getHepDramaFeed(page % 2 === 1 ? 'billionaire-ceo' : 'revenge', page),
-      getNartoDramaFeed('hot', page),
-      getDramaDunyamFeed(page),
-      getMacCMSShorts(page, 'maccms_ffzy')
+    // Prioritizes verified playable unlocked HLS sources: Curated + Rotating 13 MacCMS pool + DramaFren
+    const rotStart = ((page - 1) * 3) % MACCMS_PROVIDERS.length;
+    const rotatedKeys = [
+      MACCMS_PROVIDERS[rotStart % MACCMS_PROVIDERS.length].key,
+      MACCMS_PROVIDERS[(rotStart + 1) % MACCMS_PROVIDERS.length].key,
+      MACCMS_PROVIDERS[(rotStart + 2) % MACCMS_PROVIDERS.length].key,
+    ];
+
+    const [macRes, dfRes] = await Promise.allSettled([
+      getAllMacCMSShorts(page, rotatedKeys),
+      getDramaFrenFeed(page, 12),
     ]);
 
-    const hepItems = hepRes.status === 'fulfilled' ? hepRes.value.items : [];
-    const nartoItems = nartoRes.status === 'fulfilled' ? nartoRes.value.items : [];
-    const ddItems = ddRes.status === 'fulfilled' ? ddRes.value.items : [];
-    const maccmsItems = maccmsRes.status === 'fulfilled' ? maccmsRes.value.items : [];
+    const macItems = macRes.status === 'fulfilled' ? macRes.value.items : [];
+    const dfItems = dfRes.status === 'fulfilled' ? dfRes.value.items : [];
 
     const curatedPicks: ShortDramaItem[] = (page === 1 ? [
       ...CURATED_ENGLISH_DRAMAS.slice(0, 3),
@@ -315,28 +330,20 @@ export async function getUnifiedShortDramaFeed(
       firstEpisodeStream: d.episodes[0]?.streamUrl
     }));
 
-    // Interleave sources so the feed features top content from all three platforms
     const blended: ShortDramaItem[] = [];
     if (page === 1) {
       blended.push(...curatedPicks);
     }
 
-    // Add HepDrama & Narto Drama items interleaved
-    const maxLen = Math.max(hepItems.length, nartoItems.length);
-    for (let i = 0; i < maxLen; i++) {
-      if (hepItems[i]) blended.push(hepItems[i]);
-      if (nartoItems[i]) blended.push(nartoItems[i]);
-    }
-
-    // Append DramaDünyam and MacCMS items
-    blended.push(...ddItems.slice(0, 12));
-    blended.push(...maccmsItems.slice(0, 15));
+    // Interleave verified playable HLS sources first, with DramaFren after
+    blended.push(...macItems);
+    blended.push(...dfItems.filter((it) => it.cover && !it.cover.includes('no-poster.png')));
 
     const deduped = deduplicateShorts(blended);
 
     return {
       items: deduped,
-      hasMore: page < 10,
+      hasMore: page < 15,
       page,
       total: deduped.length
     };
@@ -353,17 +360,21 @@ export async function searchUnifiedShortDramas(query: string, page: number = 1):
   const q = query.trim();
   if (!q) return [];
 
-  const [hepMatches, nartoMatches, ddMatches, maccmsMatches] = await Promise.allSettled([
+  const [dfMatches, dmMatches, maccmsMatches, hepMatches, nartoMatches, ddMatches] = await Promise.allSettled([
+    searchDramaFren(q, page),
+    searchDailymotionShorts(q, page),
+    searchMacCMS(q, page),
     searchHepDrama(q),
     searchNartoDrama(q),
     searchDramaDunyam(q),
-    searchMacCMS(q, page)
   ]);
 
+  const df = dfMatches.status === 'fulfilled' ? dfMatches.value : [];
+  const dm = dmMatches.status === 'fulfilled' ? dmMatches.value : [];
+  const maccms = maccmsMatches.status === 'fulfilled' ? maccmsMatches.value : [];
   const hep = hepMatches.status === 'fulfilled' ? hepMatches.value : [];
   const narto = nartoMatches.status === 'fulfilled' ? nartoMatches.value : [];
   const dd = ddMatches.status === 'fulfilled' ? ddMatches.value : [];
-  const maccms = maccmsMatches.status === 'fulfilled' ? maccmsMatches.value : [];
 
   // Match curated items locally
   const queryLower = q.toLowerCase();
@@ -389,7 +400,7 @@ export async function searchUnifiedShortDramas(query: string, page: number = 1):
       firstEpisodeStream: d.episodes[0]?.streamUrl
     }));
 
-  const allResults = [...curated, ...hep, ...narto, ...dd, ...maccms];
+  const allResults = [...curated, ...df, ...dm, ...maccms, ...hep, ...narto, ...dd];
   return deduplicateShorts(allResults);
 }
 
@@ -484,8 +495,20 @@ export async function getUnifiedShortDramaDetail(id: string): Promise<ShortDrama
     }
   }
 
-  // 4. MacCMS dramas (ffzy_, bfzy_, ikun_, wujin_)
-  if (targetId.startsWith('ffzy_') || targetId.startsWith('bfzy_') || targetId.startsWith('ikun_') || targetId.startsWith('wujin_')) {
+  // 0a. DramaFren (df_ prefix)
+  if (targetId.startsWith('df_')) {
+    const dfDetail = await getDramaFrenDetail(targetId);
+    if (dfDetail) return dfDetail;
+  }
+
+  // 0b. Dailymotion (dm_ prefix)
+  if (targetId.startsWith('dm_')) {
+    const dmDetail = await getDailymotionShortDetail(targetId);
+    if (dmDetail) return dmDetail;
+  }
+
+  // 4. MacCMS dramas (all 13 unlocked providers)
+  if (isMacCMSId(targetId)) {
     const maccmsDetail = await getMacCMSDetail(targetId);
     if (maccmsDetail) {
       maccmsDetail.recommendations = [

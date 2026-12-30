@@ -1,10 +1,24 @@
 import localFont from 'next/font/local';
-import { Poppins } from 'next/font/google';
+import { Poppins, Fredoka, Nunito } from 'next/font/google';
 
 // ==========================================
 // THE FONT ARMORY
 // Optimization: preload: false ensures lazy loading for local fonts
 // ==========================================
+
+export const fredoka = Fredoka({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-m3-display',
+  display: 'swap',
+});
+
+export const nunito = Nunito({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800'],
+  variable: '--font-m3-body',
+  display: 'swap',
+});
 
 export const poppins = Poppins({
   subsets: ['latin'],

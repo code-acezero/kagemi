@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { generateWithRotation } from '@/lib/geminiRouter';
 
 export const runtime = 'nodejs';
 
@@ -349,46 +350,28 @@ export async function POST(req: Request) {
     }
 
     const formattedMessages = finalMessages.map((m: any) => ({
-      role: m.role === 'user' ? 'user' : 'model',
-      parts: [{ text: m.content || " " }]
+      role: (m.role === 'user' ? 'user' : 'model') as 'user' | 'model',
+      parts: [{ text: m.content || ' ' }],
     }));
-
-    const payload = {
-      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents: formattedMessages.length > 0 ? formattedMessages : [{ role: 'user', parts: [{ text: " " }] }],
-      tools: [{ functionDeclarations: alphaTools }],
-      toolConfig: { functionCallingConfig: { mode: "AUTO" } },
-      generationConfig: {
-        temperature: 0.85,
-        maxOutputTokens: 8192,
-      }
-    };
 
     let replyText = '';
 
-    if (!apiKey) {
-      throw new Error("Gemini API key is missing");
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15000);
-
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${apiKey}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
-      signal: controller.signal
+    const routerRes = await generateWithRotation({
+      pool: 'tools',
+      systemInstruction: SYSTEM_PROMPT,
+      contents: formattedMessages.length > 0 ? formattedMessages : [{ role: 'user', parts: [{ text: ' ' }] }],
+      tools: [{ functionDeclarations: alphaTools }],
+      toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
+      temperature: 0.85,
+      maxOutputTokens: 2048,
+      timeoutMs: 18_000,
     });
 
-    clearTimeout(timeoutId);
-
-    if (!response.ok) {
-      throw new Error(`Gemini API Error: ${await response.text()}`);
+    if (!routerRes.ok || !routerRes.data) {
+      throw new Error(routerRes.error || 'All Gemini/Gemma models failed');
     }
 
-    const geminiData = await response.json();
+    const geminiData = routerRes.data;
     const candidate = geminiData.candidates?.[0];
     const functionCallPart = candidate?.content?.parts?.find((p: any) => p.functionCall);
 

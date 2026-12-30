@@ -858,7 +858,7 @@ export const playVoice = (event: VoiceEvent, customText?: string, explicitSettin
 
     if (!settings.enabled) return null;
 
-    // 2. Action mapping for voice mp3
+    // 2. Action mapping for voice mp3 (avoid falling through to welcome on non-greeting events!)
     let action = "";
     switch (event) {
         case 'WELCOME': action = "welcome"; break;
@@ -868,18 +868,23 @@ export const playVoice = (event: VoiceEvent, customText?: string, explicitSettin
         case 'GREET_TRAVELER': action = "greet-traveler"; break;
         case 'BYE_MASTER': action = "bye-master"; break;
         case 'BYE_ADVENTURER': action = "bye-adventurer"; break;
-        default: action = "welcome"; break;
+        default: return null; // Non-greeting telepathy events show WhisperIsland text only
     }
+
+    const vol = settings.volume !== undefined ? Math.min(1.0, Math.max(0, settings.volume)) : 0.8;
+    if (vol <= 0) return null;
 
     const rawPack = (settings.pack || 'alpha').toLowerCase().replace(/^(system-|sys-)/, '').trim();
     const packName = SLUG_MAP[rawPack] || rawPack.split(' ')[0] || 'alpha';
-    const primaryUrl = `/voices/${lang}/${packName}-${action}.mp3`;
-    const fallbackUrl = `/voices/${lang}/${packName}-welcome.mp3`;
+    // Cache-bust Alpha assets after Fish Audio regeneration
+    const cacheTag = packName === 'alpha' ? '?v=s3' : '';
+    const primaryUrl = `/voices/${lang}/${packName}-${action}.mp3${cacheTag}`;
+    const fallbackUrl = `/voices/${lang}/${packName}-welcome.mp3${cacheTag}`;
 
     console.log(`🔊 [ShadowVoice] Playing (${meta.name} - ${event}): ${primaryUrl}`);
 
     const audio = new Audio(primaryUrl);
-    audio.volume = settings.volume !== undefined ? Math.min(1.0, Math.max(0.1, settings.volume)) : 0.8;
+    audio.volume = vol;
 
     if (typeof window !== 'undefined') {
         try {
@@ -891,9 +896,11 @@ export const playVoice = (event: VoiceEvent, customText?: string, explicitSettin
         (window as any).__shadow_voice_active_audio = audio;
     }
 
-    // Attach fallback in case specific action file is missing
+    // Attach fallback once in case specific action file is missing
+    let usedFallback = false;
     audio.onerror = () => {
-        if (primaryUrl !== fallbackUrl) {
+        if (!usedFallback && primaryUrl !== fallbackUrl) {
+            usedFallback = true;
             console.warn(`[ShadowVoice] Primary voice audio missing at ${primaryUrl}, trying fallback ${fallbackUrl}`);
             audio.src = fallbackUrl;
             audio.play().catch(() => {});
@@ -936,24 +943,29 @@ export const playVoiceSample = (character: string, lang: 'en' | 'jp' = 'en'): HT
     });
 
     // 2. Try primary voice path, then fallback to welcome if greet-master is missing
-    const primaryUrl = `/voices/${lang}/${packName}-greet-master.mp3`;
-    const fallbackUrl = `/voices/${lang}/${packName}-welcome.mp3`;
+    const cacheTag = packName === 'alpha' ? '?v=s3' : '';
+    const primaryUrl = `/voices/${lang}/${packName}-greet-master.mp3${cacheTag}`;
+    const fallbackUrl = `/voices/${lang}/${packName}-welcome.mp3${cacheTag}`;
 
+    const vol = settings.volume !== undefined ? Math.min(1.0, Math.max(0, settings.volume)) : 0.8;
     const audio = new Audio(primaryUrl);
-    audio.volume = settings.volume !== undefined ? Math.max(0.1, settings.volume) : 0.8;
+    audio.volume = vol > 0 ? vol : 0.8;
 
+    let usedFallback = false;
     audio.onerror = () => {
-        console.warn(`[ShadowVoice] Primary voice audio missing at ${primaryUrl}, trying fallback ${fallbackUrl}`);
-        audio.src = fallbackUrl;
-        audio.play().catch(err => {
-            console.error(`[ShadowVoice] Audio playback failed for ${character}:`, err);
-        });
+        if (!usedFallback) {
+            usedFallback = true;
+            console.warn(`[ShadowVoice] Primary voice audio missing at ${primaryUrl}, trying fallback ${fallbackUrl}`);
+            audio.src = fallbackUrl;
+            audio.play().catch(err => {
+                console.error(`[ShadowVoice] Audio playback failed for ${character}:`, err);
+            });
+        }
     };
 
     audio.play().catch(e => {
+        if (e?.name === 'AbortError' || e?.name === 'NotAllowedError') return;
         console.warn(`[ShadowVoice] Play error for ${character}:`, e);
-        audio.src = fallbackUrl;
-        audio.play().catch(() => {});
     });
 
     return audio;

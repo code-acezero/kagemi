@@ -1,13 +1,12 @@
-"use client";
+'use client';
 
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { 
-  X, User, Mic, Star, Calendar, MapPin, Heart, Film, 
-  ArrowRight, ArrowLeft, Loader2, Play, Clapperboard, Tv
-} from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { motion, AnimatePresence } from 'framer-motion';
+import KagemiIcon from '@/components/UIx/KagemiIcons';
+import { playTapSound } from '@/lib/audioManager';
+import { cn, getWatchRoute } from '@/lib/utils';
 
 export interface CastModalData {
   id?: string | number;
@@ -19,7 +18,6 @@ export interface CastModalData {
   department?: string | null;
   popularity?: number | string | null;
   mediaType?: 'anime' | 'movie' | 'drama' | 'tv';
-  // For Anime Character + Voice Actor support
   voiceActor?: {
     id?: string | number;
     name: string;
@@ -54,52 +52,27 @@ interface MediaNode {
 
 interface FullCharacterData {
   id: number | string;
-  name: {
-    full: string;
-    native?: string | null;
-    alternative?: string[] | null;
-  };
-  image: {
-    large?: string | null;
-    medium?: string | null;
-  };
+  name: { full: string; native?: string | null; alternative?: string[] | null };
+  image: { large?: string | null; medium?: string | null };
   description?: string | null;
   gender?: string | null;
-  dateOfBirth?: {
-    year?: number | null;
-    month?: number | null;
-    day?: number | null;
-  } | null;
+  dateOfBirth?: { year?: number | null; month?: number | null; day?: number | null } | null;
   age?: string | null;
   bloodType?: string | null;
   favourites?: number | null;
   media?: {
-    edges?: Array<{
-      characterRole?: string | null;
-      node: MediaNode;
-    }>;
+    edges?: Array<{ characterRole?: string | null; node: MediaNode }>;
   };
 }
 
 interface FullVoiceArtistData {
   id: number | string;
-  name: {
-    full: string;
-    native?: string | null;
-    alternative?: string[] | null;
-  };
+  name: { full: string; native?: string | null; alternative?: string[] | null };
   languageV2?: string | null;
-  image: {
-    large?: string | null;
-    medium?: string | null;
-  };
+  image: { large?: string | null; medium?: string | null };
   description?: string | null;
   gender?: string | null;
-  dateOfBirth?: {
-    year?: number | null;
-    month?: number | null;
-    day?: number | null;
-  } | null;
+  dateOfBirth?: { year?: number | null; month?: number | null; day?: number | null } | null;
   age?: string | number | null;
   yearsActive?: number[] | null;
   homeTown?: string | null;
@@ -113,15 +86,8 @@ interface FullVoiceArtistData {
       mediaType?: 'movie' | 'tv' | 'drama' | 'anime';
       node: {
         id: number | string;
-        name: {
-          full: string;
-          native?: string | null;
-          alternative?: string[] | null;
-        };
-        image?: {
-          large?: string | null;
-          medium?: string | null;
-        } | null;
+        name: { full: string; native?: string | null; alternative?: string[] | null };
+        image?: { large?: string | null; medium?: string | null } | null;
         description?: string | null;
         gender?: string | null;
         age?: string | null;
@@ -134,42 +100,35 @@ interface FullVoiceArtistData {
   };
 }
 
-// Format AniList description: remove markdown link brackets, format spoilers, clean up bold tags
 function cleanAniListDescription(text?: string | null): string[] {
   if (!text) return [];
-  
-  // Replace AniList spoilers ~!text!~ with clean text
-  let cleaned = text.replace(/~!([\s\S]*?)!~/g, '$1');
-  
-  // Replace [text](url) with just text
-  cleaned = cleaned.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+  const cleaned = text
+    .replace(/~!([\s\S]*?)!~/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, '');
 
-  // Strip double bold markers __text__ and **text**
-  cleaned = cleaned.replace(/__(.*?)__/g, '$1');
-  cleaned = cleaned.replace(/\*\*(.*?)\*\*/g, '$1');
-  
-  // Replace HTML breaks with newlines
-  cleaned = cleaned.replace(/<br\s*\/?>/gi, '\n');
-  
-  // Split into clean paragraphs
   return cleaned
     .split(/\n\s*\n/)
-    .map(p => p.trim())
-    .filter(p => p.length > 0);
+    .map((p) => p.trim())
+    .filter(Boolean);
 }
 
-// Format birthday
-function formatBirthday(dob?: { year?: number | null; month?: number | null; day?: number | null } | null): string | null {
+function formatBirthday(
+  dob?: { year?: number | null; month?: number | null; day?: number | null } | null
+): string | null {
   if (!dob || (!dob.month && !dob.day)) return null;
-  const monthNames = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
-  ];
-  const m = dob.month ? monthNames[dob.month - 1] : '';
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const m = dob.month ? months[dob.month - 1] : '';
   const d = dob.day ? `${dob.day}` : '';
   const y = dob.year ? `, ${dob.year}` : '';
   return `${m} ${d}${y}`.trim();
 }
+
+// Instant client-side dossier cache so reopening/switching characters takes 0ms
+const clientDossierCache = new Map<string, { character: FullCharacterData | null; voiceArtist: FullVoiceArtistData | null }>();
 
 export default function CastDetailModal({ isOpen, onClose, data }: CastDetailModalProps) {
   const router = useRouter();
@@ -183,25 +142,27 @@ export default function CastDetailModal({ isOpen, onClose, data }: CastDetailMod
     setMounted(true);
   }, []);
 
-  // Close on Escape key
   useEffect(() => {
     if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [isOpen, onClose]);
 
-  // Determine if this is live-action (movies or drama)
   const isLiveAction = Boolean(
-    data?.mediaType === 'movie' || 
-    data?.mediaType === 'drama' || 
-    data?.department === 'Acting' ||
-    (!data?.voiceActor && data?.character)
+    data?.mediaType === 'movie' ||
+      data?.mediaType === 'drama' ||
+      data?.department === 'Acting' ||
+      (!data?.voiceActor && data?.character)
   );
 
-  // Fetch complete info when modal opens or data changes
   useEffect(() => {
     if (!isOpen || !data) {
       setFullChar(null);
@@ -210,40 +171,60 @@ export default function CastDetailModal({ isOpen, onClose, data }: CastDetailMod
       return;
     }
 
-    // Default tab: if live action actor, default to actor profile; otherwise character
-    const defaultTab = isLiveAction ? 'voiceArtist' : 'character';
-    setActiveTab(defaultTab);
-    let isMounted = true;
+    setActiveTab(isLiveAction ? 'voiceArtist' : 'character');
+    let active = true;
     setLoading(true);
 
-    const isMovieOrDramaActor = isLiveAction && !data.voiceActor;
+    const isActorOnly = isLiveAction && !data.voiceActor;
+    const params = [
+      data.id && !isActorOnly ? `characterId=${encodeURIComponent(data.id)}` : '',
+      data.character
+        ? `characterName=${encodeURIComponent(data.character)}`
+        : !isActorOnly && data.name
+          ? `characterName=${encodeURIComponent(data.name)}`
+          : '',
+      isActorOnly && data.id
+        ? `staffId=${encodeURIComponent(data.id)}`
+        : data.voiceActor?.id
+          ? `staffId=${encodeURIComponent(data.voiceActor.id)}`
+          : '',
+      isActorOnly && data.name
+        ? `staffName=${encodeURIComponent(data.name)}`
+        : data.voiceActor?.name
+          ? `staffName=${encodeURIComponent(data.voiceActor.name)}`
+          : '',
+      data.mediaType ? `mediaType=${encodeURIComponent(data.mediaType)}` : '',
+    ]
+      .filter(Boolean)
+      .join('&');
 
-    const charIdParam = data.id && !isMovieOrDramaActor ? `characterId=${encodeURIComponent(data.id)}` : '';
-    const charNameParam = data.character ? `characterName=${encodeURIComponent(data.character)}` : (!isMovieOrDramaActor && data.name ? `characterName=${encodeURIComponent(data.name)}` : '');
-    const staffIdParam = isMovieOrDramaActor && data.id ? `staffId=${encodeURIComponent(data.id)}` : (data.voiceActor?.id ? `staffId=${encodeURIComponent(data.voiceActor.id)}` : '');
-    const staffNameParam = isMovieOrDramaActor && data.name ? `staffName=${encodeURIComponent(data.name)}` : (data.voiceActor?.name ? `staffName=${encodeURIComponent(data.voiceActor.name)}` : '');
-    const mediaTypeParam = data.mediaType ? `mediaType=${encodeURIComponent(data.mediaType)}` : '';
-
-    const params = [charIdParam, charNameParam, staffIdParam, staffNameParam, mediaTypeParam].filter(Boolean).join('&');
+    // Instant 0ms render from client cache when previously viewed
+    const memHit = clientDossierCache.get(params);
+    if (memHit) {
+      if (memHit.character) setFullChar(memHit.character);
+      if (memHit.voiceArtist) setFullStaff(memHit.voiceArtist);
+      setLoading(false);
+      return;
+    }
 
     fetch(`/api/anime/character-details?${params}`)
-      .then(res => res.ok ? res.json() : null)
-      .then(result => {
-        if (!isMounted) return;
-        if (result) {
-          if (result.character) setFullChar(result.character);
-          if (result.voiceArtist) setFullStaff(result.voiceArtist);
-        }
+      .then((res) => (res.ok ? res.json() : null))
+      .then((result) => {
+        if (!active || !result) return;
+        clientDossierCache.set(params, {
+          character: result.character || null,
+          voiceArtist: result.voiceArtist || null,
+        });
+        if (result.character) setFullChar(result.character);
+        if (result.voiceArtist) setFullStaff(result.voiceArtist);
       })
-      .catch(err => {
-        console.warn('[CastDetailModal] Failed to load dossier:', err);
-      })
+      .catch(() => {})
       .finally(() => {
-        if (isMounted) setLoading(false);
+        if (active) setLoading(false);
       });
 
     return () => {
-      isMounted = false;
+      active = false;
     };
   }, [isOpen, data, isLiveAction]);
 
@@ -252,36 +233,54 @@ export default function CastDetailModal({ isOpen, onClose, data }: CastDetailMod
   const hasVoiceArtist = Boolean(data.voiceActor?.name || fullStaff?.name?.full || isLiveAction);
   const isCharacterView = activeTab === 'character' || !hasVoiceArtist;
 
-  // Character Images & Attributes
-  const charImage = fullChar?.image?.large || fullChar?.image?.medium || data.profileLarge || data.image || '/images/placeholder-no-img.jpg';
+  const charImage =
+    fullChar?.image?.large ||
+    fullChar?.image?.medium ||
+    data.profileLarge ||
+    data.image ||
+    '/images/placeholder-no-img.jpg';
   const charName = fullChar?.name?.full || data.character || data.name;
-  const charNativeName = fullChar?.name?.native;
-  const charRole = data.role || (isLiveAction ? 'Character' : 'Main Character');
-  const charFavorites = fullChar?.favourites ?? (typeof data.popularity === 'number' ? data.popularity : null);
+  const charNative = fullChar?.name?.native;
+  const charRole = data.role || (isLiveAction ? 'Character' : 'Main');
+  const charFavorites =
+    fullChar?.favourites ?? (typeof data.popularity === 'number' ? data.popularity : null);
   const charBirthday = formatBirthday(fullChar?.dateOfBirth);
-  const charAge = fullChar?.age;
-  const charGender = fullChar?.gender;
-  const charBloodType = fullChar?.bloodType;
-  const charParagraphs = cleanAniListDescription(fullChar?.description);
+  const charMeta = [
+    charBirthday,
+    fullChar?.age ? `Age ${fullChar.age}` : null,
+    fullChar?.gender,
+    fullChar?.bloodType ? `Blood ${fullChar.bloodType}` : null,
+  ].filter(Boolean) as string[];
+  const charBio = cleanAniListDescription(fullChar?.description);
   const charMedia = fullChar?.media?.edges || [];
 
-  // Voice Artist / Actor Images & Attributes
-  const vaImage = fullStaff?.image?.large || fullStaff?.image?.medium || (isLiveAction ? (data.profileLarge || data.image) : data.voiceActor?.poster) || '/images/no-avatar.png';
-  const vaName = fullStaff?.name?.full || (isLiveAction ? data.name : data.voiceActor?.name) || 'Voice Artist';
-  const vaNativeName = fullStaff?.name?.native;
-  const vaLanguage = fullStaff?.languageV2 || (isLiveAction ? (data.department || 'Acting') : (data.voiceActor?.language || 'Japanese'));
-  const vaFavorites = fullStaff?.favourites;
-  const vaHometown = fullStaff?.homeTown;
-  const vaAge = fullStaff?.age;
+  const vaImage =
+    fullStaff?.image?.large ||
+    fullStaff?.image?.medium ||
+    (isLiveAction ? data.profileLarge || data.image : data.voiceActor?.poster) ||
+    '/images/no-avatar.png';
+  const vaName =
+    fullStaff?.name?.full ||
+    (isLiveAction ? data.name : data.voiceActor?.name) ||
+    'Voice Artist';
+  const vaNative = fullStaff?.name?.native;
+  const vaLanguage =
+    fullStaff?.languageV2 ||
+    (isLiveAction ? data.department || 'Acting' : data.voiceActor?.language || 'Japanese');
   const vaBirthday = formatBirthday(fullStaff?.dateOfBirth);
-  const vaParagraphs = cleanAniListDescription(fullStaff?.description);
+  const vaMeta = [
+    vaLanguage,
+    vaBirthday,
+    fullStaff?.age ? `Age ${fullStaff.age}` : null,
+    fullStaff?.homeTown,
+  ].filter(Boolean) as string[];
+  const vaBio = cleanAniListDescription(fullStaff?.description);
   const vaRoles = fullStaff?.characters?.edges || [];
 
-  // Handler: Click a character role from the voice actor/actor tab
   const handleSelectRoleCharacter = (edge: any) => {
+    playTapSound();
     const roleChar = edge.node;
     const mediaNodes: MediaNode[] = edge.media || [];
-
     setFullChar({
       id: roleChar.id,
       name: roleChar.name || { full: 'Character' },
@@ -293,535 +292,367 @@ export default function CastDetailModal({ isOpen, onClose, data }: CastDetailMod
       bloodType: roleChar.bloodType,
       favourites: roleChar.favourites,
       media: {
-        edges: mediaNodes.map((m: MediaNode) => ({
-          characterRole: edge.role,
-          node: m
-        }))
-      }
+        edges: mediaNodes.map((m) => ({ characterRole: edge.role, node: m })),
+      },
     });
-
     setActiveTab('character');
 
-    // Fetch complete character bio if available
     if (roleChar.id && !roleChar.description && !isLiveAction) {
       fetch(`/api/anime/character-details?characterId=${roleChar.id}`)
-        .then(r => r.ok ? r.json() : null)
-        .then(res => {
-          if (res?.character) {
-            setFullChar(res.character);
-          }
+        .then((r) => (r.ok ? r.json() : null))
+        .then((res) => {
+          if (res?.character) setFullChar(res.character);
         })
         .catch(() => {});
     }
   };
 
-  // Handler: Click an anime/media card in character view to play immediately
   const handlePlayMedia = (mediaNode: MediaNode) => {
+    playTapSound();
     onClose();
     const mediaId = mediaNode?.id;
     if (!mediaId) return;
-
-    if (isLiveAction || mediaNode.mediaType === 'movie' || mediaNode.mediaType === 'drama' || mediaNode.mediaType === 'tv') {
+    const title = mediaNode.title?.english || mediaNode.title?.romaji || undefined;
+    if (
+      isLiveAction ||
+      mediaNode.mediaType === 'movie' ||
+      mediaNode.mediaType === 'drama' ||
+      mediaNode.mediaType === 'tv'
+    ) {
       const isMovie = mediaNode.mediaType === 'movie' || mediaNode.format === 'MOVIE';
-      if (isMovie) {
-        router.push(`/movies-watch/${mediaId}`);
-      } else {
-        router.push(`/drama-watch/${mediaId}`);
-      }
+      router.push(isMovie ? `/movies-watch/${mediaId}` : `/drama-watch/${mediaId}`);
     } else {
-      router.push(`/watch/${mediaId}`);
+      router.push(getWatchRoute(String(mediaId), undefined, 'anime', title));
     }
   };
 
   return createPortal(
-    <div 
-      id="cast-detail-modal-root"
-      className="fixed inset-0 z-[999999] flex items-end sm:items-center justify-center p-0 sm:p-4 md:p-6 bg-black/85 backdrop-blur-md animate-in fade-in duration-200"
-      onClick={onClose}
-    >
-      <div 
-        className="relative w-full max-w-2xl bg-[#0c0d14] border border-white/10 rounded-t-[28px] sm:rounded-3xl shadow-[0_20px_70px_rgba(0,0,0,0.95)] overflow-hidden flex flex-col max-h-[88dvh] sm:max-h-[82vh] animate-in slide-in-from-bottom-6 sm:zoom-in-95 duration-200"
-        onClick={(e) => e.stopPropagation()}
+    <AnimatePresence>
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={onClose}
+        className="fixed inset-0 z-[100020] flex items-end justify-center bg-black/75 p-0 backdrop-blur-xl sm:items-center sm:p-5 font-sans"
       >
-        {/* Mobile Drag Indicator */}
-        <div className="w-10 h-1 bg-white/20 rounded-full mx-auto mt-2.5 mb-1 sm:hidden shrink-0" />
+        <motion.div
+          initial={{ opacity: 0, y: 24, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 16, scale: 0.96 }}
+          transition={{ duration: 0.24, ease: [0.32, 0.72, 0, 1] }}
+          onClick={(e) => e.stopPropagation()}
+          className="relative flex max-h-[88dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[32px] bg-[#111116]/[0.97] text-white shadow-[0_32px_90px_rgba(0,0,0,0.88)] sm:max-h-[82vh] sm:rounded-[32px]"
+        >
+          {/* Mobile handle */}
+          <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-white/20 sm:hidden" />
 
-        {/* Ambient Top Glow */}
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-64 h-24 bg-primary/15 blur-3xl rounded-full pointer-events-none" />
-
-        {/* Header Bar: Clean & Minimal Segment Tabs + Close Button */}
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 pt-3 sm:pt-5 pb-3 border-b border-white/[0.06] relative z-10 shrink-0">
-          {hasVoiceArtist ? (
-            <div className="flex items-center p-1 rounded-2xl bg-white/[0.04] border border-white/10 shadow-inner">
-              <button
-                type="button"
-                onClick={() => setActiveTab('character')}
-                className={cn(
-                  "flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-black tracking-wider uppercase transition-all duration-200",
-                  isCharacterView
-                    ? "bg-white/15 text-white shadow-sm border border-white/10"
-                    : "text-zinc-400 hover:text-white"
-                )}
-              >
-                <User size={13} className={isCharacterView ? "text-primary-400" : "text-zinc-500"} />
-                <span>Character</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('voiceArtist')}
-                className={cn(
-                  "flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-black tracking-wider uppercase transition-all duration-200",
-                  !isCharacterView
-                    ? "bg-white/15 text-white shadow-sm border border-white/10"
-                    : "text-zinc-400 hover:text-white"
-                )}
-              >
-                {isLiveAction ? (
-                  <Clapperboard size={13} className={!isCharacterView ? "text-cyan-400" : "text-zinc-500"} />
-                ) : (
-                  <Mic size={13} className={!isCharacterView ? "text-purple-400" : "text-zinc-500"} />
-                )}
-                <span>{isLiveAction ? 'Actor' : 'Voice Artist'}</span>
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <div className="p-1.5 rounded-xl bg-primary/10 text-primary-400 border border-primary/20">
-                <User size={14} />
-              </div>
-              <span className="text-[11px] font-black uppercase tracking-widest text-zinc-300 font-lemon">
-                {isLiveAction ? 'Cast Profile' : 'Character Profile'}
-              </span>
-            </div>
-          )}
-
-          {/* Close Button */}
-          <button
-            onClick={onClose}
-            className="p-2 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-400 hover:text-white transition-all active:scale-90"
-            aria-label="Close modal"
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        {/* Scrollable Content Area */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-4 sm:px-6 py-4 flex flex-col gap-4 sm:gap-5 relative z-10">
-
-          {/* ═══════════════════════════════════════════════════ */}
-          {/* TAB 1: CHARACTER VIEW                               */}
-          {/* ═══════════════════════════════════════════════════ */}
-          {isCharacterView && (
-            <div className="flex flex-col gap-4 sm:gap-5 animate-in fade-in duration-150">
-              {/* Profile Top Row: Responsive horizontal layout */}
-              <div className="flex items-start gap-3.5 sm:gap-5">
-                {/* Character Portrait */}
-                <div className="relative shrink-0 w-24 h-32 sm:w-36 sm:h-48 rounded-xl sm:rounded-2xl overflow-hidden border border-white/15 bg-zinc-900 shadow-2xl group">
-                  <img 
-                    src={charImage} 
-                    alt={charName} 
-                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                    onError={(e) => { e.currentTarget.src = '/images/placeholder-no-img.jpg'; }}
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
-                </div>
-
-                {/* Identity & Metadata */}
-                <div className="flex-1 flex flex-col items-start text-left gap-1 sm:gap-1.5 min-w-0">
-                  <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                    <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-primary/20 text-primary-300 border border-primary/30">
-                      {charRole}
-                    </span>
-                    {charFavorites !== null && charFavorites !== undefined && (
-                      <span className="text-[9px] font-bold text-amber-400 flex items-center gap-1 bg-amber-400/10 border border-amber-400/20 px-2 py-0.5 rounded-full">
-                        <Star size={10} fill="currentColor" />
-                        <span>{charFavorites.toLocaleString()}</span>
-                      </span>
-                    )}
-                  </div>
-
-                  <h3 className="text-base sm:text-2xl font-black text-white font-lemon leading-tight mt-0.5 line-clamp-2 sm:line-clamp-none">
-                    {charName}
-                  </h3>
-
-                  {charNativeName && (
-                    <p className="text-xs text-zinc-400 font-medium tracking-wide">
-                      {charNativeName}
-                    </p>
+          {/* Header Bar */}
+          <div className="flex shrink-0 items-center justify-between gap-3 px-5 pb-3 pt-4 sm:px-6 sm:pt-5">
+            {hasVoiceArtist ? (
+              <div className="flex items-center gap-0.5 rounded-full bg-white/[0.06] p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTapSound();
+                    setActiveTab('character');
+                  }}
+                  className={cn(
+                    'flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] font-semibold transition-colors cursor-pointer',
+                    isCharacterView
+                      ? 'bg-white text-[#09090b]'
+                      : 'text-white/62 hover:text-white'
                   )}
+                >
+                  <KagemiIcon name="user" size={14} active={isCharacterView} />
+                  <span>Character</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTapSound();
+                    setActiveTab('voiceArtist');
+                  }}
+                  className={cn(
+                    'flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] font-semibold transition-colors cursor-pointer',
+                    !isCharacterView
+                      ? 'bg-white text-[#09090b]'
+                      : 'text-white/62 hover:text-white'
+                  )}
+                >
+                  <KagemiIcon name="mic" size={14} active={!isCharacterView} />
+                  <span>{isLiveAction ? 'Actor' : 'Voice Artist'}</span>
+                </button>
+              </div>
+            ) : (
+              <span className="text-[15px] font-semibold text-white">Character Profile</span>
+            )}
 
-                  {/* Character Quick Attributes Pills */}
-                  <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 mt-1">
-                    {charBirthday && (
-                      <span className="text-[9px] sm:text-[10px] font-medium text-zinc-300 bg-white/[0.04] border border-white/[0.08] px-2 py-0.5 rounded-lg flex items-center gap-1">
-                        <Calendar size={10} className="text-zinc-500" /> {charBirthday}
-                      </span>
-                    )}
-                    {charAge && (
-                      <span className="text-[9px] sm:text-[10px] font-medium text-zinc-300 bg-white/[0.04] border border-white/[0.08] px-2 py-0.5 rounded-lg">
-                        Age: {charAge}
-                      </span>
-                    )}
-                    {charGender && (
-                      <span className="text-[9px] sm:text-[10px] font-medium text-zinc-300 bg-white/[0.04] border border-white/[0.08] px-2 py-0.5 rounded-lg">
-                        {charGender}
-                      </span>
-                    )}
-                    {charBloodType && (
-                      <span className="text-[9px] sm:text-[10px] font-medium text-zinc-300 bg-white/[0.04] border border-white/[0.08] px-2 py-0.5 rounded-lg">
-                        Blood: {charBloodType}
-                      </span>
-                    )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close modal"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.07] text-white/75 transition-colors hover:bg-white/[0.15] hover:text-white cursor-pointer"
+            >
+              <KagemiIcon name="close" size={16} />
+            </button>
+          </div>
+
+          {/* Scrollable Body */}
+          <div className="custom-scrollbar flex-1 space-y-6 overflow-y-auto px-5 pb-6 pt-2 sm:px-6">
+            {isCharacterView ? (
+              <>
+                {/* Character Identity Row */}
+                <div className="flex items-start gap-4 sm:gap-5">
+                  <div className="h-36 w-28 shrink-0 overflow-hidden rounded-[20px] bg-white/[0.05] shadow-[0_18px_44px_rgba(0,0,0,0.6)] sm:h-48 sm:w-36">
+                    <img
+                      src={charImage}
+                      alt={charName}
+                      className="h-full w-full object-cover"
+                      onError={(e) => {
+                        e.currentTarget.src = '/images/placeholder-no-img.jpg';
+                      }}
+                    />
                   </div>
 
-                  {/* Voice Artist / Actor Quick Connect Card */}
-                  {vaName && (
-                    <div 
-                      onClick={() => setActiveTab('voiceArtist')}
-                      className="cursor-pointer w-full mt-2 p-2 sm:p-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] hover:border-purple-500/40 transition-all flex items-center justify-between gap-2.5 group"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-7 h-9 sm:w-8 sm:h-10 rounded-lg overflow-hidden shrink-0 border border-white/10 bg-zinc-900">
-                          <img 
-                            src={vaImage} 
+                  <div className="flex min-w-0 flex-1 flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px] font-medium text-white/58">
+                      <span className="font-semibold capitalize text-white/90">{charRole}</span>
+                      {charFavorites !== null && charFavorites !== undefined && charFavorites > 0 && (
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#f3e6cc] tabular-nums">
+                          ·
+                          <KagemiIcon name="star" size={12} active className="text-[#f3e6cc]" />
+                          <span>{charFavorites.toLocaleString()}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <h2 className="pb-0.5 text-[22px] sm:text-[28px] font-semibold leading-[1.12] tracking-tight text-white">
+                      {charName}
+                    </h2>
+                    {charNative && (
+                      <p className="-mt-1 text-[13.5px] text-white/46">{charNative}</p>
+                    )}
+
+                    {charMeta.length > 0 && (
+                      <p className="text-[13px] text-white/55">{charMeta.join(' · ')}</p>
+                    )}
+
+                    {hasVoiceArtist && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playTapSound();
+                          setActiveTab('voiceArtist');
+                        }}
+                        className="group mt-2 flex w-full items-center justify-between gap-3 rounded-[20px] bg-white/[0.055] p-2.5 text-left transition-colors hover:bg-white/[0.1] cursor-pointer"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <img
+                            src={vaImage}
                             alt={vaName}
-                            className="w-full h-full object-cover"
-                            onError={(e) => { e.currentTarget.src = '/images/no-avatar.png'; }}
+                            className="h-11 w-11 shrink-0 rounded-full object-cover bg-white/[0.08]"
+                            onError={(e) => {
+                              e.currentTarget.src = '/images/no-avatar.png';
+                            }}
                           />
-                        </div>
-                        <div className="min-w-0 text-left">
-                          <span className="text-[8px] sm:text-[9px] uppercase font-bold text-zinc-400 tracking-wider flex items-center gap-1">
-                            {isLiveAction ? (
-                              <><Clapperboard size={9} className="text-cyan-400" /> Portrayed by</>
-                            ) : (
-                              <><Mic size={9} className="text-purple-400" /> Voiced by ({data.voiceActor?.language || 'Japanese'})</>
-                            )}
-                          </span>
-                          <h4 className="text-[11px] sm:text-xs font-black text-white truncate group-hover:text-purple-300 transition-colors">
-                            {vaName}
-                          </h4>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1 text-[9px] sm:text-[10px] font-bold text-zinc-400 group-hover:text-purple-300 transition-colors pr-1 shrink-0">
-                        <span className="hidden sm:inline">{isLiveAction ? 'Actor Profile' : 'Artist Profile'}</span>
-                        <ArrowRight size={12} className="group-hover:translate-x-0.5 transition-transform" />
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Biography Section */}
-              <div className="flex flex-col gap-2 pt-2 border-t border-white/[0.06]">
-                <h4 className="text-[11px] font-black text-zinc-400 uppercase tracking-widest font-lemon flex items-center gap-1.5">
-                  <User size={13} className="text-primary-500" />
-                  <span>{isLiveAction ? 'Cast Dossier & Biography' : 'Character Dossier & Lore'}</span>
-                </h4>
-
-                {loading && !fullChar?.description ? (
-                  <div className="flex items-center gap-2 py-3 text-xs text-zinc-500">
-                    <Loader2 size={14} className="animate-spin text-primary-500" />
-                    <span>{isLiveAction ? 'Loading cast archive...' : 'Loading character archive...'}</span>
-                  </div>
-                ) : charParagraphs.length > 0 ? (
-                  <div className="text-xs sm:text-sm text-zinc-300 leading-relaxed font-sans space-y-2">
-                    {charParagraphs.map((paragraph, idx) => (
-                      <p key={idx}>{paragraph}</p>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-zinc-500 italic py-1">
-                    {isLiveAction ? 'No detailed cast biography registered in the archives.' : 'No detailed character biography registered in the archives.'}
-                  </p>
-                )}
-              </div>
-
-              {/* Featured Anime / Media Appearances (CLICKABLE TO PLAY) */}
-              {charMedia.length > 0 && (
-                <div className="flex flex-col gap-2.5 pt-2 border-t border-white/[0.06]">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-[11px] font-black text-zinc-400 uppercase tracking-widest font-lemon flex items-center gap-1.5">
-                      <Film size={13} className="text-primary-500" />
-                      <span>{isLiveAction ? 'Media Appearances (Click to Play)' : 'Anime Appearances (Click to Play)'}</span>
-                    </h4>
-                    <span className="text-[9px] text-zinc-500 font-bold uppercase tracking-wider">
-                      {charMedia.length} Titles
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {charMedia.slice(0, 8).map((item, idx) => {
-                      const anime = item.node;
-                      const titleStr = anime?.title?.english || anime?.title?.romaji || 'Watch Title';
-                      const coverImg = anime?.coverImage?.large || anime?.coverImage?.medium || '/images/placeholder-no-img.jpg';
-                      const year = anime?.startDate?.year;
-
-                      return (
-                        <div 
-                          key={anime?.id || idx}
-                          onClick={() => handlePlayMedia(anime)}
-                          className="cursor-pointer flex items-center justify-between gap-2.5 p-2 rounded-xl bg-white/[0.02] hover:bg-primary-500/10 border border-white/[0.06] hover:border-primary-500/30 transition-all duration-200 group active:scale-[0.98]"
-                          title={`Play ${titleStr}`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-9 h-12 rounded-lg overflow-hidden shrink-0 bg-zinc-900 border border-white/10 relative shadow-sm">
-                              <img 
-                                src={coverImg} 
-                                alt={titleStr}
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                onError={(e) => { e.currentTarget.src = '/images/placeholder-no-img.jpg'; }}
-                              />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <h5 className="text-[11px] font-bold text-white group-hover:text-primary-300 transition-colors truncate leading-snug" title={titleStr}>
-                                {titleStr}
-                              </h5>
-                              <div className="flex items-center gap-2 mt-0.5">
-                                <span className="text-[9px] text-zinc-400 font-medium">
-                                  {year || anime?.format || 'Series'}
-                                </span>
-                                {item.characterRole && (
-                                  <span className="text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded bg-white/[0.04] text-zinc-400">
-                                    {item.characterRole}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="shrink-0 flex items-center justify-center w-7 h-7 rounded-lg bg-primary-500/20 group-hover:bg-primary-500 text-primary-400 group-hover:text-white border border-primary-500/30 transition-all shadow-sm">
-                            <Play size={12} fill="currentColor" className="ml-0.5" />
+                          <div className="min-w-0">
+                            <span className="block text-[11.5px] text-white/45">
+                              Voiced by · {vaLanguage}
+                            </span>
+                            <span className="block truncate text-[14px] font-semibold text-white">
+                              {vaName}
+                            </span>
                           </div>
                         </div>
-                      );
-                    })}
+                        <KagemiIcon
+                          name="chevron-right"
+                          size={16}
+                          className="shrink-0 text-white/35 transition-transform group-hover:translate-x-0.5 group-hover:text-white"
+                        />
+                      </button>
+                    )}
                   </div>
                 </div>
-              )}
-            </div>
-          )}
 
-          {/* ═══════════════════════════════════════════════════ */}
-          {/* TAB 2: VOICE ARTIST / ACTOR VIEW                    */}
-          {/* ═══════════════════════════════════════════════════ */}
-          {!isCharacterView && (
-            <div className="flex flex-col gap-4 sm:gap-5 animate-in fade-in duration-150">
-              {/* Voice Artist / Actor Top Row */}
-              <div className="flex items-start gap-3.5 sm:gap-5">
-                {/* Portrait */}
-                <div className="relative shrink-0 w-24 h-32 sm:w-36 sm:h-48 rounded-xl sm:rounded-2xl overflow-hidden border border-white/15 bg-zinc-900 shadow-2xl group">
-                  <img 
-                    src={vaImage} 
-                    alt={vaName} 
-                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                    onError={(e) => { e.currentTarget.src = '/images/no-avatar.png'; }}
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
-                </div>
-
-                {/* Identity & Metadata */}
-                <div className="flex-1 flex flex-col items-start text-left gap-1 sm:gap-1.5 min-w-0">
-                  <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                    <span className={cn(
-                      "text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full border",
-                      isLiveAction 
-                        ? "bg-cyan-500/20 text-cyan-300 border-cyan-500/30"
-                        : "bg-purple-500/20 text-purple-300 border-purple-500/30"
-                    )}>
-                      {isLiveAction ? `${vaLanguage}` : `${vaLanguage} Voice Actor`}
-                    </span>
-                    {vaFavorites !== null && vaFavorites !== undefined && (
-                      <span className="text-[9px] font-bold text-purple-300 flex items-center gap-1 bg-purple-500/10 border border-purple-500/20 px-2 py-0.5 rounded-full">
-                        <Heart size={10} fill="currentColor" />
-                        <span>{vaFavorites.toLocaleString()}</span>
-                      </span>
-                    )}
-                  </div>
-
-                  <h3 className="text-base sm:text-2xl font-black text-white font-lemon leading-tight mt-0.5 line-clamp-2 sm:line-clamp-none">
-                    {vaName}
-                  </h3>
-
-                  {vaNativeName && (
-                    <p className="text-xs text-zinc-400 font-medium tracking-wide">
-                      {vaNativeName}
-                    </p>
-                  )}
-
-                  {/* Staff Quick Attributes */}
-                  <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 mt-1">
-                    {vaBirthday && (
-                      <span className="text-[9px] sm:text-[10px] font-medium text-zinc-300 bg-white/[0.04] border border-white/[0.08] px-2 py-0.5 rounded-lg flex items-center gap-1">
-                        <Calendar size={10} className="text-zinc-500" /> {vaBirthday}
-                      </span>
-                    )}
-                    {vaHometown && (
-                      <span className="text-[9px] sm:text-[10px] font-medium text-zinc-300 bg-white/[0.04] border border-white/[0.08] px-2 py-0.5 rounded-lg flex items-center gap-1">
-                        <MapPin size={10} className="text-zinc-500" /> {vaHometown}
-                      </span>
-                    )}
-                    {vaAge && (
-                      <span className="text-[9px] sm:text-[10px] font-medium text-zinc-300 bg-white/[0.04] border border-white/[0.08] px-2 py-0.5 rounded-lg">
-                        Age: {vaAge}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Character Back-Link Card */}
-                  {charName && (
-                    <div 
-                      onClick={() => setActiveTab('character')}
-                      className="cursor-pointer w-full mt-2 p-2 sm:p-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] hover:border-primary-500/40 transition-all flex items-center justify-between gap-2.5 group"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-7 h-9 sm:w-8 sm:h-10 rounded-lg overflow-hidden shrink-0 border border-white/10 bg-zinc-900">
-                          <img 
-                            src={charImage} 
-                            alt={charName}
-                            className="w-full h-full object-cover"
-                            onError={(e) => { e.currentTarget.src = '/images/placeholder-no-img.jpg'; }}
-                          />
-                        </div>
-                        <div className="min-w-0 text-left">
-                          <span className="text-[8px] sm:text-[9px] uppercase font-bold text-zinc-400 tracking-wider flex items-center gap-1">
-                            {isLiveAction ? (
-                              <><Clapperboard size={9} className="text-primary-400" /> Currently Playing</>
-                            ) : (
-                              <><Mic size={9} className="text-primary-400" /> Currently Voicing</>
-                            )}
-                          </span>
-                          <h4 className="text-[11px] sm:text-xs font-black text-white truncate group-hover:text-primary-300 transition-colors">
-                            {charName}
-                          </h4>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1 text-[9px] sm:text-[10px] font-bold text-zinc-400 group-hover:text-primary-300 transition-colors pr-1 shrink-0">
-                        <ArrowLeft size={12} className="group-hover:-translate-x-0.5 transition-transform" />
-                        <span className="hidden sm:inline">Back to Character</span>
-                      </div>
+                {/* Bio */}
+                {loading && charBio.length === 0 ? (
+                  <p className="text-[13.5px] text-white/42">Loading profile...</p>
+                ) : charBio.length > 0 ? (
+                  <div className="space-y-2.5">
+                    <h3 className="text-[15px] font-semibold text-white">About</h3>
+                    <div className="space-y-2 text-[14px] leading-relaxed text-white/70">
+                      {charBio.slice(0, 4).map((p, i) => (
+                        <p key={i}>{p}</p>
+                      ))}
                     </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Biography Section */}
-              <div className="flex flex-col gap-2 pt-2 border-t border-white/[0.06]">
-                <h4 className="text-[11px] font-black text-zinc-400 uppercase tracking-widest font-lemon flex items-center gap-1.5">
-                  {isLiveAction ? <Clapperboard size={13} className="text-cyan-400" /> : <Mic size={13} className="text-purple-400" />}
-                  <span>Biography & Background</span>
-                </h4>
-
-                {loading && !fullStaff?.description ? (
-                  <div className="flex items-center gap-2 py-3 text-xs text-zinc-500">
-                    <Loader2 size={14} className={cn("animate-spin", isLiveAction ? "text-cyan-400" : "text-purple-400")} />
-                    <span>Loading profile archive...</span>
-                  </div>
-                ) : vaParagraphs.length > 0 ? (
-                  <div className="text-xs sm:text-sm text-zinc-300 leading-relaxed font-sans space-y-2">
-                    {vaParagraphs.map((paragraph, idx) => (
-                      <p key={idx}>{paragraph}</p>
-                    ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-zinc-500 italic py-1">
-                    No detailed biographical background available.
+                  <p className="text-[13.5px] text-white/42">
+                    No biography listed for this character yet.
                   </p>
                 )}
-              </div>
 
-              {/* Roles Section with ANIME / TITLE NAMES & CLICKABLE DRILL-DOWN */}
-              {vaRoles.length > 0 && (
-                <div className="flex flex-col gap-2.5 pt-2 border-t border-white/[0.06]">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-[11px] font-black text-zinc-400 uppercase tracking-widest font-lemon flex items-center gap-1.5">
-                      <Star size={13} className={isLiveAction ? "text-cyan-400" : "text-purple-400"} />
-                      <span>{isLiveAction ? 'Notable Roles & Filmography' : 'Other Legendary Roles'}</span>
-                    </h4>
-                    <span className="text-[9px] text-zinc-500 font-bold uppercase tracking-wider">
-                      Click to View Character
-                    </span>
+                {/* Appearances */}
+                {charMedia.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-[15px] font-semibold text-white">Appearances</h3>
+                      <span className="text-[12.5px] font-medium text-white/42 tabular-nums">
+                        {charMedia.length}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {charMedia.slice(0, 8).map((edge, idx) => {
+                        const node = edge.node;
+                        const t =
+                          node.title?.english || node.title?.romaji || node.title?.native || 'Title';
+                        const img =
+                          node.coverImage?.large ||
+                          node.coverImage?.medium ||
+                          '/images/no-poster.png';
+                        return (
+                          <button
+                            key={`${node.id}-${idx}`}
+                            type="button"
+                            onClick={() => handlePlayMedia(node)}
+                            className="group flex items-center gap-3 rounded-[20px] bg-white/[0.045] p-2.5 text-left transition-colors hover:bg-white/[0.1] cursor-pointer"
+                          >
+                            <img
+                              src={img}
+                              alt={t}
+                              className="h-14 w-10 shrink-0 rounded-[12px] object-cover bg-white/[0.06]"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-[13.5px] font-semibold text-white">
+                                {t}
+                              </p>
+                              <p className="mt-0.5 truncate text-[12px] text-white/45">
+                                {[node.startDate?.year, edge.characterRole?.toLowerCase()]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </p>
+                            </div>
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-white transition-colors group-hover:bg-white group-hover:text-[#09090b]">
+                              <KagemiIcon name="play" size={12} active />
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                {/* Voice Artist Identity Row */}
+                <div className="flex items-start gap-4 sm:gap-5">
+                  <div className="h-36 w-28 shrink-0 overflow-hidden rounded-[20px] bg-white/[0.05] shadow-[0_18px_44px_rgba(0,0,0,0.6)] sm:h-48 sm:w-36">
+                    <img
+                      src={vaImage}
+                      alt={vaName}
+                      className="h-full w-full object-cover"
+                      onError={(e) => {
+                        e.currentTarget.src = '/images/no-avatar.png';
+                      }}
+                    />
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {vaRoles.slice(0, 10).map((edge, idx) => {
-                      const roleChar = edge.node;
-                      const roleName = roleChar.name?.full || 'Character';
-                      const roleImg = roleChar.image?.medium || roleChar.image?.large || '/images/placeholder-no-img.jpg';
-                      const primaryMedia = edge.media?.[0];
-                      const animeTitle = primaryMedia?.title?.english || primaryMedia?.title?.romaji || null;
+                  <div className="flex min-w-0 flex-1 flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-x-2.5 text-[12.5px] font-medium text-white/58">
+                      <span className="font-semibold text-white/90">
+                        {isLiveAction ? 'Actor' : 'Voice Artist'}
+                      </span>
+                      {fullStaff?.favourites ? (
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#f3e6cc] tabular-nums">
+                          ·
+                          <KagemiIcon name="star" size={12} active className="text-[#f3e6cc]" />
+                          <span>{fullStaff.favourites.toLocaleString()}</span>
+                        </span>
+                      ) : null}
+                    </div>
 
-                      return (
-                        <div 
-                          key={roleChar.id || idx}
-                          onClick={() => handleSelectRoleCharacter(edge)}
-                          className="cursor-pointer flex items-center justify-between gap-2.5 p-2 rounded-xl bg-white/[0.02] hover:bg-white/[0.07] border border-white/[0.06] hover:border-primary-500/30 transition-all duration-200 group active:scale-[0.98]"
-                          title={`View ${roleName} details`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-10 h-13 rounded-lg overflow-hidden shrink-0 bg-zinc-900 border border-white/5 relative">
-                              <img 
-                                src={roleImg} 
-                                alt={roleName}
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                onError={(e) => { e.currentTarget.src = '/images/placeholder-no-img.jpg'; }}
-                              />
-                            </div>
+                    <h2 className="pb-0.5 text-[22px] sm:text-[28px] font-semibold leading-[1.12] tracking-tight text-white">
+                      {vaName}
+                    </h2>
+                    {vaNative && (
+                      <p className="-mt-1 text-[13.5px] text-white/46">{vaNative}</p>
+                    )}
+                    {vaMeta.length > 0 && (
+                      <p className="text-[13px] text-white/55">{vaMeta.join(' · ')}</p>
+                    )}
+                  </div>
+                </div>
+
+                {loading && vaBio.length === 0 ? (
+                  <p className="text-[13.5px] text-white/42">Loading biography...</p>
+                ) : vaBio.length > 0 ? (
+                  <div className="space-y-2.5">
+                    <h3 className="text-[15px] font-semibold text-white">About</h3>
+                    <div className="space-y-2 text-[14px] leading-relaxed text-white/70">
+                      {vaBio.slice(0, 4).map((p, i) => (
+                        <p key={i}>{p}</p>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                {vaRoles.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-[15px] font-semibold text-white">Notable Roles</h3>
+                      <span className="text-[12.5px] font-medium text-white/42 tabular-nums">
+                        {vaRoles.length}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {vaRoles.slice(0, 10).map((edge, idx) => {
+                        const rc = edge.node;
+                        const rcImg =
+                          rc.image?.large || rc.image?.medium || '/images/placeholder-no-img.jpg';
+                        const show = edge.media?.[0];
+                        const showTitle =
+                          show?.title?.english || show?.title?.romaji || '';
+                        return (
+                          <button
+                            key={`${rc.id}-${idx}`}
+                            type="button"
+                            onClick={() => handleSelectRoleCharacter(edge)}
+                            className="group flex items-center gap-3 rounded-[20px] bg-white/[0.045] p-2.5 text-left transition-colors hover:bg-white/[0.1] cursor-pointer"
+                          >
+                            <img
+                              src={rcImg}
+                              alt={rc.name.full}
+                              className="h-14 w-10 shrink-0 rounded-[12px] object-cover bg-white/[0.06]"
+                            />
                             <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <h5 className="text-[11px] font-bold text-white group-hover:text-primary-300 transition-colors truncate leading-tight" title={roleName}>
-                                  {roleName}
-                                </h5>
-                                {edge.role && (
-                                  <span className="text-[8px] font-bold text-zinc-400 uppercase tracking-wider px-1.5 py-0.2 rounded bg-white/[0.04]">
-                                    {edge.role}
-                                  </span>
-                                )}
-                              </div>
-
-                              {/* Prominent Anime / Media Title Display */}
-                              {animeTitle && (
-                                <div className="flex items-center gap-1 text-[9px] sm:text-[10px] text-primary-400 font-semibold truncate mt-0.5">
-                                  <Film size={10} className="shrink-0 text-primary-400/80" />
-                                  <span className="truncate" title={animeTitle}>
-                                    {animeTitle}
-                                  </span>
-                                </div>
+                              <p className="truncate text-[13.5px] font-semibold text-white">
+                                {rc.name.full}
+                              </p>
+                              {showTitle && (
+                                <p className="mt-0.5 truncate text-[12px] text-white/45">
+                                  {showTitle}
+                                </p>
                               )}
                             </div>
-                          </div>
-
-                          <div className="shrink-0 flex items-center gap-1 text-[10px] text-zinc-500 group-hover:text-primary-400 transition-colors pr-1">
-                            <span className="hidden sm:inline text-[9px] font-bold uppercase tracking-wider">Details</span>
-                            <ArrowRight size={12} className="group-hover:translate-x-0.5 transition-transform" />
-                          </div>
-                        </div>
-                      );
-                    })}
+                            <KagemiIcon
+                              name="chevron-right"
+                              size={15}
+                              className="shrink-0 text-white/30 group-hover:text-white"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
-          )}
-
-        </div>
-
-        {/* Minimal Footer */}
-        <div className="px-4 sm:px-6 py-3 border-t border-white/[0.06] bg-[#0c0d14]/90 backdrop-blur-md flex items-center justify-between text-zinc-500 text-[10px] relative z-10 shrink-0">
-          <span className="hidden sm:inline">Press ESC to dismiss dossier</span>
-          <button
-            onClick={onClose}
-            className="w-full sm:w-auto px-5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs uppercase tracking-wider transition-all active:scale-95 border border-white/10"
-          >
-            Close
-          </button>
-        </div>
-
-      </div>
-    </div>,
+                )}
+              </>
+            )}
+          </div>
+        </motion.div>
+      </motion.div>
+    </AnimatePresence>,
     document.body
   );
 }
-

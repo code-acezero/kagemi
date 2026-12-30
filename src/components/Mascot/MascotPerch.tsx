@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import PageMascot, { MascotReaction } from './PageMascot';
+import PageMascot, { MascotReaction, PetFinish } from './PageMascot';
 import { cn } from '@/lib/utils';
 import { recordDailyTaskProgress } from '@/lib/dailyTasks';
 
@@ -17,20 +17,6 @@ export interface MascotCharacter {
 
 export const MASCOT_ROSTER: MascotCharacter[] = [
   {
-    id: 'fox',
-    name: 'Kitsune',
-    title: 'Shadow Spirit',
-    icon: '🦊',
-    supportedStyles: ['color', 'pixel', 'ink', 'sketch', 'riso', 'paper'],
-    quotes: [
-      "I am Atomic... kitsune edition!",
-      "Spotted your cursor! Whatcha watching?",
-      "Shadow Garden's fluffiest agent!",
-      "Boop received! +50 Shadow Mana!",
-      "Nine tails, zero regrets!",
-    ],
-  },
-  {
     id: 'cat',
     name: 'Kage',
     title: 'Shadow Familiar',
@@ -41,6 +27,31 @@ export const MASCOT_ROSTER: MascotCharacter[] = [
       "Purr... poking me won't pause the video!",
       "Master, your next episode awaits!",
       "Kage bunshin no jutsu!",
+    ],
+  },
+  {
+    id: 'panda',
+    name: 'Bao',
+    title: 'Zen Master',
+    icon: '🐼',
+    quotes: [
+      "Zen mode engaged... chill and watch.",
+      "Bamboo snacks ready for the season finale!",
+      "Slow down, traveler. Breathe and enjoy.",
+      "Big soft hugs from the shadows!",
+    ],
+  },
+  {
+    id: 'fox',
+    name: 'Kitsune',
+    title: 'Shadow Spirit',
+    icon: 'F',
+    supportedStyles: ['color', 'ink', 'sketch', 'riso', 'paper'],
+    quotes: [
+      "Spotted your cursor.",
+      "Shadow Garden's fluffiest agent.",
+      "Boop received.",
+      "Nine tails, zero regrets.",
     ],
   },
   {
@@ -83,18 +94,6 @@ export const MASCOT_ROSTER: MascotCharacter[] = [
     ],
   },
   {
-    id: 'panda',
-    name: 'Bao',
-    title: 'Zen Master',
-    icon: '🐼',
-    quotes: [
-      "Zen mode engaged... chill and watch.",
-      "Bamboo snacks ready for the season finale!",
-      "Slow down, traveler. Breathe and enjoy.",
-      "Big soft hugs from the shadows!",
-    ],
-  },
-  {
     id: 'frog',
     name: 'Shinobi',
     title: 'Ninja Amphibian',
@@ -120,13 +119,16 @@ export const MASCOT_ROSTER: MascotCharacter[] = [
   },
 ];
 
-export const STYLE_OPTIONS = [
-  { id: 'color', label: 'Vibrant Color', suffix: '' },
-  { id: 'pixel', label: 'Retro Pixel', suffix: '-pixel' },
-  { id: 'ink', label: 'Manga Ink', suffix: '-ink' },
-  { id: 'sketch', label: 'Storyboard Sketch', suffix: '-sketch' },
-  { id: 'riso', label: 'Two-Tone Riso', suffix: '-riso' },
-  { id: 'paper', label: 'Paper Craft', suffix: '-paper' },
+export const STYLE_OPTIONS: { id: string; label: string; suffix: string; finish?: PetFinish }[] = [
+  { id: 'noir', label: 'Noir Mint', suffix: '', finish: 'noir' },
+  { id: 'carbon', label: 'Soft Muted', suffix: '', finish: 'carbon' },
+  { id: 'mint', label: 'Mint Aura', suffix: '', finish: 'mint' },
+  { id: 'ivory', label: 'Warm Frost', suffix: '', finish: 'ivory' },
+  { id: 'color', label: 'Original Color', suffix: '', finish: 'original' },
+  { id: 'ink', label: 'Manga Ink', suffix: '-ink', finish: 'original' },
+  { id: 'sketch', label: 'Sketch', suffix: '-sketch', finish: 'original' },
+  { id: 'riso', label: 'Two-Tone Riso', suffix: '-riso', finish: 'original' },
+  { id: 'paper', label: 'Paper Craft', suffix: '-paper', finish: 'original' },
 ];
 
 export interface MascotConfig {
@@ -137,8 +139,8 @@ export interface MascotConfig {
 }
 
 export const DEFAULT_CONFIG: MascotConfig = {
-  characterId: 'fox',
-  styleId: 'color',
+  characterId: 'cat',
+  styleId: 'noir',
   soundEnabled: true,
   hidden: false,
 };
@@ -210,24 +212,27 @@ export const MascotPerch: React.FC<{
     return MASCOT_ROSTER.find((c) => c.id === charId) || MASCOT_ROSTER[0];
   }, [overrideCharacterId, config.characterId]);
 
-  // Compute sprite sheet paths
+  // Compute finish palette + sprite sheet paths
+  const activeStyle = useMemo(
+    () => STYLE_OPTIONS.find((s) => s.id === config.styleId) || STYLE_OPTIONS[0],
+    [config.styleId]
+  );
+
+  const finish: PetFinish = activeStyle.finish || 'noir';
+
   const { directionsPath, reactionsPath } = useMemo(() => {
     const char = currentCharacter;
     let filePrefix = char.id;
 
-    // Apply style if supported
-    if (char.supportedStyles && char.supportedStyles.includes(config.styleId)) {
-      const styleMeta = STYLE_OPTIONS.find((s) => s.id === config.styleId);
-      if (styleMeta && styleMeta.suffix) {
-        filePrefix = `${char.id}${styleMeta.suffix}`;
-      }
+    if (char.supportedStyles && char.supportedStyles.includes(config.styleId) && activeStyle.suffix) {
+      filePrefix = `${char.id}${activeStyle.suffix}`;
     }
 
     return {
       directionsPath: `/mascots/${filePrefix}-directions.webp`,
       reactionsPath: `/mascots/${filePrefix}-reactions.webp`,
     };
-  }, [currentCharacter, config.styleId]);
+  }, [currentCharacter, config.styleId, activeStyle]);
 
   // Say something cute in the speech bubble
   const triggerSpeech = (customText?: string) => {
@@ -255,11 +260,11 @@ export const MascotPerch: React.FC<{
     } catch (_) {}
 
     if (info.isDizzy) {
-      triggerSpeech("Woah... dizzy! @~@ (too fast!)");
+      triggerSpeech("Whoa, dizzy now.");
     } else if (info.reaction === 'heart') {
-      triggerSpeech("Heart eyes! You're awesome! ❤️");
+      triggerSpeech("Appreciate you.");
     } else if (info.reaction === 'sparkle') {
-      triggerSpeech("Shadow surge! ✨");
+      triggerSpeech("Mint surge ready.");
     } else {
       triggerSpeech();
     }
@@ -282,21 +287,26 @@ export const MascotPerch: React.FC<{
 
   return (
     <div className={cn("relative pointer-events-auto flex items-center justify-center select-none group shrink-0", className)}>
-      {/* SPEECH BUBBLE (Floats below mascot for guaranteed viewport visibility) */}
+      {/* Clean Borderless Frosted Speech Bubble */}
       <AnimatePresence>
         {!noMessages && speech && (
           <motion.div
-            initial={{ opacity: 0, y: -6, scale: 0.9 }}
+            initial={{ opacity: 0, y: -6, scale: 0.92 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -4, scale: 0.92 }}
-            transition={{ type: "spring", stiffness: 450, damping: 28 }}
+            exit={{ opacity: 0, y: -4, scale: 0.94 }}
+            transition={{ duration: 0.2, ease: [0.32, 0.72, 0, 1] }}
             className="absolute top-full mt-2.5 left-1/2 -translate-x-1/2 z-[120] pointer-events-none whitespace-nowrap"
           >
-            <div className="relative px-3.5 py-1.5 rounded-[22px] bg-[#0c1322] border border-cyan-400/50 shadow-[0_12px_32px_rgba(0,0,0,0.85),inset_0_1px_1px_rgba(255,255,255,0.15)] text-white text-[11px] font-bold tracking-tight flex items-center gap-1.5">
-              <span className="text-cyan-400 font-black">{currentCharacter.icon}</span>
+            <div
+              className="relative px-3.5 py-1.5 rounded-full text-zinc-100 text-[12.5px] font-medium tracking-tight shadow-[0_12px_32px_rgba(0,0,0,0.65)]"
+              style={{
+                backgroundColor: 'rgba(20, 20, 25, 0.78)',
+                backdropFilter: 'blur(20px) saturate(1.4)',
+                WebkitBackdropFilter: 'blur(20px) saturate(1.4)',
+                fontFamily: 'var(--font-m3-display), var(--font-poppins), ui-rounded, sans-serif',
+              }}
+            >
               <span>{speech}</span>
-              {/* Little Speech Bubble Arrow pointing UP */}
-              <div className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-[#0c1322] border-l border-t border-cyan-400/50 rotate-45" />
             </div>
           </motion.div>
         )}
@@ -305,6 +315,7 @@ export const MascotPerch: React.FC<{
       <PageMascot
         directions={directionsPath}
         reactions={reactionsPath}
+        finish={finish}
         size={size || (embedded ? 32 : 40)}
         label={currentCharacter.name}
         enableSound={config.soundEnabled}

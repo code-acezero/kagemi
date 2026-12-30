@@ -277,26 +277,26 @@ export default function PostShareModal({
   const content = (
     <div className="flex-1 overflow-y-auto space-y-4 py-2 pr-1 custom-scrollbar w-full">
       {/* Sleek Preview Card */}
-      <div className="p-3 rounded-2xl bg-black/60 border border-white/10 flex items-center gap-3 shadow-inner">
+      <div className="p-3.5 rounded-[22px] bg-white/[0.045] flex items-center gap-3.5">
         {sharePoster ? (
-          <div className="w-12 h-16 rounded-xl overflow-hidden relative border border-white/10 shrink-0 shadow-md">
+          <div className="w-12 h-16 rounded-[12px] overflow-hidden relative shrink-0">
             <img src={sharePoster} alt="" className="w-full h-full object-cover" />
           </div>
         ) : (
-          <div className="w-10 h-10 rounded-2xl bg-primary-600/30 border border-primary-500/50 flex items-center justify-center text-primary-400 shrink-0">
+          <div className="w-11 h-11 rounded-full bg-[#f3e6cc]/14 flex items-center justify-center text-[#f3e6cc] shrink-0">
             <Share2 size={18} />
           </div>
         )}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-0.5">
-            <span className="text-xs font-black text-white truncate">{shareTitle}</span>
+            <span className="text-[14px] font-semibold text-white truncate">{shareTitle}</span>
             {mediaData?.type && (
-              <span className="px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider bg-primary-600/30 text-primary-300 border border-primary-500/30 shrink-0">
+              <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-medium bg-[#f3e6cc]/14 text-[#f3e6cc] shrink-0">
                 {mediaData.type}
               </span>
             )}
           </div>
-          <p className="text-[11px] text-zinc-400 line-clamp-2 leading-snug">{shareText}</p>
+          <p className="text-[12.5px] text-white/50 line-clamp-2 leading-snug">{shareText}</p>
         </div>
       </div>
 
@@ -304,60 +304,60 @@ export default function PostShareModal({
       <div className="grid grid-cols-2 gap-2.5">
         <button
           onClick={handleNativeShare}
-          className="py-2.5 px-3 rounded-xl bg-primary-600/20 border border-primary-500/40 text-primary-300 hover:bg-primary-600 hover:text-white transition-all font-mono text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+          className="h-10 px-4 rounded-full bg-[#f3e6cc] text-[#161412] hover:bg-[#faf2e1] transition-all text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer"
         >
-          <Share2 size={14} /> Native Share
+          <Share2 size={14} /> Share
         </button>
         <button
           onClick={handleCopyLink}
-          className="py-2.5 px-3 rounded-xl bg-white/5 border border-white/15 text-zinc-200 hover:bg-white/10 transition-all font-mono text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+          className="h-10 px-4 rounded-full bg-white/[0.07] text-white hover:bg-white/[0.13] transition-all text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer"
         >
-          {copied ? <Check size={14} className="text-green-400" /> : <Copy size={14} />}
-          {copied ? 'Copied!' : 'Copy Link'}
+          {copied ? <Check size={14} className="text-[#2dd4bf]" /> : <Copy size={14} />}
+          {copied ? 'Copied' : 'Copy link'}
         </button>
       </div>
 
       {/* Send via Direct Message */}
-      <div className="space-y-2.5 pt-3 border-t border-white/10">
+      <div className="space-y-2.5 pt-2">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-mono font-bold text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
-            <MessageSquare size={13} className="text-primary-500" /> Send via Chat Inbox
+          <span className="text-[12.5px] font-semibold text-white/80 flex items-center gap-1.5">
+            <MessageSquare size={14} className="text-[#f3e6cc]" /> Send in Chat
           </span>
-          <span className="text-[10px] text-zinc-500 font-semibold">
-            {!searchQuery ? 'Recent Chats' : 'User Suggestions'}
+          <span className="text-[11.5px] text-white/40">
+            {!searchQuery ? 'Recent' : 'Results'}
           </span>
         </div>
 
         {/* Search Username Input */}
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/40" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Type @username to search..."
-            className="w-full bg-white/5 border border-white/10 rounded-xl pl-8 pr-8 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-primary-500/50 transition-colors"
+            placeholder="Search @username..."
+            className="h-11 w-full bg-white/[0.055] rounded-full pl-10 pr-9 text-[13px] text-white placeholder-white/38 focus:outline-none focus:bg-white/[0.09] transition-colors"
           />
           {searchQuery && (
-            <button 
+            <button
               onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white p-0.5"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-white/45 hover:text-white p-0.5 cursor-pointer"
             >
-              <X size={12} />
+              <X size={13} />
             </button>
           )}
         </div>
 
         {/* User Suggestions List */}
-        <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1 custom-scrollbar">
+        <div className="max-h-48 overflow-y-auto space-y-1 pr-1 custom-scrollbar">
           {loadingUsers ? (
-            <div className="text-center py-4 text-[11px] text-zinc-500 flex items-center justify-center gap-2">
-              <div className="w-3.5 h-3.5 border-2 border-primary-500 border-t-transparent rounded-full animate-spin" />
-              Loading suggestions...
+            <div className="text-center py-5 text-[12.5px] text-white/45 flex items-center justify-center gap-2">
+              <div className="w-3.5 h-3.5 border-2 border-[#f3e6cc] border-t-transparent rounded-full animate-spin" />
+              Loading...
             </div>
           ) : users.length === 0 ? (
-            <div className="text-center py-4 text-[11px] text-zinc-500">
-              {searchQuery ? 'No matching usernames found' : 'No recent chats found'}
+            <div className="text-center py-5 text-[12.5px] text-white/40">
+              {searchQuery ? 'No matching users' : 'No recent chats'}
             </div>
           ) : (
             users.map((u) => {
@@ -367,16 +367,16 @@ export default function PostShareModal({
               return (
                 <div
                   key={u.id}
-                  className="flex items-center justify-between p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 transition-all"
+                  className="flex items-center justify-between px-2.5 py-2 rounded-[18px] hover:bg-white/[0.06] transition-colors"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <ProfileAvatar profile={u} className="w-8 h-8 shrink-0" />
+                    <ProfileAvatar profile={u} className="w-9 h-9 shrink-0" />
                     <div className="min-w-0">
-                      <span className="text-xs font-bold text-white block truncate">
+                      <span className="text-[13.5px] font-medium text-white block truncate">
                         @{u.username}
                       </span>
                       {u.level !== undefined && (
-                        <span className="text-[9px] text-zinc-400 font-mono">Lvl {u.level}</span>
+                        <span className="text-[11px] text-white/40">Level {u.level}</span>
                       )}
                     </div>
                   </div>
@@ -385,14 +385,14 @@ export default function PostShareModal({
                     disabled={isSent || isSending}
                     onClick={() => handleSendPrivateMessage(u.id)}
                     className={cn(
-                      "px-3 py-1.5 rounded-lg text-[10px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
+                      'px-3.5 h-8 rounded-full text-[12px] font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer',
                       isSent
-                        ? "bg-green-500/20 text-green-400 border border-green-500/30"
-                        : "bg-primary-600 hover:bg-primary-500 text-white shadow-md shadow-primary-900/30 active:scale-95"
+                        ? 'bg-[#2dd4bf]/15 text-[#5eead4]'
+                        : 'bg-[#f3e6cc] hover:bg-[#faf2e1] text-[#161412] active:scale-95'
                     )}
                   >
                     {isSending ? (
-                      <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <div className="w-3 h-3 border-2 border-[#161412] border-t-transparent rounded-full animate-spin" />
                     ) : isSent ? (
                       <>
                         <Check size={12} /> Sent
@@ -417,10 +417,10 @@ export default function PostShareModal({
       return (
         <Drawer open={open} onOpenChange={setOpen}>
           <DrawerTrigger asChild>{trigger}</DrawerTrigger>
-          <DrawerContent className="bg-[#0a0a0d]/95 backdrop-blur-2xl border-t border-white/15 text-white p-4 max-h-[85vh] rounded-t-[32px]">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-2">
-              <span className="font-mono text-sm font-bold uppercase tracking-wider text-zinc-200 flex items-center gap-2">
-                <Share2 size={16} className="text-primary-500" /> Share Media
+          <DrawerContent className="bg-[#0d0d10]/95 backdrop-blur-2xl border-0 text-white p-5 max-h-[85vh] rounded-t-[32px]">
+            <div className="flex items-center justify-between pb-3 mb-1">
+              <span className="text-[16px] font-semibold text-white flex items-center gap-2">
+                <Share2 size={16} className="text-[#f3e6cc]" /> Share
               </span>
             </div>
             {content}
@@ -432,10 +432,10 @@ export default function PostShareModal({
     return (
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-        <PopoverContent className="w-96 bg-[#0a0a0d]/95 backdrop-blur-2xl border border-white/15 text-white p-4 rounded-3xl shadow-2xl z-50">
-          <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-2">
-            <span className="font-mono text-sm font-bold uppercase tracking-wider text-zinc-200 flex items-center gap-2">
-              <Share2 size={16} className="text-primary-500" /> Share Media
+        <PopoverContent className="w-96 bg-[#0d0d10]/95 backdrop-blur-2xl border-0 text-white p-5 rounded-[32px] shadow-[0_28px_72px_rgba(0,0,0,0.75)] z-50">
+          <div className="flex items-center justify-between pb-3 mb-1">
+            <span className="text-[16px] font-semibold text-white flex items-center gap-2">
+              <Share2 size={16} className="text-[#f3e6cc]" /> Share
             </span>
           </div>
           {content}
@@ -444,19 +444,18 @@ export default function PostShareModal({
     );
   }
 
-  // Direct modal trigger mode (via isOpen & onClose)
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md bg-[#0a0a0d]/95 backdrop-blur-2xl border border-white/15 text-white p-5 rounded-3xl shadow-2xl flex flex-col max-h-[90vh]">
-        <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-2 shrink-0">
-          <span className="font-mono text-sm font-bold uppercase tracking-wider text-zinc-200 flex items-center gap-2">
-            <Share2 size={16} className="text-primary-500" /> Share Media
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
+      <div className="relative w-full max-w-md bg-[#0d0d10]/95 backdrop-blur-2xl border-0 text-white p-5 rounded-[32px] shadow-[0_32px_90px_rgba(0,0,0,0.8)] flex flex-col max-h-[90vh]">
+        <div className="flex items-center justify-between pb-3 mb-1 shrink-0">
+          <span className="text-[16px] font-semibold text-white flex items-center gap-2">
+            <Share2 size={16} className="text-[#f3e6cc]" /> Share
           </span>
           <button
             onClick={() => setOpen(false)}
-            className="w-7 h-7 rounded-full bg-white/5 hover:bg-white/15 text-zinc-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.14] text-white/60 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
           >
             <X size={14} />
           </button>

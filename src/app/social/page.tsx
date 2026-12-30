@@ -6,6 +6,7 @@ import OtakuVerse from '@/components/Social/OtakuVerse';
 import AuthModal from '@/components/Auth/AuthModal';
 import Footer from '@/components/Anime/Footer';
 import { useAuth } from '@/context/AuthContext';
+import '@/app/explore/explore-nholm.css';
 
 function SocialContent() {
   const { user } = useAuth();
@@ -16,31 +17,29 @@ function SocialContent() {
   const tabParam = searchParams.get('tab');
 
   return (
-    <div className="overflow-visible bg-[#050505] text-white flex flex-col w-full h-full">
-      {/* Background Ambience */}
-      <div className="fixed inset-0 pointer-events-none">
-        <div className="absolute bottom-0 right-0 w-[500px] h-[500px] bg-blue-900/10 rounded-full blur-[120px] opacity-30" />
-      </div>
-
+    <div
+      className="exp-scope flex min-h-screen w-full flex-col overflow-visible bg-[#09090b] text-white"
+      style={{ fontFamily: 'var(--font-m3-display), var(--font-m3-body), ui-rounded, sans-serif' }}
+    >
       {/* Main Social Interface */}
-      <div className="relative z-10 flex-1">
-        <OtakuVerse 
-          user={user} 
-          onAuthRequired={() => setShowAuthModal(true)} 
+      <div className="relative z-10 flex-1 w-full">
+        <OtakuVerse
+          user={user}
+          onAuthRequired={() => setShowAuthModal(true)}
           highlightId={postId || undefined}
           initialNewsId={newsId || undefined}
           initialTab={tabParam || undefined}
         />
       </div>
 
-      {/* Footer spans full width */}
+      {/* Compact Secondary Footer (no ads) */}
       <div className="relative z-10 mt-auto w-full">
-        <Footer />
+        <Footer compact hideAds />
       </div>
 
       {/* Auth Modal for Guests interacting with features */}
-      <AuthModal 
-        isOpen={showAuthModal} 
+      <AuthModal
+        isOpen={showAuthModal}
         onClose={() => setShowAuthModal(false)}
         onAuthSuccess={() => setShowAuthModal(false)}
       />
@@ -50,7 +49,7 @@ function SocialContent() {
 
 export default function SocialPage() {
   return (
-    <Suspense fallback={<div className="h-[100dvh] bg-[#050505]" />}>
+    <Suspense fallback={<div className="min-h-screen w-full bg-[#09090b]" />}>
       <SocialContent />
     </Suspense>
   );

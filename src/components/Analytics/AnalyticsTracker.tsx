@@ -24,14 +24,16 @@ export default function AnalyticsTracker() {
         const updatedVisits = currentVisits + 1;
         localStorage.setItem('shadow_total_visits', updatedVisits.toString());
 
-        // Sync with Supabase site_config in background
+        // Sync with Supabase site_config in background (only when signed in to avoid anon 401/406)
         supabase
           .from('site_config')
           .select('value')
           .eq('key', 'total_site_visits')
-          .single()
-          .then(({ data }: { data: any }) => {
-            const count = data ? parseInt(data.value || '0', 10) + 1 : updatedVisits;
+          .maybeSingle()
+          .then(({ data, error }: { data: any; error: any }) => {
+            if (error || !data) return;
+            const count = parseInt(data.value || '0', 10) + 1;
+            if (!user) return;
             supabase.from('site_config').upsert({
               key: 'total_site_visits',
               value: count.toString(),

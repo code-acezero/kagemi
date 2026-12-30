@@ -1,60 +1,16 @@
-import { Metadata } from 'next';
-import LandingClient from '@/components/Landing/LandingClient'; 
-import LandingErrorBoundary from '@/components/Landing/LandingErrorBoundary';
+import type { Metadata } from 'next';
+import LandingClient from '@/components/Landing/LandingClient';
+import { buildPageMetadata } from '@/lib/seo';
 
-// Force dynamic rendering so Vercel never serves stale prerendered HTML
-// across deployments (prevents chunk hash mismatch / ChunkLoadError 404s)
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Kagemi — Every Story, One Home',
+  absoluteTitle: true,
+  description:
+    'Stream anime, donghua, Hindi dubs, movies, series, and shorts, and read manga & novels in one clean, fast home across every device.',
+  path: '/',
+  keywords: ['Kagemi', 'anime', 'cinema', 'manga', 'shorts', 'donghua', 'KagePlay'],
+});
 
-// --- HIGH-INTENT ANIME STREAMING METADATA ---
-export const metadata: Metadata = {
-  title: 'Watch Anime Online Free in HD | English Sub & Dub Streaming',
-  description: 'Stream over 15,000+ anime series and movies online for free in 1080p Full HD with English Subbed and Dubbed options. Zero lag, multiple high-speed servers, updated daily on Kagemi.',
-  keywords: [
-    'watch anime online free',
-    'anime streaming site',
-    'free anime streaming',
-    'watch anime sub and dub',
-    'anime online english subbed',
-    'stream anime hd 1080p',
-    'best anime streaming sites',
-    'watch anime free',
-    'latest anime episodes',
-    'english dub anime online',
-    'anime subbed free',
-    'kagemi anime',
-    'kagemi',
-    'watch anime without ads free'
-  ],
-  alternates: {
-    canonical: 'https://kagemi.site',
-  },
-  openGraph: {
-    title: 'Watch Anime Online Free in HD | English Sub & Dub Streaming | Kagemi',
-    description: 'Stream over 15,000+ anime series and movies online for free in 1080p Full HD. Fast servers, zero lag, updated daily.',
-    url: 'https://kagemi.site',
-    siteName: 'Kagemi',
-    images: [{
-      url: '/images/index/bg-1.jpg',
-      width: 1200,
-      height: 630,
-      alt: 'Kagemi - Watch Anime Online Free in HD'
-    }],
-    type: 'website',
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Watch Anime Online Free in HD | English Sub & Dub Streaming | Kagemi',
-    description: 'Stream 15,000+ anime series and movies online for free in 1080p Full HD with English Subbed and Dubbed options.',
-    images: ['/images/index/bg-1.jpg'],
-  }
-};
-
-export default function Page() {
-  return (
-    <LandingErrorBoundary>
-      <LandingClient />
-    </LandingErrorBoundary>
-  );
+export default function LandingPage() {
+  return <LandingClient />;
 }

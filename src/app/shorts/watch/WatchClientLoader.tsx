@@ -2,20 +2,23 @@
 
 import React from 'react';
 import dynamic from 'next/dynamic';
-import { ShortDramaDetail } from '@/lib/shorts/types';
-import { Loader2 } from 'lucide-react';
+import type { ShortDramaDetail } from '@/lib/shorts/types';
 
-// Dynamically import VerticalWatchFeed with ssr: false since it uses Hls.js and DOM media elements
 const VerticalWatchFeed = dynamic(
   () => import('@/components/Shorts/VerticalWatchFeed'),
   {
     ssr: false,
     loading: () => (
-      <div className="w-full h-[100dvh] bg-black flex flex-col items-center justify-center text-white">
-        <Loader2 className="w-10 h-10 animate-spin text-primary mb-3" />
-        <p className="text-xs font-semibold text-slate-400">Loading vertical drama...</p>
+      <div className="flex h-[100dvh] w-full items-center justify-center bg-[#09090b]">
+        <div className="relative h-[calc(100dvh-28px)] w-full max-w-[460px] overflow-hidden rounded-[32px] bg-white/[0.04]">
+          <div className="absolute inset-x-4 bottom-6 space-y-2.5">
+            <div className="h-3.5 w-28 rounded-full bg-white/[0.07]" />
+            <div className="h-5 w-3/4 rounded-full bg-white/[0.09]" />
+            <div className="h-1 w-full rounded-full bg-white/[0.06]" />
+          </div>
+        </div>
       </div>
-    )
+    ),
   }
 );
 
@@ -25,10 +28,5 @@ interface WatchClientLoaderProps {
 }
 
 export default function WatchClientLoader({ drama, initialEpisode }: WatchClientLoaderProps) {
-  return (
-    <VerticalWatchFeed
-      drama={drama}
-      initialEpisode={initialEpisode}
-    />
-  );
+  return <VerticalWatchFeed key={drama.id} drama={drama} initialEpisode={initialEpisode} />;
 }

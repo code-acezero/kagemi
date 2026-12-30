@@ -1,2659 +1,1760 @@
-"use client";
+'use client';
 
-import { useJellyFlip } from '@/lib/useJellyFlip';
-import React, { useState, useEffect, useRef, useCallback, memo, Suspense, useMemo } from 'react';
-import { useParams, useSearchParams } from 'next/navigation';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Link from 'next/link';
-import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
-  SkipForward, SkipBack, Server as ServerIcon, Layers, Clock, Play,
-  Grid, List, LayoutGrid, ChevronDown, Flame, Info, Loader2, Check, X,
-  Download, AlertTriangle, Lightbulb, StepForward, Share2, Users, Star,
-  FastForward, Film, Zap, CheckCircle2, ChevronRight, ChevronLeft, MessageSquare,
-  RefreshCw, Subtitles, Globe, Volume2, ShieldCheck
-} from 'lucide-react';
-import { WatchPageSkeleton, LiquidPlayerSkeleton } from '@/components/UIx/SkeletonLoaders';
-import { omni, DramaDetail, DramaServer, DramaStream, DramaCard } from '@/lib/omni';
-import { cn, formatAnimeTitle, getCleanEpisodeTitle, getEpisodeSubtitleOnly } from '@/lib/utils';
-import DramaPlayer, { DramaPlayerRef } from '@/components/Player/DramaPlayer';
-import Footer from '@/components/Anime/Footer';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Badge } from '@/components/ui/badge';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Button } from '@/components/ui/button';
-import ShadowComments from '@/components/Comments/ShadowComments';
-import WatchListButton from '@/components/Watch/WatchListButton';
-import PostShareModal from '@/components/Social/PostShareModal';
-import CastDetailModal, { CastModalData } from '@/components/Watch/CastDetailModal';
-import TrailerModal from '@/components/Watch/TrailerModal';
-import { sfx } from '@/lib/audioManager';
-import { toast } from '@/lib/toast';
-import { supabase } from '@/lib/supabase';
-import { useAuth } from '@/context/AuthContext';
+  omni,
+  type DramaDetail,
+  type DramaServer,
+  type DramaStream,
+  type DramaCard,
+} from '@/lib/omni';
 import { useUserData } from '@/context/UserDataContext';
-import DCard from '@/components/Drama/DCard';
-import CountryBadge, { getCountryInfo } from '@/components/Drama/CountryBadge';
+import { useAuth } from '@/context/AuthContext';
+import { useSettings } from '@/hooks/useSettings';
+import { supabase } from '@/lib/supabase';
+import { playTapSound } from '@/lib/audioManager';
+import { toast } from '@/lib/toast';
+import { cn, getSafeImageUrl } from '@/lib/utils';
+import {
+  extractMonetSeed,
+  buildMonetPalette,
+  MonetPalette,
+  fallbackSeedFromString,
+} from '@/lib/monetTheme';
+import OmniPlayer, { OmniPlayerRef } from '@/components/Player/OmniPlayer';
+import { KagemiPlayerLoader } from '@/components/Player/AscendingOmniPlayerLoader';
+import CastDetailModal, { CastModalData } from '@/components/Watch/CastDetailModal';
+import KagemiIcon from '@/components/UIx/KagemiIcons';
+import KagemiRatingWidget from '@/components/UIx/KagemiRatingWidget';
+import AdsterraNativeBanner from '@/components/Ads/AdsterraNativeBanner';
+import ShadowComments from '@/components/Comments/NholmCommentEngine';
+import Footer from '@/components/Anime/Footer';
 
-// ── Marquee Title Helper ──────────────────────────────────────────────────────
+const CHUNK_SIZE = 50;
 
-const MarqueeTitle = ({ text }: { text: string }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const textRef = useRef<HTMLSpanElement>(null);
-  const [isOverflowing, setIsOverflowing] = useState(false);
+function readPlayedMap(slug: string): Record<string, number> {
+  if (typeof window === 'undefined' || !slug) return {};
+  try {
+    const raw = localStorage.getItem(`kagemi_stream_progress_${slug}`);
+    if (raw) return JSON.parse(raw) || {};
+  } catch {}
+  return {};
+}
 
-  useEffect(() => {
-    if (containerRef.current && textRef.current) {
-      setIsOverflowing(textRef.current.scrollWidth > containerRef.current.clientWidth);
-    }
-  }, [text]);
+function writePlayedMap(slug: string, map: Record<string, number>) {
+  if (typeof window === 'undefined' || !slug) return;
+  try {
+    localStorage.setItem(`kagemi_stream_progress_${slug}`, JSON.stringify(map));
+  } catch {}
+}
 
-  return (
-    <div ref={containerRef} className="w-full overflow-hidden whitespace-nowrap relative select-none">
-      <div className={cn("inline-block", isOverflowing && "animate-marquee hover:[animation-play-state:paused]")}>
-        <span ref={textRef} className="text-xs font-black uppercase tracking-wider text-zinc-300 mr-8">
-          {text}
-        </span>
-        {isOverflowing && (
-          <span className="text-xs font-black uppercase tracking-wider text-zinc-300 mr-8">
-            {text}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-};
-
-// ── Short Server Name Formatter ───────────────────────────────────────────────
-
-const formatServerLabel = (name?: string) => {
-  if (!name) return 'Server';
-  let clean = name
-    .replace(/\s*[\(\[]\s*(Hindi|Multi|Dubbed|Original|DUB|SUB)[^\)\]]*[\)\]]/gi, '')
-    .replace(/^Hindi\s+Dub\s*\((.*?)\)/i, (_, p) => isNaN(Number(p)) ? p : `Server ${p}`)
-    .replace(/^Hindi\s+Dub\s*[-–:]?\s*/i, '')
+function cleanServerName(raw?: string, idx = 0): string {
+  const s = (raw || `Server ${idx + 1}`)
     .replace(/^Hindi\s+Drama\s+HD/i, 'Hindi HD')
-    .replace(/\s*[-–]\s*Hindi(\s+Dub)?$/i, '')
-    .replace(/\s+Mirror\s*$/i, ' Alt')
+    .replace(/\s*\(iframe\)\s*/gi, '')
+    .replace(/\s*\(embed\)\s*/gi, '')
+    .replace(/\s*\(hls\)\s*/gi, '')
     .trim();
-  return clean || name;
-};
-
-// ── Mobile Player Toolbox (Adaptive Right-to-Left Compaction: 1. Room -> 2. Share -> 3. Download) ──
-// ── Shared Server Picker Dropdown ────────────────────────────────────────────
-
-interface ServerPickerDropdownProps {
-  stream: DramaStream | null;
-  currentServer?: DramaServer;
-  activeServerIdx: number;
-  setActiveServerIdx: (idx: number) => void;
-  align?: 'start' | 'end';
-  compact?: boolean;
-  triggerClassName?: string;
+  return s || `Server ${idx + 1}`;
 }
 
-function ServerPickerDropdown({
-  stream,
-  currentServer,
-  activeServerIdx,
-  setActiveServerIdx,
-  align = 'end',
-  compact = false,
-  triggerClassName,
-}: ServerPickerDropdownProps) {
-  if (!stream?.servers || stream.servers.length === 0) return null;
-  const label = formatServerLabel(currentServer?.name);
+export default function FlixverseWatchClient() {
+  const params = useParams();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { user } = useAuth();
+  const {
+    watchlist,
+    saveWatchProgress,
+    addToLibrary,
+    updateLibraryStatus,
+    removeFromLibrary,
+  } = useUserData();
+  const { settings, updateSetting } = useSettings();
 
-  return (
-    <DropdownMenu modal={false}>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          className={cn(
-            "h-8 rounded-full border border-cyan-400/30 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 text-[10px] font-black uppercase tracking-wide flex items-center justify-center shrink-0 whitespace-nowrap atrax-bubbly-btn atrax-squish-tap transition-all",
-            compact ? "w-8 p-0" : "px-2.5 gap-1.5",
-            triggerClassName
-          )}
-          title={label}
-          aria-label={`Server: ${label}`}
-        >
-          <ServerIcon size={11} className="shrink-0" />
-          {!compact && (
-            <>
-              <span>{label}</span>
-              <ChevronDown size={10} className="shrink-0 opacity-80" />
-            </>
-          )}
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align={align} className="bg-[#0c1322] border border-white/[0.12] rounded-2xl shadow-xl z-50 min-w-[165px] p-1.5">
-        <ScrollArea className="h-auto max-h-[200px]">
-          <div className="flex flex-col gap-1">
-            {stream.servers.map((srv, idx) => (
-              <DropdownMenuItem
-                key={idx}
-                onClick={() => setActiveServerIdx(idx)}
-                className={cn(
-                  "cursor-pointer px-2.5 py-1.5 rounded-xl text-[10px] uppercase font-bold tracking-wider transition-all flex items-center justify-between",
-                  activeServerIdx === idx ? "bg-cyan-500 text-black font-black" : "text-zinc-300 hover:bg-white/5"
-                )}
-              >
-                <span>{formatServerLabel(srv.name)}</span>
-                {activeServerIdx === idx && <Check size={10} />}
-              </DropdownMenuItem>
-            ))}
-          </div>
-        </ScrollArea>
-      </DropdownMenuContent>
-    </DropdownMenu>
+  const slug = decodeURIComponent(String(params?.id || ''));
+  const urlType = searchParams?.get('type') || '';
+  const urlEp = searchParams?.get('ep') || '';
+  const urlSeason = Number(searchParams?.get('season') || 1) || 1;
+
+  const [drama, setDrama] = useState<DramaDetail | null>(null);
+  const [loadingInfo, setLoadingInfo] = useState(true);
+  const [activeSeason, setActiveSeason] = useState<number>(urlSeason);
+  const [currentEpId, setCurrentEpId] = useState<string>('');
+  const [audioMode, setAudioMode] = useState<'og' | 'multi'>('og');
+  const [stream, setStream] = useState<DramaStream | null>(null);
+  const [streamLoading, setStreamLoading] = useState(false);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const [activeServerUrl, setActiveServerUrl] = useState<string>('');
+  const [serverPings, setServerPings] = useState<Record<string, number | 'checking' | 'error'>>({});
+  const [showServerMenu, setShowServerMenu] = useState(false);
+  const [showSeasonMenu, setShowSeasonMenu] = useState(false);
+  const [showListMenu, setShowListMenu] = useState(false);
+  const [epView, setEpView] = useState<'grid' | 'list'>('grid');
+  const [epSearch, setEpSearch] = useState('');
+  const [epChunk, setEpChunk] = useState(0);
+  const [episodeProgress, setEpisodeProgress] = useState<Record<string, number>>({});
+  const [relatedExtra, setRelatedExtra] = useState<DramaCard[]>([]);
+  const [selectedCast, setSelectedCast] = useState<CastModalData | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [creatingParty, setCreatingParty] = useState(false);
+  const [showTrailerModal, setShowTrailerModal] = useState(false);
+
+  const [monet, setMonet] = useState<MonetPalette>(() =>
+    buildMonetPalette(fallbackSeedFromString(slug || 'kagemi'))
   );
-}
 
-// ── Mobile Movie Stream Source Row (Auto-compacts Server only if any letter would clip) ──
+  const playerRef = useRef<OmniPlayerRef>(null);
+  const serverMenuRef = useRef<HTMLDivElement>(null);
+  const seasonMenuRef = useRef<HTMLDivElement>(null);
+  const listMenuRef = useRef<HTMLDivElement>(null);
+  const lastPlaybackRef = useRef<{ seconds: number; duration: number }>({ seconds: 0, duration: 0 });
+  const failedServersRef = useRef<Set<string>>(new Set());
+  const userSelectedServerRef = useRef(false);
 
-interface MovieMobileStreamRowProps {
-  audioMode: 'og' | 'multi';
-  audioLabels: { ogLabel: string; ogShort: string; multiLabel: string; multiShort: string };
-  isMultiAvailable?: boolean;
-  handleAudioModeChange: (mode: 'og' | 'multi') => void;
-  stream: DramaStream | null;
-  currentServer?: DramaServer;
-  activeServerIdx: number;
-  setActiveServerIdx: (idx: number) => void;
-}
+  const palette = monet;
+  const isMovie = Boolean(
+    urlType.toLowerCase() === 'movie' ||
+      drama?.isMovie ||
+      (drama?.type || '').toLowerCase() === 'movie'
+  );
 
-const MovieMobileStreamRow = memo(function MovieMobileStreamRow({
-  audioMode,
-  audioLabels,
-  isMultiAvailable = true,
-  handleAudioModeChange,
-  stream,
-  currentServer,
-  activeServerIdx,
-  setActiveServerIdx,
-}: MovieMobileStreamRowProps) {
-  const rowRef = useRef<HTMLDivElement>(null);
-  const audioRef = useRef<HTMLDivElement>(null);
-  const measureServerRef = useRef<HTMLSpanElement>(null);
-  const [serverCompact, setServerCompact] = useState(false);
-
-  const serverLabel = formatServerLabel(currentServer?.name);
-
+  // Close menus on outside click
   useEffect(() => {
-    const compute = () => {
-      if (!rowRef.current || !audioRef.current || !measureServerRef.current) return;
-      const avail = Math.floor(rowRef.current.getBoundingClientRect().width);
-      const audioW = Math.ceil(audioRef.current.getBoundingClientRect().width);
-      const serverW = Math.ceil(measureServerRef.current.getBoundingClientRect().width);
-      const shouldCompact = audioW + serverW + 10 > avail;
-      setServerCompact((prev) => (prev === shouldCompact ? prev : shouldCompact));
+    const onDocClick = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (serverMenuRef.current && !serverMenuRef.current.contains(target)) {
+        setShowServerMenu(false);
+      }
+      if (seasonMenuRef.current && !seasonMenuRef.current.contains(target)) {
+        setShowSeasonMenu(false);
+      }
+      if (listMenuRef.current && !listMenuRef.current.contains(target)) {
+        setShowListMenu(false);
+      }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowServerMenu(false);
+        setShowSeasonMenu(false);
+        setShowListMenu(false);
+        setShowTrailerModal(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, []);
 
-    compute();
-    const ro = new ResizeObserver(compute);
-    if (rowRef.current) ro.observe(rowRef.current);
-    return () => ro.disconnect();
-  }, [serverLabel, audioLabels.ogLabel, audioLabels.multiLabel, audioLabels.ogShort, audioLabels.multiShort]);
+  // Load saved episode progress map
+  useEffect(() => {
+    if (!slug) return;
+    setEpisodeProgress(readPlayedMap(slug));
+  }, [slug]);
 
-  return (
-    <div ref={rowRef} className="relative flex items-center justify-between gap-2 w-full">
-      {/* Offscreen full server label measurer (zero-crop guarantee) */}
-      <span
-        ref={measureServerRef}
-        aria-hidden="true"
-        className="pointer-events-none invisible fixed -top-[9999px] left-0 inline-flex items-center gap-1.5 h-8 px-2.5 text-[10px] font-black uppercase tracking-wide whitespace-nowrap border border-transparent"
-      >
-        <ServerIcon size={11} />
-        <span>{serverLabel}</span>
-        <ChevronDown size={10} />
-      </span>
+  // Fetch unified FlixVerse details (movie / series / drama)
+  useEffect(() => {
+    if (!slug) return;
+    let active = true;
+    setLoadingInfo(true);
+    setStreamError(null);
 
-      <div ref={audioRef} className="inline-flex items-center gap-0.5 bg-black/50 p-0.5 rounded-full border border-white/[0.08] shrink-0">
-        <button
-          type="button"
-          onClick={() => handleAudioModeChange('og')}
-          className={cn(
-            "px-2 sm:px-2.5 h-7 rounded-full text-[9px] font-black uppercase tracking-wider transition-all whitespace-nowrap active:scale-95",
-            audioMode === 'og'
-              ? "bg-cyan-500 text-black shadow-sm"
-              : "text-zinc-400 hover:text-white"
-          )}
-          title={`Original Audio (${audioLabels.ogLabel})`}
-        >
-          <span className="sm:hidden">{audioLabels.ogShort}</span>
-          <span className="hidden sm:inline">{audioLabels.ogLabel}</span>
-        </button>
-        <button
-          type="button"
-          disabled={!isMultiAvailable}
-          onClick={() => isMultiAvailable && handleAudioModeChange('multi')}
-          className={cn(
-            "px-2 sm:px-2.5 h-7 rounded-full text-[9px] font-black uppercase tracking-wider transition-all whitespace-nowrap active:scale-95",
-            audioMode === 'multi'
-              ? "bg-cyan-500 text-black shadow-sm font-black"
-              : isMultiAvailable
-                ? "text-zinc-400 hover:text-white"
-                : "opacity-35 cursor-not-allowed pointer-events-none text-zinc-600"
-          )}
-          title={isMultiAvailable ? audioLabels.multiLabel : "Dubbing unavailable for this title"}
-        >
-          <span className="sm:hidden">{audioLabels.multiShort}</span>
-          <span className="hidden sm:inline">{audioLabels.multiLabel}</span>
-        </button>
-      </div>
+    (async () => {
+      try {
+        const data = await omni.drama.getDetail(slug, urlType || undefined, activeSeason);
+        if (!active) return;
 
-      <ServerPickerDropdown
-        stream={stream}
-        currentServer={currentServer}
-        activeServerIdx={activeServerIdx}
-        setActiveServerIdx={setActiveServerIdx}
-        align="end"
-        compact={serverCompact}
-      />
-    </div>
-  );
-});
-MovieMobileStreamRow.displayName = "MovieMobileStreamRow";
+        if (data) {
+          setDrama(data);
+          const eps = data.episodes || [];
+          if (eps.length > 0) {
+            let target = eps[0].id;
+            if (urlEp) {
+              const pStr = String(urlEp).trim();
+              const pNum = Number(pStr);
+              const found = eps.find(
+                (e) =>
+                  String(e.id) === pStr ||
+                  String(e.number) === pStr ||
+                  (!isNaN(pNum) && Number(e.number) === pNum)
+              );
+              if (found) target = found.id;
+            }
+            setCurrentEpId(target);
+          } else {
+            setCurrentEpId(`${data.id}::1`);
+          }
 
-// ── Mobile Player Toolbox (Space-Aware: Shows Full Names Only When Uncropped) ──
+          // Backfill recommendations if missing
+          if (!data.recommendations || data.recommendations.length < 8) {
+            try {
+              const extraRes = data.country
+                ? await omni.drama.getByCountry(data.country, 1)
+                : data.genres?.[0]
+                  ? await omni.drama.getByGenre(data.genres[0], 1)
+                  : await omni.drama.getHome();
+              const rawItems: DramaCard[] =
+                (extraRes as any)?.items ||
+                (extraRes as any)?.sections?.[0]?.items ||
+                [];
+              if (active && rawItems.length > 0) {
+                setRelatedExtra(rawItems.filter((it) => String(it.id) !== String(data.id)));
+              }
+            } catch {}
+          }
+        }
+      } catch {
+        if (active) setStreamError('Could not load title details.');
+      } finally {
+        if (active) setLoadingInfo(false);
+      }
+    })();
 
-interface FlixverseMobileCockpitProps {
-  drama: DramaDetail;
-  isMovie: boolean;
-  currentEp?: any;
-  currentEpId?: string | null;
-  slug: string;
-  stream: DramaStream | null;
-  currentServer?: DramaServer;
-  activeServerIdx: number;
-  setActiveServerIdx: (idx: number) => void;
-  handleCreateWatchRoom: () => void;
-  visibilityClassName?: string;
-  showServer?: boolean;
-}
+    return () => {
+      active = false;
+    };
+  }, [slug, urlType, activeSeason]);
 
-interface CockpitFitState {
-  serverCompact: boolean;
-  listMode: 'full' | 'short' | 'icon';
-  showDownloadText: boolean;
-  showShareText: boolean;
-  showRoomText: boolean;
-}
+  // Extract Monet palette from poster/backdrop
+  useEffect(() => {
+    if (!drama) return;
+    let active = true;
+    const fallback = buildMonetPalette(fallbackSeedFromString(drama.title || drama.id || slug));
+    setMonet(fallback);
+    const img = drama.poster || drama.image || drama.banner || drama.backdrop;
+    if (img && !String(img).includes('no-poster')) {
+      extractMonetSeed(img, String(drama.id || slug), drama.title || '')
+        .then((seed) => {
+          if (active) setMonet(buildMonetPalette(seed));
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+    };
+  }, [drama, slug]);
 
-const FlixverseMobileCockpit = memo(function FlixverseMobileCockpit({
-  drama,
-  isMovie,
-  currentEp,
-  currentEpId,
-  slug,
-  stream,
-  currentServer,
-  activeServerIdx,
-  setActiveServerIdx,
-  handleCreateWatchRoom,
-  visibilityClassName = "flex sm:hidden",
-  showServer = true,
-}: FlixverseMobileCockpitProps) {
-  const rowRef = useRef<HTMLDivElement>(null);
-  const mServerRef = useRef<HTMLSpanElement>(null);
-  const mListFullRef = useRef<HTMLSpanElement>(null);
-  const mListShortRef = useRef<HTMLSpanElement>(null);
-  const mDlRef = useRef<HTMLSpanElement>(null);
-  const mShareRef = useRef<HTMLSpanElement>(null);
-  const mRoomRef = useRef<HTMLSpanElement>(null);
+  const episodes = drama?.episodes || [];
+  const currentEp = useMemo(() => {
+    if (!episodes.length) return null;
+    return episodes.find((e) => e.id === currentEpId) || episodes[0];
+  }, [episodes, currentEpId]);
 
-  const hasDownload = Boolean(currentEpId);
-  const hasServer = showServer && Boolean(stream?.servers && stream.servers.length > 0);
-  const serverLabel = formatServerLabel(currentServer?.name);
+  const currentEpIdx = useMemo(() => {
+    if (!currentEp) return -1;
+    return episodes.findIndex((e) => e.id === currentEp.id);
+  }, [episodes, currentEp]);
 
-  const [fit, setFit] = useState<CockpitFitState>({
-    serverCompact: false,
-    listMode: 'short',
-    showDownloadText: false,
-    showShareText: false,
-    showRoomText: false,
-  });
+  const prevEp = currentEpIdx > 0 ? episodes[currentEpIdx - 1] : null;
+  const nextEp =
+    currentEpIdx >= 0 && currentEpIdx < episodes.length - 1 ? episodes[currentEpIdx + 1] : null;
+
+  // Fetch streams whenever episode, season, audio mode, or retry changes
+  useEffect(() => {
+    if (!drama) return;
+    const epNum = currentEp?.number || 1;
+    const epEmbedUrl = currentEp?.embedUrl || drama.embedUrl || '';
+
+    let cancelled = false;
+    failedServersRef.current.clear();
+    userSelectedServerRef.current = false;
+    setStreamLoading(true);
+    setStreamError(null);
+    setActiveServerUrl('');
+
+    (async () => {
+      try {
+        const res = await omni.drama.getStream(
+          epEmbedUrl,
+          drama.id,
+          activeSeason,
+          epNum,
+          isMovie,
+          drama.title,
+          audioMode,
+          drama.imdbId
+        );
+        if (cancelled) return;
+        setStream(res);
+        const ogLen = res?.ogServers?.length || 0;
+        const multiLen = res?.multiServers?.length || 0;
+        if (audioMode === 'multi' && multiLen === 0 && ogLen > 0) {
+          setAudioMode('og');
+        }
+        if (!res?.servers?.length && !ogLen && !multiLen && !res?.hlsUrl && !res?.iframeUrl) {
+          setStreamError('No playable stream found for this title yet.');
+        }
+      } catch {
+        if (!cancelled) setStreamError('Failed to load stream sources.');
+      } finally {
+        if (!cancelled) setStreamLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // Fetch unified ogServers + multiServers once per episode/season; audio switcher swaps instantaneously
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drama, currentEp?.id, currentEp?.number, activeSeason, isMovie, reloadKey]);
+
+  const rawServers: DramaServer[] = useMemo(() => {
+    if (!stream) return [];
+    const list: DramaServer[] = [];
+    const seen = new Set<string>();
+    const push = (srv: DramaServer) => {
+      if (!srv?.url || seen.has(srv.url)) return;
+      seen.add(srv.url);
+      list.push(srv);
+    };
+    const pool =
+      audioMode === 'multi'
+        ? stream.multiServers && stream.multiServers.length > 0
+          ? stream.multiServers
+          : stream.servers || []
+        : stream.ogServers && stream.ogServers.length > 0
+          ? stream.ogServers
+          : stream.servers || [];
+    pool.forEach(push);
+    if (audioMode !== 'multi' && stream.hlsUrl) {
+      push({ name: 'Direct HLS', url: stream.hlsUrl, type: 'hls' });
+    }
+    const rank = (s: DramaServer) => (s.type === 'hls' ? 0 : s.type === 'mp4' ? 1 : 2);
+    return list.sort((a, b) => rank(a) - rank(b));
+  }, [stream, audioMode]);
+
+  // Strict tier-first ranking: working HLS -> working MP4 -> working Embed (lowest ping first in each tier), errors last
+  const allServers: DramaServer[] = useMemo(() => {
+    if (rawServers.length <= 1) return rawServers;
+    const rank = (s: DramaServer) => (s.type === 'hls' ? 0 : s.type === 'mp4' ? 1 : 2);
+    return [...rawServers].sort((a, b) => {
+      const pa = serverPings[a.url];
+      const pb = serverPings[b.url];
+      const aErr = pa === 'error';
+      const bErr = pb === 'error';
+      if (aErr !== bErr) return aErr ? 1 : -1;
+
+      const rDiff = rank(a) - rank(b);
+      if (rDiff !== 0) return rDiff;
+
+      const aNum = typeof pa === 'number';
+      const bNum = typeof pb === 'number';
+      if (aNum && bNum) return pa - pb;
+      if (aNum) return -1;
+      if (bNum) return 1;
+      return 0;
+    });
+  }, [rawServers, serverPings]);
+
+  const activeServerIdx = useMemo(() => {
+    if (!allServers.length) return -1;
+    const found = activeServerUrl
+      ? allServers.findIndex((s) => s.url === activeServerUrl)
+      : -1;
+    return found >= 0 ? found : 0;
+  }, [allServers, activeServerUrl]);
+
+  const activeServer: DramaServer | null = activeServerIdx >= 0 ? allServers[activeServerIdx] : null;
+  const isEmbedStream = activeServer?.type === 'iframe';
+
+  // Measure live ping for all servers & auto-select best (HLS first -> MP4 -> Embed, lowest ping within tier)
+  const measureServerPings = useCallback(async (servers: DramaServer[], autoPick = false) => {
+    if (!servers.length) return;
+    const nextState: Record<string, number | 'checking' | 'error'> = {};
+    servers.forEach((s) => {
+      nextState[s.url] = 'checking';
+    });
+    setServerPings(nextState);
+
+    const results: Array<{ url: string; type: DramaServer['type']; ms: number }> = [];
+    await Promise.allSettled(
+      servers.slice(0, 14).map(async (srv) => {
+        const start = performance.now();
+        try {
+          if (srv.type === 'iframe') {
+            await fetch(srv.url, {
+              method: 'HEAD',
+              mode: 'no-cors',
+              signal: AbortSignal.timeout(4000),
+            });
+          } else {
+            const target =
+              srv.url.startsWith('/api/proxy') || !srv.url.startsWith('http')
+                ? srv.url
+                : `/api/proxy?url=${encodeURIComponent(srv.url)}`;
+            const res = await fetch(target, {
+              method: 'GET',
+              headers: { Range: 'bytes=0-1' },
+              signal: AbortSignal.timeout(4200),
+            });
+            if (!res.ok && res.status !== 206) throw new Error(`HTTP ${res.status}`);
+          }
+          const ms = Math.max(24, Math.round(performance.now() - start));
+          results.push({ url: srv.url, type: srv.type, ms });
+          setServerPings((prev) => ({ ...prev, [srv.url]: ms }));
+        } catch {
+          setServerPings((prev) => ({ ...prev, [srv.url]: 'error' }));
+        }
+      })
+    );
+
+    if (autoPick && !userSelectedServerRef.current && results.length > 0) {
+      const rank = (t: DramaServer['type']) => (t === 'hls' ? 0 : t === 'mp4' ? 1 : 2);
+      results.sort((a, b) => {
+        const rDiff = rank(a.type) - rank(b.type);
+        if (rDiff !== 0) return rDiff;
+        return a.ms - b.ms;
+      });
+      setActiveServerUrl(results[0].url);
+    }
+  }, []);
 
   useEffect(() => {
-    const computeFit = () => {
-      if (!rowRef.current) return;
-      const avail = Math.floor(rowRef.current.getBoundingClientRect().width);
-      if (avail <= 0) return;
+    if (!rawServers.length) return;
+    measureServerPings(rawServers, true);
+  }, [rawServers, measureServerPings]);
 
-      const ICON = 32;
-      const GAP = 6;
-      const SAFETY = 10; // buffer between left & right clusters + subpixel guard
+  // Dynamic Audio Labels adapted to origin language
+  const audioLabels = useMemo(() => {
+    const lang = (drama?.originalLanguage || '').toLowerCase();
+    const country = (drama?.country || '').toLowerCase();
+    const type = (drama?.type || '').toLowerCase();
+    let og = 'Original';
+    if (lang === 'ko' || country.includes('korea') || type.includes('k-drama')) og = 'Korean';
+    else if (lang === 'ja' || country.includes('japan') || type.includes('j-drama')) og = 'Japanese';
+    else if (lang === 'zh' || lang === 'cn' || country.includes('china') || country.includes('taiwan') || type.includes('c-drama'))
+      og = 'Mandarin';
+    else if (lang === 'th' || country.includes('thai')) og = 'Thai';
+    else if (lang === 'tr' || country.includes('turk')) og = 'Turkish';
+    else if (lang === 'hi' || drama?.isHindi || country.includes('india')) og = 'Hindi';
+    else if (lang === 'en' || country.includes('usa') || country.includes('uk') || country.includes('hollywood'))
+      og = 'English';
+    const hasHindiMulti = (stream?.multiServers || []).some((s) => /hindi/i.test(s.name || ''));
+    return { og, multi: hasHindiMulti ? 'Hindi / Dub' : 'Multi / Dub' };
+  }, [drama, stream?.multiServers]);
 
-      const slotCount = (hasServer ? 1 : 0) + 1 + (hasDownload ? 1 : 0) + 2;
-      let used = slotCount * ICON + Math.max(0, slotCount - 1) * GAP + SAFETY;
+  const hasMultiAudio = Boolean(
+    stream?.hasMultiAudio || (stream?.multiServers && stream.multiServers.length > 0)
+  );
 
-      const wServer = hasServer && mServerRef.current ? Math.ceil(mServerRef.current.getBoundingClientRect().width) : ICON;
-      const wListFull = mListFullRef.current ? Math.ceil(mListFullRef.current.getBoundingClientRect().width) : 112;
-      const wListShort = mListShortRef.current ? Math.ceil(mListShortRef.current.getBoundingClientRect().width) : 64;
-      const wDl = hasDownload && mDlRef.current ? Math.ceil(mDlRef.current.getBoundingClientRect().width) : 96;
-      const wShare = mShareRef.current ? Math.ceil(mShareRef.current.getBoundingClientRect().width) : 74;
-      const wRoom = mRoomRef.current ? Math.ceil(mRoomRef.current.getBoundingClientRect().width) : 72;
-
-      let serverCompact = true;
-      if (hasServer) {
-        const delta = Math.max(0, wServer - ICON);
-        if (used + delta <= avail) {
-          used += delta;
-          serverCompact = false;
-        }
-      }
-
-      let listMode: 'full' | 'short' | 'icon' = 'icon';
-      const listFullDelta = Math.max(0, wListFull - ICON);
-      const listShortDelta = Math.max(0, wListShort - ICON);
-      if (used + listFullDelta <= avail) {
-        used += listFullDelta;
-        listMode = 'full';
-      } else if (used + listShortDelta <= avail) {
-        used += listShortDelta;
-        listMode = 'short';
-      }
-
-      let showDownloadText = false;
-      if (hasDownload) {
-        const delta = Math.max(0, wDl - ICON);
-        if (used + delta <= avail) {
-          used += delta;
-          showDownloadText = true;
-        }
-      }
-
-      let showShareText = false;
-      const shareDelta = Math.max(0, wShare - ICON);
-      if (used + shareDelta <= avail) {
-        used += shareDelta;
-        showShareText = true;
-      }
-
-      let showRoomText = false;
-      const roomDelta = Math.max(0, wRoom - ICON);
-      if (used + roomDelta <= avail) {
-        used += roomDelta;
-        showRoomText = true;
-      }
-
-      setFit((prev) =>
-        prev.serverCompact === serverCompact &&
-          prev.listMode === listMode &&
-          prev.showDownloadText === showDownloadText &&
-          prev.showShareText === showShareText &&
-          prev.showRoomText === showRoomText
-          ? prev
-          : { serverCompact, listMode, showDownloadText, showShareText, showRoomText }
+  // Episode filtering & chunking
+  const totalChunks = Math.ceil(episodes.length / CHUNK_SIZE);
+  const filteredEpisodes = useMemo(() => {
+    const q = epSearch.trim().toLowerCase();
+    if (q) {
+      return episodes.filter(
+        (ep) =>
+          String(ep.number).includes(q) || String(ep.title || '').toLowerCase().includes(q)
       );
-    };
+    }
+    const start = epChunk * CHUNK_SIZE;
+    return episodes.slice(start, start + CHUNK_SIZE);
+  }, [episodes, epSearch, epChunk]);
 
-    computeFit();
-    const ro = new ResizeObserver(computeFit);
-    if (rowRef.current) ro.observe(rowRef.current);
-    return () => ro.disconnect();
-  }, [hasDownload, hasServer, serverLabel]);
+  const switchEpisode = useCallback(
+    (epId: string, epNum?: number) => {
+      playTapSound();
+      setCurrentEpId(epId);
+      const next = new URLSearchParams(searchParams?.toString() || '');
+      if (epNum !== undefined) next.set('ep', String(epNum));
+      if (activeSeason > 1) next.set('season', String(activeSeason));
+      router.replace(`/stream/${encodeURIComponent(slug)}?${next.toString()}`, { scroll: false });
+    },
+    [router, searchParams, slug, activeSeason]
+  );
+
+  const persistProgressSnapshot = useCallback(
+    (seconds: number, duration: number, completed = false) => {
+      if (!drama) return;
+      const epKey = String(currentEp?.number || 1);
+      const safeDur = duration > 0 ? duration : isMovie ? 7200 : 2700;
+      const pct = completed ? 100 : Math.min(99, Math.round((seconds / safeDur) * 100));
+      setEpisodeProgress((prev) => {
+        const next = { ...prev, [epKey]: Math.max(prev[epKey] || 0, pct) };
+        writePlayedMap(slug, next);
+        return next;
+      });
+      saveWatchProgress({
+        anime_id: String(drama.id || slug),
+        episode_id: `${drama.id || slug}::s${activeSeason}e${epKey}`,
+        episode_number: Number(epKey) || 1,
+        anime_title: drama.title,
+        anime_image: drama.poster || drama.image || '',
+        progress_seconds: Math.round(seconds),
+        duration_seconds: Math.round(safeDur),
+        is_completed: completed || pct >= 90,
+        media_type: isMovie ? 'movie' : 'drama',
+      } as any);
+    },
+    [drama, currentEp?.number, isMovie, slug, activeSeason, saveWatchProgress]
+  );
+
+  const handleShare = async () => {
+    playTapSound();
+    const url = typeof window !== 'undefined' ? window.location.href : '';
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: drama?.title || 'Watch on Kagemi', url });
+      } else {
+        await navigator.clipboard.writeText(url);
+        toast.success('Link copied to clipboard');
+      }
+    } catch {}
+  };
+
+  const handleCreateParty = async () => {
+    if (!user || !supabase || !drama) {
+      toast.info('Sign in to start a Watch Party');
+      return;
+    }
+    setCreatingParty(true);
+    playTapSound();
+    try {
+      const code = Math.random().toString(36).substring(2, 8).toUpperCase();
+      const { data: room, error } = await supabase
+        .from('watch_rooms')
+        .insert({
+          code,
+          host_id: user.id,
+          anime_id: String(drama.id || slug),
+          anime_title: drama.title,
+          anime_image: drama.poster || drama.image || '',
+          episode_id: currentEp?.id || `${drama.id}::1`,
+          episode_number: Number(currentEp?.number || 1),
+          media_type: isMovie ? 'movie' : 'drama',
+        })
+        .select()
+        .single();
+      if (error || !room) throw error;
+      await supabase.from('room_members').insert({
+        room_id: room.id,
+        user_id: user.id,
+        role: 'host',
+      });
+      router.push(`/party/${room.code || code}`);
+    } catch {
+      toast.error('Could not create watch party');
+    } finally {
+      setCreatingParty(false);
+    }
+  };
+
+  const savedItem = useMemo(() => {
+    if (!drama) return null;
+    const key = String(drama.id || slug);
+    return (watchlist || []).find((w: any) => String(w.anime_id || w.id) === key) || null;
+  }, [drama, slug, watchlist]);
+
+  const handleWatchlistStatus = (status: string) => {
+    if (!drama) return;
+    playTapSound();
+    if (savedItem) {
+      updateLibraryStatus(String(drama.id || slug), status as any);
+    } else {
+      addToLibrary({
+        id: String(drama.id || slug),
+        title: drama.title,
+        image: drama.poster || drama.image || '',
+        type: isMovie ? 'movie' : 'drama',
+        status: status as any,
+        totalEpisodes: episodes.length || 1,
+      } as any);
+    }
+    setShowListMenu(false);
+    toast.success(`Saved to ${status.replace(/_/g, ' ')}`);
+  };
+
+  const mergedRecommendations = useMemo(() => {
+    const out: DramaCard[] = [];
+    const seen = new Set<string>();
+    if (drama?.id) seen.add(String(drama.id));
+    [...(drama?.recommendations || []), ...(drama?.related || []), ...relatedExtra].forEach(
+      (item) => {
+        if (!item?.id || seen.has(String(item.id))) return;
+        seen.add(String(item.id));
+        out.push(item);
+      }
+    );
+    return out.slice(0, 24);
+  }, [drama, relatedExtra]);
+
+  const displayTitle = drama?.title || 'Loading...';
+  const posterUrl = getSafeImageUrl(drama?.poster || drama?.image || '/images/no-poster.png');
+  const castList = useMemo(() => {
+    const chars = drama?.characters || [];
+    if (chars.length > 0) return chars;
+    return (drama?.cast || []).map((c: any, idx: number) => ({
+      id: String(c?.id || idx),
+      name: typeof c === 'string' ? c : c?.name || 'Unknown',
+      character: typeof c === 'string' ? '' : c?.character || c?.role || '',
+      profile: c?.profile || c?.image || null,
+      profileLarge: c?.profileLarge || c?.profile || c?.image || null,
+      role: c?.department || 'Cast',
+    }));
+  }, [drama]);
+
+  const autoSkip = Boolean(settings.autoSkipOpEd ?? true);
+  const autoSkipOutro = Boolean(settings.autoSkipOutro ?? true);
+  const autoPlay = Boolean(settings.autoPlay ?? true);
+  const autoNext = Boolean(settings.autoNext ?? true);
+  const initialVolume = Math.max(0, Math.min(1, (settings.defaultVolume ?? 100) / 100));
+
+  const realm = isMovie ? 'movies' : 'drama';
 
   return (
-    <div ref={rowRef} className={cn(visibilityClassName, "relative w-full items-center justify-between gap-1.5 border-t border-white/[0.06] pt-2")}>
-      {/* Offscreen exact-class measurers (zero-crop guarantee: shows full name only if every character fits) */}
-      <div aria-hidden="true" className="pointer-events-none invisible fixed -top-[9999px] left-0 flex items-center gap-1.5 whitespace-nowrap">
-        {hasServer && (
-          <span ref={mServerRef} className="inline-flex items-center gap-1.5 h-8 px-2.5 text-[10px] font-black uppercase tracking-wide border border-transparent">
-            <ServerIcon size={11} />
-            <span>{serverLabel}</span>
-            <ChevronDown size={10} />
-          </span>
-        )}
-        <span ref={mListFullRef} className="inline-flex items-center gap-1.5 h-8 px-3 text-[10px] font-black uppercase tracking-wider border border-transparent">
-          <Clock size={14} />
-          <span>Add to List</span>
-        </span>
-        <span ref={mListShortRef} className="inline-flex items-center gap-1.5 h-8 px-3 text-[10px] font-black uppercase tracking-wider border border-transparent">
-          <Clock size={14} />
-          <span>List</span>
-        </span>
-        {hasDownload && (
-          <span ref={mDlRef} className="inline-flex items-center gap-1.5 h-8 px-3 text-[10px] font-black uppercase tracking-wider border border-transparent">
-            <Download size={12} />
-            <span>Download</span>
-          </span>
-        )}
-        <span ref={mShareRef} className="inline-flex items-center gap-1.5 h-8 px-3 text-[10px] font-black uppercase tracking-wider border border-transparent">
-          <Share2 size={12} />
-          <span>Share</span>
-        </span>
-        <span ref={mRoomRef} className="inline-flex items-center gap-1.5 h-8 px-3 text-[10px] font-black uppercase tracking-wider border border-transparent">
-          <Users size={12} />
-          <span>Room</span>
-        </span>
-      </div>
-
-      {/* Left: Optional Server Dropdown + Watchlist */}
-      <div className="flex items-center gap-1.5 min-w-0">
-        {hasServer && (
-          <ServerPickerDropdown
-            stream={stream}
-            currentServer={currentServer}
-            activeServerIdx={activeServerIdx}
-            setActiveServerIdx={setActiveServerIdx}
-            align="start"
-            compact={fit.serverCompact}
-          />
-        )}
-
-        <WatchListButton
-          animeId={drama.id}
-          animeTitle={drama.title}
-          animeImage={drama.image}
-          currentEp={currentEp?.number || 1}
-          mediaType={isMovie ? "movie" : "drama"}
-          totalEpisodes={drama.episodes?.length || 1}
-          type={isMovie ? "Movie" : "Drama"}
-          compact
-          labelMode={fit.listMode}
-        />
-      </div>
-
-      {/* Right: Download, Share & Watch Room */}
-      <div className="flex items-center gap-1.5 shrink-0">
-        {hasDownload && (
-          <Link
-            href={`/download/drama/${slug}?ep=${currentEpId}`}
-            className={cn(
-              "h-8 rounded-full border border-white/[0.08] bg-white/[0.04] hover:bg-cyan-500 hover:border-cyan-400 hover:text-black text-zinc-300 flex items-center justify-center transition-all active:scale-95 atrax-bubbly-btn atrax-squish-tap shrink-0",
-              fit.showDownloadText ? "px-3 gap-1.5" : "w-8 p-0"
-            )}
-            title="Download"
-            aria-label="Download"
-          >
-            <Download size={12} className="shrink-0" />
-            {fit.showDownloadText && (
-              <span className="whitespace-nowrap font-black uppercase tracking-wider text-[10px]">
-                Download
-              </span>
-            )}
-          </Link>
-        )}
-
-        <PostShareModal
-          mediaData={{
-            id: drama.id,
-            title: drama.title,
-            poster: drama.image,
-            synopsis: drama.synopsis,
-            type: isMovie ? 'Movie' : 'Drama',
-            rating: drama.rating || '8.2',
-            totalEpisodes: drama.episodes?.length || 0,
-            episodeNumber: currentEp?.number || 1,
-            url: typeof window !== 'undefined' ? window.location.href : `/stream/${drama.id}${isMovie ? '?type=movie' : ''}`
-          }}
-          trigger={
+    <div
+      className="min-h-screen w-full overflow-x-clip font-sans text-white transition-colors duration-700"
+      style={{
+        backgroundColor: palette.surfaceLow || '#09090b',
+        backgroundImage: `radial-gradient(70% 55% at 18% 0%, ${palette.ambientGlow} 0%, transparent 72%), radial-gradient(55% 45% at 88% 12%, ${palette.ambientGlowSoft} 0%, transparent 70%)`,
+      }}
+    >
+      <main className="w-full px-2 sm:px-4 md:px-6 pt-3 sm:pt-4 pb-16 space-y-5">
+        {/* ── 0. Compact Header Bar (Back + Title + Episode + Library + Share) ── */}
+        <header className="flex w-full items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
-              className={cn(
-                "h-8 rounded-full border border-white/[0.08] bg-white/[0.04] text-zinc-300 hover:text-white hover:bg-white/[0.09] flex items-center justify-center transition-all active:scale-95 atrax-bubbly-btn atrax-squish-tap shrink-0",
-                fit.showShareText ? "px-3 gap-1.5" : "w-8 p-0"
-              )}
-              title="Share"
+              onClick={() => {
+                playTapSound();
+                if (typeof window !== 'undefined' && window.history.length > 1) {
+                  router.back();
+                } else {
+                  router.push('/cinema');
+                }
+              }}
+              aria-label="Go back"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-white/[0.08] px-3.5 text-[13px] font-semibold text-white/90 backdrop-blur-md transition-colors hover:bg-white/[0.15] cursor-pointer"
+            >
+              <KagemiIcon name="chevron-left" size={16} />
+              <span className="hidden sm:inline">Back</span>
+            </button>
+            <div className="min-w-0">
+              <p className="truncate text-[14.5px] sm:text-[16px] font-semibold leading-tight text-white">
+                {displayTitle}
+              </p>
+              <p className="truncate text-[12px] leading-tight text-white/50">
+                {isMovie
+                  ? [drama?.year, drama?.runtime].filter(Boolean).join(' · ') || 'Movie'
+                  : `Episode ${currentEp?.number || 1}${
+                      currentEp?.title &&
+                      currentEp.title.trim().toLowerCase() !== `episode ${currentEp.number}`.toLowerCase() &&
+                      currentEp.title.trim().toLowerCase() !== `ep ${currentEp.number}`.toLowerCase()
+                        ? ` · ${currentEp.title.trim()}`
+                        : ''
+                    }`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <Link
+              href="/library"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white/[0.08] px-3.5 text-[13px] font-medium text-white/85 backdrop-blur-md transition-colors hover:bg-white/[0.15]"
+            >
+              <KagemiIcon name="bookmark" size={15} active={Boolean(savedItem)} />
+              <span className="hidden sm:inline">Library</span>
+            </Link>
+            <button
+              type="button"
+              onClick={handleShare}
               aria-label="Share"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.08] text-white/85 backdrop-blur-md transition-colors hover:bg-white/[0.15] cursor-pointer"
             >
-              <Share2 size={12} className="shrink-0" />
-              {fit.showShareText && (
-                <span className="whitespace-nowrap font-black uppercase tracking-wider text-[10px]">
-                  Share
-                </span>
-              )}
+              <KagemiIcon name="send" size={15} />
             </button>
-          }
-        />
+          </div>
+        </header>
 
-        <button
-          type="button"
-          onClick={handleCreateWatchRoom}
+        {/* ── 1. Player + Unified Toolbox + Episodes Sidebar ── */}
+        <div
           className={cn(
-            "h-8 rounded-full border border-white/[0.08] bg-white/[0.04] text-zinc-300 hover:text-white hover:bg-white/[0.09] flex items-center justify-center transition-all active:scale-95 atrax-bubbly-btn atrax-squish-tap shrink-0",
-            fit.showRoomText ? "px-3 gap-1.5" : "w-8 p-0"
+            'relative z-40 grid grid-cols-1 gap-4',
+            !isMovie && 'lg:grid-cols-12'
           )}
-          title="Watch Room"
-          aria-label="Watch Room"
         >
-          <Users size={12} className="shrink-0" />
-          {fit.showRoomText && (
-            <span className="whitespace-nowrap font-black uppercase tracking-wider text-[10px]">
-              Room
-            </span>
-          )}
-        </button>
-      </div>
-    </div>
-  );
-});
-FlixverseMobileCockpit.displayName = "FlixverseMobileCockpit";
-
-// ── Episode Button (Animewatch Grid / List / Compact) ─────────────────────────
-
-interface EpisodeButtonProps {
-  ep: { id: string; number: number; title: string };
-  isCurrent: boolean;
-  isPlayed: boolean;
-  viewMode: 'grid' | 'list' | 'compact';
-  onClick: (id: string) => void;
-}
-
-const EpisodeButton = memo(({ ep, isCurrent, isPlayed, viewMode, onClick }: EpisodeButtonProps) => {
-  return (
-    <button
-      type="button"
-      data-flip-id={ep.id}
-      onClick={() => onClick(ep.id)}
-      className={cn(
-        "relative overflow-hidden group border select-none transition-colors duration-200 transform-gpu active:scale-95 hover:scale-[1.03] text-center font-bold",
-        viewMode === 'grid'
-          ? "h-8 sm:h-9 w-full rounded-full flex items-center justify-center text-[10px] sm:text-[11px] font-black"
-          : viewMode === 'compact'
-            ? "h-7 sm:h-8 w-full aspect-square rounded-full flex items-center justify-center text-[9px] font-bold"
-            : "w-full h-8 sm:h-9 rounded-2xl flex items-center px-3 sm:px-4 text-[10px] sm:text-[11px] font-bold text-left justify-start",
-        isCurrent
-          ? "bg-slate-900/60 backdrop-blur-md border-0 text-white z-20 shadow-[0_0_15px_rgba(168,85,247,0.25)]"
-          : isPlayed
-            ? "bg-purple-950/30 backdrop-blur-md border-purple-800/40 text-purple-300 hover:border-purple-600/60"
-            : "bg-white/[0.03] backdrop-blur-md border-white/[0.06] text-zinc-400 hover:border-cyan-400/40 hover:bg-white/[0.08] hover:text-white"
-      )}
-    >
-      <div className={cn("relative z-10 w-full h-full flex items-center font-lemon tracking-wide overflow-hidden", viewMode === 'list' ? "justify-between" : "justify-center")}>
-        <div className="flex items-center gap-2 min-w-0 truncate">
-          <span className="shrink-0 font-bold">{ep.number}</span>
-          {viewMode === 'list' && (
-            <span className="truncate text-[11px] font-sans font-medium text-zinc-300 transition-opacity duration-200">
-              {getEpisodeSubtitleOnly(ep.number, ep.title)?.trim() || `Episode ${ep.number}`}
-            </span>
-          )}
-        </div>
-        {isCurrent && viewMode === 'list' && (
-          <div className="ml-2 inline-flex items-center gap-1.5 text-purple-300 shrink-0 select-none">
-            <span className="inline-flex items-end gap-[1.5px] h-2.5">
-              <span className="w-[1.5px] bg-purple-300 rounded-full animate-[audio-bar-1_0.8s_ease-in-out_infinite]" />
-              <span className="w-[1.5px] bg-purple-400 rounded-full animate-[audio-bar-2_0.8s_ease-in-out_infinite]" />
-              <span className="w-[1.5px] bg-purple-300 rounded-full animate-[audio-bar-3_0.8s_ease-in-out_infinite]" />
-            </span>
-            <span className="text-[8.5px] font-black uppercase tracking-wider text-purple-300">
-              PLAYING
-            </span>
-          </div>
-        )}
-      </div>
-    </button>
-  );
-});
-EpisodeButton.displayName = "EpisodeButton";
-
-// ── Cast & Characters Block (Matches Anime Watch & Supports 12-item Multi-Tab Pagination) ──────
-
-const CastCharactersBlock = ({ characters, cast }: { characters?: any[]; cast?: any[] }) => {
-  const [activeTab, setActiveTab] = useState(0);
-  const [selectedCast, setSelectedCast] = useState<CastModalData | null>(null);
-
-  const list = useMemo(() => {
-    if (Array.isArray(characters) && characters.length > 0) return characters;
-    if (Array.isArray(cast) && cast.length > 0) {
-      return cast.map((c, i) => {
-        if (typeof c === 'string') {
-          return { id: String(i), name: c, character: 'Cast Member', role: 'Cast Member', image: null, profile: null };
-        }
-        return c;
-      });
-    }
-    return [];
-  }, [characters, cast]);
-
-  const itemsPerPage = 12;
-  const totalTabs = Math.ceil(list.length / itemsPerPage) || 1;
-
-  useEffect(() => {
-    if (activeTab >= totalTabs) setActiveTab(0);
-  }, [totalTabs, activeTab]);
-
-  const currentCasts = useMemo(() => {
-    const start = activeTab * itemsPerPage;
-    return list.slice(start, start + itemsPerPage);
-  }, [list, activeTab]);
-
-  if (!list || list.length === 0) return null;
-
-  return (
-    <div className="w-full bg-[#0c1322] rounded-[32px] border border-white/[0.12] p-5 sm:p-6 shadow-[0_16px_40px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.05] flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2 rounded-2xl bg-[#0e1629]/90 border border-white/[0.08] text-cyan-400">
-            <Users size={18} />
-          </div>
-          <div>
-            <h3 className="text-base sm:text-lg font-black text-white uppercase tracking-wider font-lemon">
-              Casts
-            </h3>
-            <p className="text-[10px] text-zinc-400">Starring actors, leading roles & cast profiles</p>
-          </div>
-        </div>
-
-        {/* Top-Right Multi-Tab Controls */}
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] font-black text-zinc-400 uppercase tracking-wider">
-            {activeTab * itemsPerPage + 1}–{Math.min((activeTab + 1) * itemsPerPage, list.length)} of {list.length}
-          </span>
-
-          <div className="flex items-center gap-1 bg-black/50 p-1 rounded-xl border border-white/[0.08]">
-            <button
-              onClick={() => setActiveTab(prev => Math.max(0, prev - 1))}
-              disabled={activeTab === 0}
-              className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 disabled:opacity-20 disabled:hover:bg-transparent disabled:hover:text-zinc-400 transition-all active:scale-95"
-              title="Previous casts"
-              aria-label="Previous casts"
-            >
-              <ChevronLeft size={14} />
-            </button>
-            <span className="text-[10px] font-black text-cyan-400 px-1.5">
-              {activeTab + 1}/{totalTabs}
-            </span>
-            <button
-              onClick={() => setActiveTab(prev => Math.min(totalTabs - 1, prev + 1))}
-              disabled={activeTab >= totalTabs - 1}
-              className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 disabled:opacity-20 disabled:hover:bg-transparent disabled:hover:text-zinc-400 transition-all active:scale-95"
-              title="Next casts"
-              aria-label="Next casts"
-            >
-              <ChevronRight size={14} />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-        {currentCasts.map((char: any, idx: number) => {
-          const actorName = char.name || 'Unknown Actor';
-          const charName = char.character || char.role || 'Cast Member';
-          const avatar = char.profile || char.profileLarge || char.image || char.poster;
-
-          return (
-            <div
-              key={char.id || `${actorName}-${idx}`}
-              onClick={() => setSelectedCast({
-                id: char.id,
-                name: actorName,
-                character: char.character || null,
-                role: char.role || 'Cast Member',
-                image: avatar,
-                profileLarge: char.profileLarge || avatar,
-                department: char.department || 'Acting',
-                popularity: char.popularity,
-                mediaType: 'movie'
-              })}
-              className="cursor-pointer flex flex-col gap-2 bg-white/[0.03] hover:bg-cyan-500/10 border border-white/[0.06] hover:border-cyan-400/30 rounded-2xl p-2.5 transition-all group"
-            >
-              <div className="w-full aspect-[3/4] rounded-xl overflow-hidden shrink-0 border border-white/10 relative bg-zinc-900 shadow-md">
-                <img
-                  src={avatar || '/images/no-avatar.png'}
-                  alt={actorName}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  onError={(e) => { e.currentTarget.src = '/images/no-avatar.png'; }}
+          {/* Player Column (relative z-40 keeps downward Server dropdown above Episodes aside on mobile & desktop) */}
+          <div className={cn('relative z-40 flex flex-col gap-3 min-w-0', !isMovie && 'lg:col-span-8')}>
+            <div className="relative aspect-video w-full overflow-hidden rounded-[28px] bg-black shadow-[0_28px_80px_rgba(0,0,0,0.72)]">
+              {loadingInfo || streamLoading ? (
+                <div className="absolute inset-0 z-[65] flex items-center justify-center bg-black/[0.82] backdrop-blur-xl">
+                  <KagemiPlayerLoader text="Loading stream..." accentColor={palette.primary} />
+                </div>
+              ) : activeServer ? (
+                <OmniPlayer
+                  key={`${activeServer.url}-${reloadKey}`}
+                  ref={playerRef}
+                  url={activeServer.url}
+                  episodeId={`${drama?.id || slug}::s${activeSeason}e${currentEp?.number || 1}`}
+                  title={
+                    isMovie
+                      ? displayTitle
+                      : `${displayTitle} · Ep ${currentEp?.number || 1}`
+                  }
+                  poster={getSafeImageUrl(drama?.backdrop || drama?.banner || posterUrl)}
+                  isEmbed={isEmbedStream}
+                  isM3U8={activeServer.type === 'hls'}
+                  iframeUrl={isEmbedStream ? activeServer.url : null}
+                  autoPlay={autoPlay}
+                  autoSkip={autoSkip}
+                  autoSkipOutro={autoSkipOutro}
+                  initialVolume={initialVolume}
+                  audioTrack={audioMode === 'multi' ? 'en' : 'jp'}
+                  serverName={cleanServerName(activeServer.name, activeServerIdx)}
+                  accentColor={palette.primary}
+                  animeTitle={displayTitle}
+                  currentEpisodeNumber={currentEp?.number || 1}
+                  totalEpisodes={episodes.length || 1}
+                  status={drama?.status || ''}
+                  hasNext={Boolean(nextEp)}
+                  onNext={() => nextEp && switchEpisode(nextEp.id, nextEp.number)}
+                  onPause={() => {
+                    const sec = playerRef.current?.getCurrentTime() || lastPlaybackRef.current.seconds || 0;
+                    const dur = playerRef.current?.getDuration() || lastPlaybackRef.current.duration || 0;
+                    if (sec > 3) persistProgressSnapshot(sec, dur, false);
+                  }}
+                  onSeek={(sec) => {
+                    const dur = playerRef.current?.getDuration() || lastPlaybackRef.current.duration || 0;
+                    lastPlaybackRef.current = { seconds: sec, duration: dur };
+                    if (sec > 3) persistProgressSnapshot(sec, dur, false);
+                  }}
+                  onEnded={() => {
+                    const dur = playerRef.current?.getDuration() || lastPlaybackRef.current.duration || 0;
+                    persistProgressSnapshot(dur, dur, true);
+                    if (autoNext && nextEp) switchEpisode(nextEp.id, nextEp.number);
+                  }}
+                  onError={() => {
+                    failedServersRef.current.add(activeServer.url);
+                    const nextSrv = allServers.find(
+                      (s) => !failedServersRef.current.has(s.url)
+                    );
+                    if (nextSrv) {
+                      const nextIdx = allServers.indexOf(nextSrv);
+                      setActiveServerUrl(nextSrv.url);
+                      toast.info(`Switched to ${cleanServerName(nextSrv.name, nextIdx)}`);
+                    } else {
+                      setStreamError('All available servers failed to load.');
+                    }
+                  }}
                 />
+              ) : (
+                <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-black/75 backdrop-blur-xl">
+                  <div className="max-w-md space-y-3">
+                    <h2 className="text-[20px] font-bold text-white">
+                      {isMovie ? 'Stream unavailable' : `Episode ${currentEp?.number || 1} unavailable`}
+                    </h2>
+                    <p className="text-[13.5px] text-white/55">
+                      {streamError || 'No playable mirror responded for this title yet.'}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setReloadKey((k) => k + 1)}
+                        className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-5 text-[13.5px] font-semibold text-[#09090b] hover:bg-white/90 active:scale-95 cursor-pointer"
+                      >
+                        <KagemiIcon name="refresh" size={14} />
+                        <span>Retry</span>
+                      </button>
+                      {prevEp && (
+                        <button
+                          type="button"
+                          onClick={() => switchEpisode(prevEp.id, prevEp.number)}
+                          className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white/[0.1] px-4 text-[13.5px] font-semibold text-white hover:bg-white/[0.18] cursor-pointer"
+                        >
+                          <KagemiIcon name="chevron-left" size={14} />
+                          <span>Ep {prevEp.number}</span>
+                        </button>
+                      )}
+                      {nextEp && (
+                        <button
+                          type="button"
+                          onClick={() => switchEpisode(nextEp.id, nextEp.number)}
+                          className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white/[0.1] px-4 text-[13.5px] font-semibold text-white hover:bg-white/[0.18] cursor-pointer"
+                        >
+                          <span>Ep {nextEp.number}</span>
+                          <KagemiIcon name="chevron-right" size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Unified Toolbox + Audio + Server Bar */}
+            <div
+              className="relative z-30 rounded-[26px] p-3.5 backdrop-blur-xl space-y-3"
+              style={{
+                backgroundColor: `color-mix(in srgb, ${palette.surfaceLow} 72%, transparent)`,
+              }}
+            >
+              {/* Row 1: Nav / Skip / Party / Share / Download */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {!isMovie && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={!prevEp}
+                        onClick={() => prevEp && switchEpisode(prevEp.id, prevEp.number)}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/[0.06] px-3.5 text-[13px] font-semibold text-white/85 transition-colors hover:bg-white/[0.14] hover:text-white disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        <KagemiIcon name="chevron-left" size={14} />
+                        <span>Prev</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!nextEp}
+                        onClick={() => nextEp && switchEpisode(nextEp.id, nextEp.number)}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/[0.06] px-3.5 text-[13px] font-semibold text-white/85 transition-colors hover:bg-white/[0.14] hover:text-white disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        <span>Next</span>
+                        <KagemiIcon name="chevron-right" size={14} />
+                      </button>
+                    </>
+                  )}
+
+                  {/* Season Switcher */}
+                  {!isMovie && drama?.seasons && drama.seasons.length > 1 && (
+                    <div ref={seasonMenuRef} className="relative">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playTapSound();
+                          setShowSeasonMenu((v) => !v);
+                        }}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/[0.09] px-3.5 text-[13px] font-semibold text-white hover:bg-white/[0.16] cursor-pointer"
+                      >
+                        <span>Season {activeSeason}</span>
+                        <KagemiIcon name="chevron-down" size={14} />
+                      </button>
+                      <AnimatePresence>
+                        {showSeasonMenu && (
+                          <motion.div
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: 4 }}
+                            className="absolute left-0 top-full mt-2 z-50 w-44 rounded-[20px] bg-[#141419]/[0.96] p-1.5 backdrop-blur-2xl shadow-[0_24px_64px_rgba(0,0,0,0.82)]"
+                          >
+                            {drama.seasons.map((sn) => (
+                              <button
+                                key={sn.seasonNumber}
+                                type="button"
+                                onClick={() => {
+                                  setActiveSeason(sn.seasonNumber);
+                                  setShowSeasonMenu(false);
+                                  setEpChunk(0);
+                                }}
+                                className={cn(
+                                  'flex w-full items-center justify-between rounded-[14px] px-3 py-2 text-[13px] font-semibold transition-colors cursor-pointer',
+                                  activeSeason === sn.seasonNumber
+                                    ? 'bg-white text-[#09090b]'
+                                    : 'text-white/80 hover:bg-white/[0.08]'
+                                )}
+                              >
+                                <span>{sn.name || `Season ${sn.seasonNumber}`}</span>
+                                {activeSeason === sn.seasonNumber && (
+                                  <KagemiIcon name="check" size={13} active cutoutColor="#ffffff" />
+                                )}
+                              </button>
+                            ))}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+                  )}
+
+                  {/* Auto-Skip toggle (grayed out on embed) */}
+                  <button
+                    type="button"
+                    disabled={isEmbedStream}
+                    onClick={() => {
+                      playTapSound();
+                      updateSetting('autoSkipOpEd', !autoSkip);
+                    }}
+                    title={
+                      isEmbedStream
+                        ? 'Auto-skip is unavailable on embed servers'
+                        : 'Toggle auto-skip intro & outro'
+                    }
+                    className={cn(
+                      'inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-semibold transition-colors',
+                      isEmbedStream
+                        ? 'bg-white/[0.04] text-white/30 cursor-not-allowed'
+                        : autoSkip
+                          ? 'bg-white/[0.14] text-[#f3e6cc] cursor-pointer'
+                          : 'bg-white/[0.06] text-white/60 hover:text-white cursor-pointer'
+                    )}
+                  >
+                    <KagemiIcon name="play" size={14} />
+                    <span className="hidden sm:inline">Skip Intro / Outro</span>
+                    <span className="sm:hidden">Skip</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={creatingParty}
+                    onClick={handleCreateParty}
+                    title="Watch Party"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/[0.06] px-3.5 text-[12.5px] font-semibold text-white/80 hover:bg-white/[0.14] hover:text-white cursor-pointer disabled:opacity-40"
+                  >
+                    <KagemiIcon name="user" size={14} />
+                    <span className="hidden sm:inline">Party</span>
+                  </button>
+                  <Link
+                    href={`/download/drama/${encodeURIComponent(slug)}?ep=${encodeURIComponent(String(currentEp?.number || 1))}`}
+                    onClick={() => playTapSound()}
+                    title="Download"
+                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-white/[0.06] px-2.5 sm:px-3.5 text-[12.5px] font-semibold text-white/75 hover:bg-white/[0.14] hover:text-white transition-colors"
+                  >
+                    <KagemiIcon name="download" size={15} />
+                    <span className="hidden sm:inline">Download</span>
+                  </Link>
+                </div>
               </div>
-              <div className="min-w-0 flex flex-col">
-                <h4 className="text-xs font-black text-white truncate group-hover:text-cyan-300 transition-colors">
-                  {actorName}
-                </h4>
-                <p className="text-[10px] text-zinc-400 truncate mt-0.5 font-medium">
-                  {charName}
-                </p>
+
+              {/* Row 2: Auto-Shrinking Audio Switcher + Downward Server Dropdown */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  {hasMultiAudio ? (
+                    <motion.div
+                      layout
+                      className="inline-flex items-center gap-1 rounded-full bg-white/[0.05] p-1"
+                    >
+                      {([
+                        { id: 'og', label: audioLabels.og },
+                        { id: 'multi', label: audioLabels.multi },
+                      ] as const).map((opt) => {
+                        const active = audioMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              playTapSound();
+                              userSelectedServerRef.current = false;
+                              setAudioMode(opt.id);
+                              setActiveServerUrl('');
+                            }}
+                            className={cn(
+                              'h-8 rounded-full px-3 text-[12px] font-semibold transition-colors cursor-pointer',
+                              active
+                                ? 'bg-white text-[#09090b]'
+                                : 'text-white/70 hover:text-white'
+                            )}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </motion.div>
+                  ) : (
+                    <span className="inline-flex h-8 items-center rounded-full bg-white/[0.06] px-3 text-[12px] font-semibold text-white/80">
+                      {audioLabels.og}
+                    </span>
+                  )}
+                </div>
+
+                {allServers.length > 0 && (
+                  <div ref={serverMenuRef} className="relative flex items-center gap-2">
+                    <span className="text-[12.5px] font-semibold text-white/48">Server</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playTapSound();
+                        setShowServerMenu((v) => !v);
+                      }}
+                      aria-haspopup="listbox"
+                      aria-expanded={showServerMenu}
+                      className="inline-flex h-9 items-center gap-2.5 rounded-full bg-white/[0.09] px-3.5 text-[13px] font-semibold text-white backdrop-blur-md transition-colors hover:bg-white/[0.16] active:scale-[0.98] cursor-pointer"
+                    >
+                      <KagemiIcon
+                        name={activeServer?.type === 'hls' ? 'bolt' : activeServer?.type === 'mp4' ? 'play' : 'globe'}
+                        size={14}
+                        active={activeServer?.type !== 'iframe'}
+                        className="text-white/80"
+                      />
+                      <span className="max-w-[160px] truncate">
+                        {cleanServerName(activeServer?.name, activeServerIdx)}
+                      </span>
+                      {(() => {
+                        const ping = activeServer ? serverPings[activeServer.url] : undefined;
+                        if (typeof ping === 'number') {
+                          return (
+                            <span
+                              className={cn(
+                                'text-[11.5px] font-semibold tabular-nums',
+                                ping < 280 ? 'text-emerald-300/90' : ping < 700 ? 'text-[#f3e6cc]' : 'text-rose-300/90'
+                              )}
+                            >
+                              {ping} ms
+                            </span>
+                          );
+                        }
+                        if (ping === 'checking') {
+                          return <span className="text-[11px] text-white/40">...</span>;
+                        }
+                        if (ping === 'error') {
+                          return <span className="text-[11px] text-rose-300/75">Timeout</span>;
+                        }
+                        return null;
+                      })()}
+                      <KagemiIcon name="chevron-down" size={14} className="text-white/55" />
+                    </button>
+
+                    <AnimatePresence>
+                      {showServerMenu && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                          transition={{ duration: 0.16, ease: [0.32, 0.72, 0, 1] }}
+                          className="absolute right-0 top-full mt-2.5 z-[80] flex w-[272px] sm:w-[296px] max-h-[min(360px,55vh)] flex-col overflow-hidden rounded-[24px] bg-[#141419]/[0.96] p-2 backdrop-blur-2xl shadow-[0_24px_64px_rgba(0,0,0,0.85)]"
+                        >
+                          <div className="shrink-0 flex items-center justify-between px-3 pb-2 pt-1.5">
+                            <span className="text-[12px] font-semibold text-white/50">
+                              Available Servers ({allServers.length})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                playTapSound();
+                                measureServerPings(rawServers, false);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-semibold text-white/55 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                            >
+                              <KagemiIcon name="refresh" size={12} />
+                              <span>Ping</span>
+                            </button>
+                          </div>
+                          <div className="flex min-h-0 flex-col gap-0.5 max-h-[264px] overflow-y-auto overscroll-contain custom-scrollbar pr-0.5">
+                            {allServers.map((srv, idx) => {
+                              const isSelected = idx === activeServerIdx;
+                              const ping = serverPings[srv.url];
+                              const pingLabel =
+                                typeof ping === 'number'
+                                  ? `${ping} ms`
+                                  : ping === 'checking'
+                                    ? '...'
+                                    : ping === 'error'
+                                      ? 'Timeout'
+                                      : '';
+                              const pingTone =
+                                typeof ping === 'number'
+                                  ? ping < 280
+                                    ? 'text-emerald-300/90'
+                                    : ping < 700
+                                      ? 'text-[#f3e6cc]'
+                                      : 'text-rose-300/90'
+                                  : 'text-white/40';
+
+                              return (
+                                <button
+                                  key={`${idx}:${srv.url}`}
+                                  type="button"
+                                  onClick={() => {
+                                    playTapSound();
+                                    userSelectedServerRef.current = true;
+                                    setActiveServerUrl(srv.url);
+                                    setShowServerMenu(false);
+                                  }}
+                                  className={cn(
+                                    'flex h-11 w-full shrink-0 items-center justify-between gap-3 rounded-[16px] px-3 text-left transition-colors cursor-pointer',
+                                    isSelected
+                                      ? 'bg-white/[0.12] text-white'
+                                      : 'text-white/80 hover:bg-white/[0.07] hover:text-white'
+                                  )}
+                                >
+                                  <div className="flex min-w-0 items-center gap-2.5">
+                                    <KagemiIcon
+                                      name={srv.type === 'hls' ? 'bolt' : srv.type === 'mp4' ? 'play' : 'globe'}
+                                      size={16}
+                                      active={isSelected || srv.type !== 'iframe'}
+                                      className={cn('shrink-0', isSelected ? 'text-white' : 'text-white/55')}
+                                    />
+                                    <span className="truncate text-[14px] font-semibold leading-none">
+                                      {cleanServerName(srv.name, idx)}
+                                    </span>
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-2">
+                                    <span className={cn('text-[12.5px] font-semibold tabular-nums', pingTone)}>
+                                      {pingLabel}
+                                    </span>
+                                    <span className="flex h-4 w-4 items-center justify-center">
+                                      {isSelected && <KagemiIcon name="check" size={15} className="text-white" />}
+                                    </span>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                )}
               </div>
             </div>
-          );
-        })}
-      </div>
+          </div>
+
+          {/* Episodes Sidebar (Series & Dramas only) */}
+          {!isMovie && (
+            <aside
+              className="relative z-10 flex max-h-[540px] flex-col rounded-[28px] p-4 backdrop-blur-xl lg:col-span-4"
+              style={{
+                backgroundColor: `color-mix(in srgb, ${palette.surfaceLow} 72%, transparent)`,
+              }}
+            >
+              <div className="shrink-0 space-y-3 pb-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <KagemiIcon name="layers" size={20} active className="text-white/85" />
+                    <h2 className="text-[18px] font-semibold leading-none text-white">Episodes</h2>
+                    <span className="text-[18px] font-semibold leading-none text-white/45 tabular-nums">
+                      {episodes.length}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 rounded-full bg-white/[0.06] p-0.5">
+                    {(['grid', 'list'] as const).map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => setEpView(v)}
+                        aria-label={`${v} view`}
+                        className={cn(
+                          'flex h-7 w-7 items-center justify-center rounded-full transition-colors cursor-pointer',
+                          epView === v ? 'bg-white text-[#09090b]' : 'text-white/55 hover:text-white'
+                        )}
+                      >
+                        <KagemiIcon name={v === 'grid' ? 'grid' : 'menu'} size={14} active={epView === v} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40">
+                    <KagemiIcon name="search" size={14} />
+                  </span>
+                  <input
+                    value={epSearch}
+                    onChange={(e) => setEpSearch(e.target.value)}
+                    placeholder="Find episode..."
+                    className="h-9 w-full rounded-full bg-white/[0.07] pl-9 pr-3 text-[13px] text-white placeholder-white/40 outline-none focus:bg-white/[0.12]"
+                  />
+                </div>
+
+                {totalChunks > 1 && !epSearch.trim() && (
+                  <div className="flex flex-wrap gap-1">
+                    {Array.from({ length: totalChunks }, (_, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setEpChunk(idx)}
+                        className={cn(
+                          'h-7 rounded-full px-2.5 text-[11.5px] font-semibold tabular-nums transition-colors cursor-pointer',
+                          epChunk === idx ? 'bg-white text-[#09090b]' : 'bg-white/[0.06] text-white/55 hover:text-white'
+                        )}
+                      >
+                        {idx * CHUNK_SIZE + 1}–{Math.min(episodes.length, (idx + 1) * CHUNK_SIZE)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div
+                className="flex-1 overflow-y-auto custom-scrollbar pr-0.5"
+                style={{
+                  maskImage:
+                    'linear-gradient(to bottom, transparent 0px, black 10px, black calc(100% - 14px), transparent 100%)',
+                }}
+              >
+                {loadingInfo && episodes.length === 0 ? (
+                  <div className="grid grid-cols-5 gap-2 py-2">
+                    {[...Array(15)].map((_, i) => (
+                      <div key={i} className="h-10 rounded-[14px] bg-white/[0.05]" />
+                    ))}
+                  </div>
+                ) : filteredEpisodes.length === 0 ? (
+                  <p className="py-12 text-center text-[13px] text-white/42">No episodes found</p>
+                ) : epView === 'grid' ? (
+                  <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-4 gap-2 py-2">
+                    {filteredEpisodes.map((ep) => {
+                      const isActive = currentEp?.id === ep.id;
+                      const pct = Math.max(0, Math.min(100, episodeProgress[String(ep.number)] || 0));
+                      const isWatched = pct >= 88;
+                      const liquidPct = isWatched ? 100 : pct;
+                      const bodyColor = isActive
+                        ? `color-mix(in srgb, ${palette.primary} 46%, transparent)`
+                        : 'rgba(255,255,255,0.12)';
+                      return (
+                        <button
+                          key={ep.id}
+                          type="button"
+                          onClick={() => switchEpisode(ep.id, ep.number)}
+                          style={{
+                            backgroundColor: isActive
+                              ? `color-mix(in srgb, ${palette.primary} 30%, rgba(255,255,255,0.09))`
+                              : isWatched
+                                ? `color-mix(in srgb, #f3e6cc 11%, rgba(255,255,255,0.03))`
+                                : undefined,
+                          }}
+                          className={cn(
+                            'relative flex h-11 items-center justify-center overflow-hidden rounded-[14px] text-[14px] font-semibold tabular-nums cursor-pointer transition-opacity duration-150',
+                            isActive
+                              ? 'text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]'
+                              : isWatched
+                                ? 'text-white/50 hover:text-white/80'
+                                : 'bg-white/[0.04] text-white/78 hover:bg-white/[0.1]'
+                          )}
+                        >
+                          {liquidPct > 0 && !isWatched && (
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-x-0 bottom-0 transition-[height] duration-700"
+                              style={{ height: `${liquidPct}%`, backgroundColor: bodyColor }}
+                            />
+                          )}
+                          <span className="relative z-10 flex items-center gap-1">
+                            <span>{ep.number}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="space-y-1 py-2">
+                    {filteredEpisodes.map((ep) => {
+                      const isActive = currentEp?.id === ep.id;
+                      const pct = Math.max(0, Math.min(100, episodeProgress[String(ep.number)] || 0));
+                      const isWatched = pct >= 88;
+                      const liquidPct = isWatched ? 100 : pct;
+                      const bodyColor = isActive
+                        ? `color-mix(in srgb, ${palette.primary} 42%, transparent)`
+                        : 'rgba(255,255,255,0.1)';
+                      return (
+                        <button
+                          key={ep.id}
+                          type="button"
+                          onClick={() => switchEpisode(ep.id, ep.number)}
+                          style={{
+                            backgroundColor: isActive
+                              ? `color-mix(in srgb, ${palette.primary} 30%, rgba(255,255,255,0.09))`
+                              : isWatched
+                                ? `color-mix(in srgb, #f3e6cc 11%, rgba(255,255,255,0.03))`
+                                : undefined,
+                          }}
+                          className={cn(
+                            'relative flex w-full items-center justify-between gap-3 overflow-hidden rounded-[16px] px-3 py-2.5 text-left cursor-pointer transition-opacity duration-150',
+                            isActive
+                              ? 'text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]'
+                              : isWatched
+                                ? 'text-white/50 hover:text-white/80'
+                                : 'bg-white/[0.04] text-white/80 hover:bg-white/[0.1]'
+                          )}
+                        >
+                          {liquidPct > 0 && !isWatched && (
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-x-0 bottom-0 transition-[height] duration-700"
+                              style={{ height: `${liquidPct}%`, backgroundColor: bodyColor }}
+                            />
+                          )}
+                          <span className="relative z-10 flex min-w-0 items-center gap-3">
+                            <span className="text-[13px] font-semibold tabular-nums">{ep.number}</span>
+                            <span className="truncate text-[13px] opacity-85">
+                              {ep.title || `Episode ${ep.number}`}
+                            </span>
+                          </span>
+                          <span className="relative z-10 shrink-0 text-[11.5px] font-semibold tabular-nums">
+                            {!isWatched && pct > 0 ? (
+                              <span className="text-white/75">{pct}%</span>
+                            ) : null}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </aside>
+          )}
+        </div>
+
+        {/* ── 2. Symmetrical Info & 5-Level Rating Card ── */}
+        {drama && (
+          <section
+            className="relative z-30 flex flex-col gap-6 rounded-[32px] p-5 backdrop-blur-xl sm:p-7"
+            style={{
+              backgroundColor: `color-mix(in srgb, ${palette.surfaceLow} 68%, transparent)`,
+            }}
+          >
+            <div className="flex flex-col items-center gap-6 md:flex-row md:items-stretch md:gap-7">
+              <div className="relative aspect-[2/3] w-36 shrink-0 overflow-hidden rounded-[20px] bg-black/40 shadow-[0_20px_56px_rgba(0,0,0,0.65)] sm:w-44">
+                <img
+                  src={posterUrl}
+                  alt={displayTitle}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover"
+                />
+              </div>
+
+              <div className="flex min-w-0 flex-1 flex-col items-center justify-between gap-4 text-center md:items-start md:text-left">
+                <div className="flex flex-col items-center md:items-start">
+                  <div className="mb-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[13px] font-semibold md:justify-start">
+                    <span style={{ color: palette.primary }}>HD</span>
+                    {!isMovie && episodes.length > 0 && (
+                      <span className="text-white/55 tabular-nums">{episodes.length} ep</span>
+                    )}
+                    {isMovie && drama.runtime && (
+                      <span className="text-white/55 tabular-nums">{drama.runtime}</span>
+                    )}
+                  </div>
+
+                  <h1 className="pb-0.5 text-[24px] sm:text-[30px] font-semibold leading-[1.12] tracking-tight text-white">
+                    {displayTitle}
+                  </h1>
+
+                  {drama.tagline && (
+                    <p className="mt-1 text-[13.5px] font-medium text-white/50">{drama.tagline}</p>
+                  )}
+
+                  {Array.isArray(drama.genres) && drama.genres.length > 0 && (
+                    <div className="mt-3 flex flex-wrap justify-center gap-1.5 md:justify-start">
+                      {drama.genres.slice(0, 6).map((g) => (
+                        <Link
+                          key={g}
+                          href={`/explore?realm=${realm}&genre=${encodeURIComponent(g.toLowerCase())}`}
+                          className="rounded-full bg-white/[0.07] px-3 py-1 text-[12px] font-medium text-white/80 transition-colors hover:bg-white hover:text-[#09090b]"
+                        >
+                          {g}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+
+                  {(drama.synopsis || drama.overview) && (
+                    <p className="mt-3.5 max-w-3xl text-[14px] leading-relaxed text-white/68 line-clamp-3 md:line-clamp-4">
+                      {drama.synopsis || drama.overview}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-3 md:justify-start">
+                  {/* Watchlist Dropdown */}
+                  <div ref={listMenuRef} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playTapSound();
+                        setShowListMenu((v) => !v);
+                      }}
+                      className={cn(
+                        'inline-flex h-10 items-center gap-2 rounded-full px-5 text-[13.5px] font-semibold transition-colors cursor-pointer',
+                        savedItem
+                          ? 'bg-[#f3e6cc]/[0.16] text-[#f3e6cc]'
+                          : 'bg-white text-[#09090b] hover:bg-white/90'
+                      )}
+                    >
+                      <KagemiIcon name="bookmark" size={15} active={Boolean(savedItem)} />
+                      <span>
+                        {savedItem
+                          ? String(savedItem.status || 'saved').replace(/_/g, ' ')
+                          : 'Add to watchlist'}
+                      </span>
+                    </button>
+
+                    <AnimatePresence>
+                      {showListMenu && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                          className="absolute left-0 top-[calc(100%+8px)] z-50 w-48 overflow-hidden rounded-[22px] bg-[#141419]/[0.96] p-1.5 backdrop-blur-2xl shadow-[0_24px_64px_rgba(0,0,0,0.82)]"
+                        >
+                          {[
+                            { id: 'watching', label: 'Watching' },
+                            { id: 'plan_to_watch', label: 'Planned' },
+                            { id: 'completed', label: 'Completed' },
+                            { id: 'on_hold', label: 'On Hold' },
+                            { id: 'dropped', label: 'Dropped' },
+                          ].map((st) => (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => handleWatchlistStatus(st.id)}
+                              className={cn(
+                                'flex w-full items-center justify-between rounded-[14px] px-3 py-2 text-[13px] font-medium transition-colors cursor-pointer',
+                                savedItem?.status === st.id
+                                  ? 'bg-white text-[#09090b] font-semibold'
+                                  : 'text-white/82 hover:bg-white/[0.08]'
+                              )}
+                            >
+                              <span>{st.label}</span>
+                              {savedItem?.status === st.id && <KagemiIcon name="check" size={13} />}
+                            </button>
+                          ))}
+                          {savedItem && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                removeFromLibrary(String(drama.id || slug));
+                                setShowListMenu(false);
+                                toast.success('Removed from watchlist');
+                              }}
+                              className="mt-1 flex w-full items-center gap-2 rounded-[14px] px-3 py-2 text-[13px] font-medium text-[#f87171] hover:bg-[#b91c1c]/15 cursor-pointer"
+                            >
+                              <KagemiIcon name="trash" size={14} />
+                              <span>Remove</span>
+                            </button>
+                          )}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+
+                  {drama.trailer?.embedUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playTapSound();
+                        setShowTrailerModal(true);
+                      }}
+                      className="inline-flex h-10 items-center gap-2 rounded-full bg-white/[0.08] px-4 text-[13.5px] font-semibold text-white/90 transition-colors hover:bg-white/[0.16] hover:text-white cursor-pointer"
+                    >
+                      <KagemiIcon name="play" size={14} active />
+                      <span>Trailer</span>
+                    </button>
+                  )}
+
+                  <KagemiRatingWidget
+                    mediaType={isMovie ? 'movie' : 'drama'}
+                    mediaId={String(drama.id || slug)}
+                    title={displayTitle}
+                    poster={posterUrl}
+                    externalScore={drama.rating}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Secondary Expanded Clickable Metadata Grid */}
+            <dl className="grid w-full grid-cols-2 gap-x-6 gap-y-4 border-t border-white/[0.06] pt-5 sm:grid-cols-4">
+              {drama.status && (
+                <div className="min-w-0">
+                  <dt className="text-[11.5px] font-semibold text-white/42">Status</dt>
+                  <dd className="mt-0.5 text-[14px] font-semibold">
+                    <Link
+                      href={`/explore?realm=${realm}&status=${encodeURIComponent(drama.status.toLowerCase())}`}
+                      className="text-white/90 hover:text-[#f3e6cc] hover:underline underline-offset-4"
+                    >
+                      {drama.status}
+                    </Link>
+                  </dd>
+                </div>
+              )}
+
+              {(drama.releaseDate || drama.year) && (
+                <div className="min-w-0">
+                  <dt className="text-[11.5px] font-semibold text-white/42">Release Date</dt>
+                  <dd className="mt-0.5 text-[14px] font-semibold tabular-nums">
+                    <Link
+                      href={`/explore?realm=${realm}&year=${encodeURIComponent(String(drama.year || drama.releaseDate?.slice(0, 4) || ''))}`}
+                      className="text-white/90 hover:text-[#f3e6cc] hover:underline underline-offset-4"
+                    >
+                      {drama.releaseDate || drama.year}
+                    </Link>
+                  </dd>
+                </div>
+              )}
+
+              {drama.type && (
+                <div className="min-w-0">
+                  <dt className="text-[11.5px] font-semibold text-white/42">Type</dt>
+                  <dd className="mt-0.5 text-[14px] font-semibold">
+                    <Link
+                      href={`/explore?realm=${realm}&type=${encodeURIComponent(drama.type.toLowerCase())}`}
+                      className="text-white/90 hover:text-[#f3e6cc] hover:underline underline-offset-4"
+                    >
+                      {drama.type}
+                    </Link>
+                  </dd>
+                </div>
+              )}
+
+              {drama.country && (
+                <div className="min-w-0">
+                  <dt className="text-[11.5px] font-semibold text-white/42">Country</dt>
+                  <dd className="mt-0.5 text-[14px] font-semibold">
+                    <Link
+                      href={`/explore?realm=${realm}&q=${encodeURIComponent(drama.country)}`}
+                      className="text-white/90 hover:text-[#f3e6cc] hover:underline underline-offset-4"
+                    >
+                      {drama.country}
+                    </Link>
+                  </dd>
+                </div>
+              )}
+
+              {drama.rating && (
+                <div className="min-w-0">
+                  <dt className="text-[11.5px] font-semibold text-white/42">Score</dt>
+                  <dd className="mt-0.5 text-[14px] font-semibold tabular-nums">
+                    <Link
+                      href={`/explore?realm=${realm}&sort=score`}
+                      className="text-white/90 hover:text-[#f3e6cc] hover:underline underline-offset-4"
+                    >
+                      {drama.rating}
+                    </Link>
+                  </dd>
+                </div>
+              )}
+
+              <div className="min-w-0">
+                <dt className="text-[11.5px] font-semibold text-white/42">Audio</dt>
+                <dd className="mt-0.5 text-[14px] font-semibold text-white/90">
+                  {hasMultiAudio ? `${audioLabels.og}, ${audioLabels.multi}` : audioLabels.og}
+                </dd>
+              </div>
+
+              {drama.director && (
+                <div className="min-w-0">
+                  <dt className="text-[11.5px] font-semibold text-white/42">Director</dt>
+                  <dd className="mt-0.5 text-[14px] font-semibold">
+                    <Link
+                      href={`/explore?realm=${realm}&q=${encodeURIComponent(drama.director)}`}
+                      className="text-white/90 hover:text-[#f3e6cc] hover:underline underline-offset-4"
+                    >
+                      {drama.director}
+                    </Link>
+                  </dd>
+                </div>
+              )}
+
+              {Array.isArray(drama.studios) && drama.studios.length > 0 && (
+                <div className="min-w-0">
+                  <dt className="text-[11.5px] font-semibold text-white/42">Studios</dt>
+                  <dd className="mt-0.5 text-[14px] font-semibold">
+                    {drama.studios.slice(0, 3).map((s, idx) => (
+                      <React.Fragment key={s.name}>
+                        {idx > 0 && <span className="text-white/40">, </span>}
+                        <Link
+                          href={`/explore?realm=${realm}&q=${encodeURIComponent(s.name)}`}
+                          className="text-white/90 hover:text-[#f3e6cc] hover:underline underline-offset-4"
+                        >
+                          {s.name}
+                        </Link>
+                      </React.Fragment>
+                    ))}
+                  </dd>
+                </div>
+              )}
+
+              {Array.isArray(drama.producers) && drama.producers.length > 0 && (
+                <div className="min-w-0 col-span-2 sm:col-span-2">
+                  <dt className="text-[11.5px] font-semibold text-white/42">Producers</dt>
+                  <dd className="mt-0.5 text-[14px] font-semibold">
+                    {drama.producers.slice(0, 5).map((name, idx) => (
+                      <React.Fragment key={name}>
+                        {idx > 0 && <span className="text-white/40">, </span>}
+                        <Link
+                          href={`/explore?realm=${realm}&q=${encodeURIComponent(name)}`}
+                          className="text-white/90 hover:text-[#f3e6cc] hover:underline underline-offset-4"
+                        >
+                          {name}
+                        </Link>
+                      </React.Fragment>
+                    ))}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </section>
+        )}
+
+        {/* Native Ad Slot */}
+        <AdsterraNativeBanner />
+
+        {/* ── 3. Cast & Crew ── */}
+        {castList.length > 0 && (
+          <section className="perf-section space-y-4">
+            <div className="flex items-center gap-2">
+              <KagemiIcon name="user" size={20} active className="text-white/85" />
+              <h2 className="text-[20px] font-semibold text-white">Cast & Crew</h2>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {castList.slice(0, 12).map((c) => {
+                const avatar = getSafeImageUrl(c.profile || c.profileLarge || '/images/no-poster.png');
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() =>
+                      setSelectedCast({
+                        id: c.id,
+                        name: c.name,
+                        role: c.character || c.role || 'Cast',
+                        image: c.profileLarge || c.profile || undefined,
+                        type: 'person',
+                      } as any)
+                    }
+                    className="flex items-center gap-3.5 rounded-[22px] p-2.5 text-left transition-colors hover:bg-white/[0.08] cursor-pointer"
+                    style={{
+                      backgroundColor: `color-mix(in srgb, ${palette.surfaceLow} 62%, transparent)`,
+                    }}
+                  >
+                    <img
+                      src={avatar}
+                      alt={c.name}
+                      referrerPolicy="no-referrer"
+                      loading="lazy"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = '/images/no-poster.png';
+                      }}
+                      className="h-14 w-12 shrink-0 rounded-[14px] object-cover bg-white/[0.06]"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[14.5px] font-semibold text-white">{c.name}</p>
+                      <p className="truncate text-[12.5px] font-medium text-white/50">
+                        {c.character || c.role || 'Cast'}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* ── 4. You Might Also Like (Horizontal Scroll Rail) ── */}
+        {mergedRecommendations.length > 0 && (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <KagemiIcon name="play" size={20} active className="text-white/85" />
+                <h2 className="text-[20px] font-semibold text-white">You might also like</h2>
+              </div>
+              <Link
+                href={`/explore?realm=${realm}`}
+                className="text-[13px] font-semibold text-white/55 hover:text-white transition-colors"
+              >
+                Explore all
+              </Link>
+            </div>
+
+            <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x snap-mandatory custom-scrollbar">
+              {mergedRecommendations.map((item) => {
+                const img = getSafeImageUrl(item.poster || item.image || '/images/no-poster.png');
+                const href = `/stream/${encodeURIComponent(String(item.slug || item.id))}${
+                  item.isMovie || String(item.type || '').toLowerCase() === 'movie'
+                    ? '?type=movie'
+                    : ''
+                }`;
+                return (
+                  <Link
+                    key={item.id}
+                    href={href}
+                    className="group relative w-[156px] sm:w-[176px] shrink-0 snap-start overflow-hidden rounded-[22px] bg-[#141418] aspect-[2/3]"
+                  >
+                    <img
+                      src={img}
+                      alt={item.title}
+                      referrerPolicy="no-referrer"
+                      loading="lazy"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = '/images/no-poster.png';
+                      }}
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
+                    <div className="absolute left-2.5 top-2.5 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-semibold text-white/90 backdrop-blur-md">
+                      {item.type || (item.isMovie ? 'Movie' : 'Drama')}
+                    </div>
+                    <p className="absolute inset-x-3 bottom-3 line-clamp-2 text-[13.5px] font-semibold leading-snug text-white">
+                      {item.title}
+                    </p>
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* ── 5. Comments ── */}
+        {drama && (
+          <section className="perf-section pt-2">
+            <ShadowComments
+              episodeId={
+                isMovie
+                  ? `stream_${drama.id || slug}_movie`
+                  : `stream_${drama.id || slug}_s${activeSeason}_ep${currentEp?.number || 1}`
+              }
+            />
+          </section>
+        )}
+      </main>
+
+      <Footer />
 
       <CastDetailModal
         isOpen={Boolean(selectedCast)}
         onClose={() => setSelectedCast(null)}
         data={selectedCast}
       />
-    </div>
-  );
-};
 
-// ── Family Lineage & Related Titles Block (Strict Mode) ───────────────────────
-
-const STRICT_RELATION_TYPES = new Set([
-  'FRANCHISE',
-  'CONNECTED',
-  'PREQUEL',
-  'SEQUEL',
-  'SIDE_STORY',
-  'SPIN_OFF',
-  'ALTERNATIVE',
-  'PARENT',
-  'CHARACTER'
-]);
-
-const RelatedTitlesBlock = ({
-  related,
-  className = "xl:col-span-12 w-full"
-}: {
-  related?: DramaCard[];
-  className?: string;
-}) => {
-  const list = useMemo(() => {
-    const combined: DramaCard[] = [];
-    const seen = new Set<string>();
-
-    (related || []).forEach(item => {
-      if (!item || !item.id) return;
-      const relType = (item.relationType || '').toUpperCase().trim();
-      // Strictly look for genuine relation types only
-      if (STRICT_RELATION_TYPES.has(relType) && !seen.has(String(item.id))) {
-        seen.add(String(item.id));
-        combined.push(item);
-      }
-    });
-
-    return combined;
-  }, [related]);
-
-  // If nothing, the section will completely disappear
-  if (!list || list.length === 0) return null;
-
-  return (
-    <div className={className}>
-      <div className="w-full bg-[#0c1322] rounded-[32px] border border-white/[0.12] p-5 sm:p-6 shadow-[0_16px_40px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.05] flex flex-col gap-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-2xl bg-[#0e1629]/90 border border-white/[0.08] text-cyan-400">
-              <Layers size={18} />
-            </div>
-            <div>
-              <h3 className="text-base sm:text-lg font-black text-white uppercase tracking-wider font-lemon">
-                Related Titles
-              </h3>
-              <p className="text-[10px] text-zinc-400">Prequels, sequels, connected franchise & related universe</p>
-            </div>
-          </div>
-          <span className="text-[10px] font-black text-cyan-300 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-400/20 uppercase tracking-widest">
-            {list.length} Titles
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-          {list.slice(0, 12).map((rel: any) => {
-            const relationLabel = (rel.relationType || (rel.isMovie ? 'FRANCHISE' : 'CONNECTED')).replace(/_/g, ' ');
-            return (
-              <Link
-                key={rel.id}
-                href={`/stream/${rel.id}${rel.isMovie ? '?type=movie' : ''}`}
-                className="group flex items-center gap-3.5 p-3 rounded-2xl bg-white/[0.03] hover:bg-cyan-500/10 border border-white/[0.06] hover:border-cyan-400/30 transition-all duration-300 relative overflow-hidden"
-              >
-                <div className="w-14 h-20 rounded-xl overflow-hidden shrink-0 relative bg-zinc-900 border border-white/10 shadow-md">
-                  <img
-                    src={rel.poster || rel.image || '/images/no-poster.png'}
-                    alt={rel.title}
-                    className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                    loading="lazy"
-                    onError={(e) => { e.currentTarget.src = '/images/no-poster.png'; }}
-                  />
-                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                    <Play size={16} fill="white" className="text-white drop-shadow-md" />
-                  </div>
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <span className="text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full inline-block bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 mb-1">
-                    {relationLabel}
-                  </span>
-                  <h4 className="text-xs font-black text-white truncate group-hover:text-cyan-300 transition-colors">
-                    {rel.title}
-                  </h4>
-                  <div className="flex items-center gap-2 mt-1 text-[10px] text-zinc-400">
-                    {rel.year && <span>{rel.year}</span>}
-                    {rel.score && (
-                      <span className="flex items-center gap-0.5 text-yellow-400 font-bold">
-                        <Star size={10} fill="currentColor" /> {rel.score}
-                      </span>
-                    )}
-                    <span className="uppercase text-[9px] font-bold text-zinc-500">{rel.country || rel.type}</span>
-                  </div>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-};
-
-// ── Cinema Intel & Stream Telemetry Panel (Fills Info Section Right Side) ─────
-
-interface CinemaIntelPanelProps {
-  drama: DramaDetail;
-  isMovie?: boolean;
-}
-
-const CinemaIntelPanel = ({ drama, isMovie = false }: CinemaIntelPanelProps) => {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopyLink = () => {
-    try {
-      if (typeof window !== 'undefined') {
-        navigator.clipboard.writeText(window.location.href);
-        setCopied(true);
-        toast.success("Stream link copied to clipboard!");
-        setTimeout(() => setCopied(false), 2000);
-      }
-    } catch { }
-  };
-
-  const formattedRelease = useMemo(() => {
-    if (!drama.releaseDate && !drama.year) return null;
-    if (drama.releaseDate) {
-      try {
-        const d = new Date(drama.releaseDate);
-        if (!isNaN(d.getTime())) {
-          return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-        }
-      } catch { }
-    }
-    return drama.year || null;
-  }, [drama.releaseDate, drama.year]);
-
-  return (
-    <div className="w-full lg:w-72 xl:w-80 shrink-0 flex flex-col justify-between gap-3.5 p-4 rounded-2xl bg-white/[0.02] border border-white/[0.06] shadow-inner">
-      {/* Top Header: Cinema Intel Title & Status */}
-      <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.06]">
-        <div className="flex items-center gap-2">
-          <Info size={13} className="text-cyan-400 shrink-0" />
-          <span className="text-[10px] font-black tracking-widest uppercase text-zinc-300 font-lemon">
-            Cinema Intel
-          </span>
-        </div>
-        <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-cyan-500/15 border border-cyan-400/30 text-cyan-300">
-          4K UHD Ready
-        </span>
-      </div>
-
-      {/* Grid: Audio, Quality, Subtitles, Protection */}
-      <div className="grid grid-cols-2 gap-2 text-[10px]">
-        <div className="p-2 rounded-xl bg-white/[0.02] border border-white/[0.04] flex flex-col gap-0.5">
-          <span className="text-[8px] font-black uppercase text-zinc-500 tracking-wider flex items-center gap-1">
-            <Volume2 size={10} className="text-cyan-400" /> Audio
-          </span>
-          <span className="font-bold text-zinc-200 truncate">
-            {drama.isHindi ? "Multi + Hindi" : "Studio Stereo 2.0"}
-          </span>
-        </div>
-
-        <div className="p-2 rounded-xl bg-white/[0.02] border border-white/[0.04] flex flex-col gap-0.5">
-          <span className="text-[8px] font-black uppercase text-zinc-500 tracking-wider flex items-center gap-1">
-            <Subtitles size={10} className="text-cyan-400" /> Subtitles
-          </span>
-          <span className="font-bold text-zinc-200 truncate">
-            Multi-Language
-          </span>
-        </div>
-
-        <div className="p-2 rounded-xl bg-white/[0.02] border border-white/[0.04] flex flex-col gap-0.5">
-          <span className="text-[8px] font-black uppercase text-zinc-500 tracking-wider flex items-center gap-1">
-            <ShieldCheck size={10} className="text-emerald-400" /> Protection
-          </span>
-          <span className="font-bold text-emerald-400 truncate">
-            Ad-Shield Active
-          </span>
-        </div>
-
-        <div className="p-2 rounded-xl bg-white/[0.02] border border-white/[0.04] flex flex-col gap-0.5">
-          <span className="text-[8px] font-black uppercase text-zinc-500 tracking-wider flex items-center gap-1">
-            <Zap size={10} className="text-yellow-400" /> CDN Network
-          </span>
-          <span className="font-bold text-zinc-200 truncate">
-            Ultra-Low Ping
-          </span>
-        </div>
-      </div>
-
-      {/* Production & Director Info */}
-      <div className="flex flex-col gap-2 pt-1 border-t border-white/[0.06] text-[11px]">
-        {drama.director && (
-          <div className="flex items-center justify-between text-zinc-400">
-            <span className="text-[9px] font-black uppercase tracking-wider text-zinc-500">Director:</span>
-            <span className="font-bold text-zinc-200 truncate max-w-[170px]">{drama.director}</span>
-          </div>
-        )}
-
-        {formattedRelease && (
-          <div className="flex items-center justify-between text-zinc-400">
-            <span className="text-[9px] font-black uppercase tracking-wider text-zinc-500">Premiere:</span>
-            <span className="font-bold text-zinc-200">{formattedRelease}</span>
-          </div>
-        )}
-
-        {drama.voteCount && (
-          <div className="flex items-center justify-between text-zinc-400">
-            <span className="text-[9px] font-black uppercase tracking-wider text-zinc-500">Community:</span>
-            <span className="font-bold text-yellow-400 flex items-center gap-1">
-              <Star size={10} fill="currentColor" /> {drama.rating || '8.5'} ({drama.voteCount})
-            </span>
-          </div>
-        )}
-
-        {drama.studios && drama.studios.length > 0 && (
-          <div className="flex flex-col gap-1 pt-1">
-            <span className="text-[9px] font-black uppercase tracking-wider text-zinc-500">Studios / Network:</span>
-            <div className="flex flex-wrap gap-1">
-              {drama.studios.map(s => (
-                <span key={s.name} className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.06] text-[9px] font-bold text-zinc-300">
-                  {s.name}
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Share / Copy Action */}
-      <button
-        onClick={handleCopyLink}
-        className="w-full py-2 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-cyan-500/30 text-zinc-300 hover:text-white font-black text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all active:scale-95 group shadow-sm"
-      >
-        {copied ? (
-          <>
-            <Check size={12} className="text-emerald-400" />
-            <span className="text-emerald-400">Copied Stream Link</span>
-          </>
-        ) : (
-          <>
-            <Share2 size={12} className="text-zinc-400 group-hover:text-cyan-400 transition-colors" />
-            <span>Share Stream Link</span>
-          </>
-        )}
-      </button>
-    </div>
-  );
-};
-
-// ── Movie Cinema Sidebar (Right Column - Up Next & Franchise Queue Only) ───────
-
-interface MovieCinemaSidebarProps {
-  drama: DramaDetail;
-  related?: DramaCard[];
-  recommendations?: DramaCard[];
-}
-
-const MovieCinemaSidebar = ({
-  drama,
-  related = [],
-  recommendations = []
-}: MovieCinemaSidebarProps) => {
-  const queueItems = useMemo(() => {
-    const list: (DramaCard & { queueType: string })[] = [];
-    const seen = new Set<string>();
-
-    (related || []).forEach(item => {
-      if (item && item.id && !seen.has(String(item.id)) && String(item.id) !== String(drama.id)) {
-        seen.add(String(item.id));
-        list.push({ ...item, queueType: item.relationType || 'FRANCHISE' });
-      }
-    });
-
-    (recommendations || []).forEach(item => {
-      if (item && item.id && !seen.has(String(item.id)) && String(item.id) !== String(drama.id)) {
-        seen.add(String(item.id));
-        list.push({ ...item, queueType: 'RECOMMENDED' });
-      }
-    });
-
-    return list;
-  }, [related, recommendations, drama.id]);
-
-  return (
-    <div className="w-full h-full min-h-[460px] max-h-[620px] bg-[#0c1322] rounded-[32px] border border-white/[0.12] shadow-[0_16px_40px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.05] flex flex-col overflow-hidden">
-      {/* Sidebar Header */}
-      <div className="p-3 sm:p-4 bg-[#0e1628] border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2">
-          <div className="p-1.5 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-400/20">
-            <Film size={15} />
-          </div>
-          <span className="font-black text-white uppercase text-xs font-lemon tracking-wider">Cinema Hub</span>
-        </div>
-
-        <div className="flex items-center gap-1.5 bg-cyan-500/10 border border-cyan-400/30 text-cyan-300 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider">
-          <Layers size={11} />
-          <span>Up Next ({queueItems.length})</span>
-        </div>
-      </div>
-
-      {/* Up Next & Franchise Scroll List */}
-      <ScrollArea className="flex-1 px-3 py-2">
-        <div className="flex flex-col gap-2">
-          {queueItems.length === 0 ? (
-            <div className="p-8 text-center text-xs text-zinc-500 font-medium">
-              No queue titles available.
-            </div>
-          ) : (
-            queueItems.map((item) => (
-              <Link
-                key={item.id}
-                href={`/stream/${item.id}?type=movie`}
-                className="group flex items-center gap-3 p-2 rounded-2xl bg-white/[0.02] hover:bg-cyan-500/10 border border-white/[0.05] hover:border-cyan-400/30 transition-all duration-200"
-              >
-                <div className="w-12 h-16 rounded-xl overflow-hidden shrink-0 relative bg-zinc-900 border border-white/10 shadow-sm">
-                  <img
-                    src={item.poster || item.image || '/images/no-poster.png'}
-                    alt={item.title}
-                    className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
-                    loading="lazy"
-                    onError={(e) => { e.currentTarget.src = '/images/no-poster.png'; }}
-                  />
-                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                    <Play size={14} fill="white" className="text-white" />
-                  </div>
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5 mb-0.5">
-                    <span className={cn(
-                      "text-[7px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full border",
-                      item.queueType === 'FRANCHISE'
-                        ? "bg-cyan-500/20 text-cyan-300 border-cyan-400/30"
-                        : "bg-purple-500/20 text-purple-300 border-purple-400/30"
-                    )}>
-                      {item.queueType}
-                    </span>
-                    {item.year && <span className="text-[9px] text-zinc-400">{item.year}</span>}
-                  </div>
-                  <h4 className="text-xs font-bold text-white truncate group-hover:text-cyan-300 transition-colors">
-                    {item.title}
-                  </h4>
-                  <div className="flex items-center gap-2 mt-1 text-[9px] text-zinc-400">
-                    {item.score && (
-                      <span className="flex items-center gap-0.5 text-yellow-400 font-bold">
-                        <Star size={9} fill="currentColor" /> {item.score}
-                      </span>
-                    )}
-                    <span className="text-zinc-500 uppercase">{item.country || 'Movie'}</span>
-                  </div>
-                </div>
-
-                <ChevronRight size={14} className="text-zinc-600 group-hover:text-cyan-400 group-hover:translate-x-0.5 transition-all shrink-0" />
-              </Link>
-            ))
-          )}
-        </div>
-      </ScrollArea>
-    </div>
-  );
-};
-
-// ── Main Watch Component ──────────────────────────────────────────────────────
-
-export function DramaWatchContent() {
-  const params = useParams();
-  const searchParams = useSearchParams();
-  const rawSlug = (params.id as string) || '';
-  // Extract TMDB / IMDb ID if title slug is appended (e.g. 969681-spider-man-brand-new-day -> 969681)
-  const cleanIdMatch = rawSlug.match(/^(\d+|tt\d+)/i);
-  const slug = cleanIdMatch ? cleanIdMatch[1] : rawSlug;
-  const urlEp = searchParams.get('ep');
-  const urlType = searchParams.get('type');
-
-  const { user } = useAuth();
-  const [dimMode, setDimMode] = useState(false);
-  const playerRef = useRef<DramaPlayerRef>(null);
-  const progressRef = useRef(0);
-
-  const [drama, setDrama] = useState<DramaDetail | null>(null);
-  const [isLoadingInfo, setIsLoadingInfo] = useState(true);
-  const [activeSeason, setActiveSeason] = useState<number>(() => {
-    const s = Number(searchParams.get('season'));
-    return s > 0 ? s : 1;
-  });
-  const [streamKey, setStreamKey] = useState<number>(0);
-  const [currentEpId, setCurrentEpId] = useState<string | null>(null);
-  const [stream, setStream] = useState<DramaStream | null>(null);
-  const [isStreamLoading, setIsStreamLoading] = useState(false);
-  const [streamError, setStreamError] = useState<string | null>(null);
-  const [activeServerIdx, setActiveServerIdx] = useState(0);
-  const [audioMode, setAudioMode] = useState<'og' | 'multi'>('og');
-  const [showTrailerModal, setShowTrailerModal] = useState(false);
-  const [epViewMode, setEpViewMode] = useState<'grid' | 'list' | 'compact'>('grid');
-  const [epChunkIndex, setEpChunkIndex] = useState(0);
-  const epContainerRef = useRef<HTMLDivElement>(null);
-  useJellyFlip(epViewMode, epContainerRef);
-  const [isAutoNext, setIsAutoNext] = useState(true);
-  const chunkSize = 50;
-
-  // Seamlessly synchronize browser URL with slugified title
-  useEffect(() => {
-    if (drama && typeof window !== 'undefined') {
-      const currentPath = window.location.pathname;
-      const slugTitle = drama.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-      const expectedSlug = `${drama.id}-${slugTitle}`;
-      if (!currentPath.includes(expectedSlug) && currentPath.startsWith('/stream/')) {
-        const search = window.location.search;
-        window.history.replaceState(null, '', `/stream/${expectedSlug}${search}`);
-      }
-    }
-  }, [drama]);
-
-  const filteredRecommendations = useMemo(() => {
-    if (!drama?.recommendations || drama.recommendations.length === 0) return [];
-    const relatedIds = new Set((drama.related || []).map(r => String(r.id)));
-    return drama.recommendations.filter(r => String(r.id) !== String(drama.id) && !relatedIds.has(String(r.id)));
-  }, [drama?.recommendations, drama?.related, drama?.id]);
-
-  useEffect(() => {
-    sfx.pauseBGM();
-    return () => { sfx.resumeBGM(); };
-  }, []);
-
-  const handleCreateWatchRoom = async () => {
-    if (!user || !supabase) {
-      toast.error("Please log in to start a watch room!");
-      return;
-    }
-
-    try {
-      const code = Math.random().toString(36).substring(2, 8).toUpperCase();
-      const currentEp = drama?.episodes.find(e => e.id === currentEpId);
-      const { data: room, error: roomError } = await supabase
-        .from('watch_rooms')
-        .insert({
-          code,
-          title: drama?.title || 'Cinema Watch Room',
-          host_id: user.id,
-          media_id: drama?.id,
-          media_type: drama?.isMovie ? 'movie' : 'drama',
-          episode_number: currentEp?.number || 1,
-          is_private: false
-        })
-        .select()
-        .single();
-
-      if (roomError) throw roomError;
-
-      await supabase.from('room_members').insert({
-        room_id: room.id,
-        user_id: user.id,
-        role: 'host'
-      });
-
-      toast.success("Watch room created!");
-      window.location.href = `/rooms/${code}`;
-    } catch (err: any) {
-      console.error("Failed to create room:", err);
-      toast.error("Could not create watch room");
-    }
-  };
-
-  const handleSeasonChange = async (seasonNum: number) => {
-    if (seasonNum === activeSeason) return;
-    setActiveSeason(seasonNum);
-    setIsLoadingInfo(true);
-    try {
-      const data = await omni.drama.getDetail(slug, urlType || undefined, seasonNum);
-      if (data) {
-        setDrama(data);
-        if (data.episodes && data.episodes.length > 0) {
-          setCurrentEpId(data.episodes[0].id);
-        }
-      }
-    } catch (e) {
-      console.error("Failed to load season:", e);
-    } finally {
-      setIsLoadingInfo(false);
-    }
-  };
-
-  // Played episodes tracking
-  const [playedEpIds, setPlayedEpIds] = useState<Set<string>>(() => {
-    if (typeof window === 'undefined') return new Set();
-    try {
-      const saved = localStorage.getItem(`shadow_drama_played_${slug}`);
-      return saved ? new Set(JSON.parse(saved)) : new Set();
-    } catch { return new Set(); }
-  });
-
-  const markEpPlayed = useCallback((id: string | null) => {
-    if (!id) return;
-    setPlayedEpIds(prev => {
-      if (prev.has(id)) return prev;
-      const next = new Set(prev);
-      next.add(id);
-      try { localStorage.setItem(`shadow_drama_played_${slug}`, JSON.stringify([...next])); } catch { }
-      return next;
-    });
-  }, [slug]);
-
-  // Load drama/movie info
-  useEffect(() => {
-    if (!slug) return;
-    setDrama(null);
-    setCurrentEpId(null);
-    setStream(null);
-    setStreamError(null);
-    setIsLoadingInfo(true);
-    (async () => {
-      const data = await omni.drama.getDetail(slug, urlType || undefined, activeSeason);
-
-      if (data && (!data.recommendations || data.recommendations.length === 0)) {
-        try {
-          let relatedData = null;
-          if (data.country) {
-            relatedData = await omni.drama.getByCountry(data.country, 1);
-          } else if (data.genres && data.genres.length > 0) {
-            relatedData = await omni.drama.getByGenre(data.genres[0], 1);
-          }
-
-          if (relatedData && relatedData.items && relatedData.items.length > 1) {
-            data.recommendations = relatedData.items
-              .filter((s: any) => s.id !== data.id)
-              .slice(0, 10);
-          } else {
-            const homeData = await omni.drama.getHome();
-            if (homeData && homeData.sections && homeData.sections.length > 0) {
-              data.recommendations = homeData.sections[0].items
-                .filter((s: any) => s.id !== data.id)
-                .slice(0, 10);
-            }
-          }
-        } catch { }
-      }
-
-      setDrama(data);
-      setIsLoadingInfo(false);
-
-      if (data?.episodes?.length) {
-        let target = data.episodes[0].id;
-        if (urlEp) {
-          const paramStr = String(urlEp).trim();
-          const paramNum = Number(paramStr);
-          const found = data.episodes.find(e =>
-            String(e.id) === paramStr ||
-            String(e.number) === paramStr ||
-            (!isNaN(paramNum) && Number(e.number) === paramNum)
-          );
-          if (found) target = found.id;
-        }
-        setCurrentEpId(target);
-      }
-    })();
-  }, [slug, urlType, urlEp]);
-
-  // Load stream when episode, season, streamKey, or audioMode changes
-  useEffect(() => {
-    if (!currentEpId || !drama) return;
-    const ep = drama.episodes.find(e => e.id === currentEpId);
-    if (!ep?.embedUrl) return;
-
-    (async () => {
-      setIsStreamLoading(true);
-      setStreamError(null);
-      setStream(null);
-      setActiveServerIdx(0);
-      try {
-        const isMovie = Boolean(drama.isMovie || drama.type === 'Movie');
-        const result = await omni.drama.getStream(
-          ep.embedUrl || '',
-          drama.id,
-          activeSeason,
-          ep.number,
-          isMovie,
-          drama.title,
-          audioMode,
-          drama.imdbId
-        );
-        setStream(result);
-
-        if (result.servers && result.servers.length > 0) {
-          setActiveServerIdx(0);
-        }
-      } catch {
-        setStreamError('Failed to load stream');
-      } finally {
-        setIsStreamLoading(false);
-      }
-    })();
-  }, [currentEpId, drama, activeSeason, streamKey, audioMode]);
-
-  const handleAudioModeChange = useCallback((mode: 'og' | 'multi') => {
-    if (mode === audioMode) return;
-    setAudioMode(mode);
-    setActiveServerIdx(0);
-  }, [audioMode]);
-
-  // Dynamic Adapting Audio Labels (e.g. KOREAN, JAPANESE, ENGLISH / DUB / MULTI, and compact KO, JA, EN)
-  const audioLabels = useMemo(() => {
-    if (!drama) return { ogLabel: 'ORIGINAL', ogShort: 'OG', multiLabel: 'DUB / MULTI', multiShort: 'DUB' };
-
-    const lang = (drama.originalLanguage || '').toLowerCase();
-    const country = (drama.country || '').toLowerCase();
-    const type = (drama.type || '').toLowerCase();
-    const isHindi = Boolean(
-      lang === 'hi' ||
-      drama.isHindi ||
-      country.includes('india') ||
-      country.includes('bollywood')
-    );
-
-    let ogLabel = 'ORIGINAL';
-    let ogShort = 'OG';
-
-    if (lang === 'ko' || country.includes('korea') || type.includes('k-drama')) {
-      ogLabel = 'KOREAN';
-      ogShort = 'KO';
-    } else if (lang === 'ja' || country.includes('japan') || type.includes('j-drama')) {
-      ogLabel = 'JAPANESE';
-      ogShort = 'JA';
-    } else if (lang === 'zh' || lang === 'cn' || country.includes('china') || country.includes('taiwan') || type.includes('c-drama')) {
-      ogLabel = 'CHINESE';
-      ogShort = 'ZH';
-    } else if (lang === 'th' || country.includes('thai')) {
-      ogLabel = 'THAI';
-      ogShort = 'TH';
-    } else if (lang === 'tr' || country.includes('turk')) {
-      ogLabel = 'TURKISH';
-      ogShort = 'TR';
-    } else if (isHindi) {
-      ogLabel = 'HINDI';
-      ogShort = 'HI';
-    } else if (lang === 'en' || country.includes('hollywood') || country.includes('usa') || country.includes('uk') || country.includes('english')) {
-      ogLabel = 'ENGLISH';
-      ogShort = 'EN';
-    } else if (lang === 'es' || country.includes('spain') || country.includes('mexic')) {
-      ogLabel = 'SPANISH';
-      ogShort = 'ES';
-    } else if (lang === 'fr' || country.includes('france')) {
-      ogLabel = 'FRENCH';
-      ogShort = 'FR';
-    } else if (lang === 'de' || country.includes('german')) {
-      ogLabel = 'GERMAN';
-      ogShort = 'DE';
-    } else if (lang === 'id' || country.includes('indonesia')) {
-      ogLabel = 'INDONESIAN';
-      ogShort = 'ID';
-    } else if (lang === 'it' || country.includes('ital')) {
-      ogLabel = 'ITALIAN';
-      ogShort = 'IT';
-    } else if (lang === 'pt' || country.includes('portug') || country.includes('brazil')) {
-      ogLabel = 'PORTUGUESE';
-      ogShort = 'PT';
-    } else if (lang === 'ru' || country.includes('russia')) {
-      ogLabel = 'RUSSIAN';
-      ogShort = 'RU';
-    } else if (lang === 'vi' || country.includes('vietnam')) {
-      ogLabel = 'VIETNAMESE';
-      ogShort = 'VI';
-    } else if (lang === 'ta') {
-      ogLabel = 'TAMIL';
-      ogShort = 'TA';
-    } else if (lang === 'te') {
-      ogLabel = 'TELUGU';
-      ogShort = 'TE';
-    } else if (lang === 'ml') {
-      ogLabel = 'MALAYALAM';
-      ogShort = 'ML';
-    } else if (lang === 'kn') {
-      ogLabel = 'KANNADA';
-      ogShort = 'KN';
-    } else if (lang === 'bn' || country.includes('bangla')) {
-      ogLabel = 'BENGALI';
-      ogShort = 'BN';
-    }
-
-    const multiLabel = isHindi ? 'ENG / MULTI' : 'DUB / MULTI';
-    const multiShort = isHindi ? 'ENG' : 'DUB';
-
-    return { ogLabel, ogShort, multiLabel, multiShort };
-  }, [drama]);
-
-  // Determine whether secondary audio (DUB / MULTI) is actually available
-  const isMultiAvailable = useMemo(() => {
-    if (!stream) {
-      return Boolean(drama?.isHindi || (drama as any)?.hasHindiDub);
-    }
-    return Boolean(
-      stream.hasMultiAudio ||
-      (stream.multiServers && stream.multiServers.length > 0) ||
-      (audioMode === 'multi' && stream.servers && stream.servers.length > 0)
-    );
-  }, [stream, drama, audioMode]);
-
-  // Seamless fallback to original audio if multi is active but has 0 available servers
-  useEffect(() => {
-    if (
-      audioMode === 'multi' &&
-      stream &&
-      !stream.hasMultiAudio &&
-      (!stream.multiServers || stream.multiServers.length === 0) &&
-      (!stream.servers || stream.servers.length === 0)
-    ) {
-      setAudioMode('og');
-    }
-  }, [audioMode, stream]);
-
-  const currentEpIndex = drama?.episodes.findIndex(e => e.id === currentEpId) ?? -1;
-  const currentEp = drama?.episodes[currentEpIndex];
-  const currentServer = stream?.servers?.[activeServerIdx];
-  const activeHlsUrl = currentServer?.type === 'hls' ? currentServer.url : undefined;
-  const activeIframe = currentServer?.type === 'iframe' ? currentServer.url : (stream?.iframeUrl || currentEp?.embedUrl || currentEp?.url);
-
-  const nextEp = currentEpIndex >= 0 && drama && currentEpIndex < drama.episodes.length - 1 ? drama.episodes[currentEpIndex + 1] : null;
-  const prevEp = currentEpIndex > 0 ? drama?.episodes[currentEpIndex - 1] : null;
-
-  const handleEpClick = useCallback((id: string) => {
-    markEpPlayed(currentEpId);
-    setCurrentEpId(id);
-    setStream(null);
-    if (typeof window !== 'undefined') {
-      const ep = drama?.episodes.find(e => e.id === id);
-      const url = new URL(window.location.href);
-      url.searchParams.set('ep', ep ? String(ep.number) : id);
-      window.history.replaceState({}, '', url.toString());
-    }
-  }, [drama, currentEpId, markEpPlayed]);
-
-
-  const episodeChunks = useMemo(() => {
-    if (!drama) return [];
-    const eps = drama.episodes || [];
-    const c = [];
-    for (let i = 0; i < eps.length; i += chunkSize) c.push(eps.slice(i, i + chunkSize));
-    return c;
-  }, [drama, chunkSize]);
-
-  useEffect(() => {
-    if (!currentEpId || !drama) return;
-    const idx = drama.episodes.findIndex(e => e.id === currentEpId);
-    if (idx !== -1) setEpChunkIndex(Math.floor(idx / chunkSize));
-  }, [currentEpId, drama]);
-
-  if (isLoadingInfo) return <WatchPageSkeleton />;
-  if (!drama) {
-    return (
-      <div className="min-h-screen bg-[#020617] text-white flex items-center justify-center flex-col gap-4">
-        <AlertTriangle className="w-12 h-12 text-rose-500" />
-        <h2 className="text-xl font-black tracking-widest uppercase font-lemon">Failed to load content</h2>
-        <p className="text-zinc-500 text-sm">Please try refreshing the page or exploring other titles.</p>
-        <Link href="/cinema" className="mt-2 px-5 py-2 rounded-xl bg-cyan-500 text-black font-black text-xs uppercase tracking-wider">
-          Return to Hub
-        </Link>
-      </div>
-    );
-  }
-
-  const isMovie = Boolean(drama.isMovie || urlType === 'movie');
-  const hasHindiAudio = Boolean(drama.isHindi || stream?.servers?.some(s => s.name.toLowerCase().includes('hindi')));
-
-  return (
-    <div className="min-h-screen bg-[#020617] text-gray-100 font-sans overflow-x-hidden relative selection:bg-cyan-500/30">
-      <style jsx global>{`
-        @keyframes audio-bar-1 { 0%, 100% { height: 3px; } 50% { height: 11px; } }
-        @keyframes audio-bar-2 { 0%, 100% { height: 9px; } 50% { height: 3px; } }
-        @keyframes audio-bar-3 { 0%, 100% { height: 5px; } 50% { height: 12px; } }
-        @keyframes available-wave-1 { 0%, 100% { height: 2.5px; opacity: 0.45; } 50% { height: 7px; opacity: 1; } }
-        @keyframes available-wave-2 { 0%, 100% { height: 7px; opacity: 1; } 50% { height: 2.5px; opacity: 0.45; } }
-      `}</style>
-
-      {/* Dim Mode Overlay */}
-      <div
-        onClick={() => setDimMode(false)}
-        className={cn(
-          "fixed inset-0 bg-black/95 transition-opacity duration-300 will-change-[opacity]",
-          dimMode ? 'opacity-100 pointer-events-auto cursor-pointer z-[50]' : 'opacity-0 pointer-events-none z-[50]'
-        )}
-      />
-
-      <div className="w-full flex flex-col items-center relative z-10 px-2 sm:px-4 md:px-6 pt-2 pb-16">
-
-        {/* ══════════════════════════════════════════════════════════════════════
-            MODE 1: CINEMA MOVIE WATCH EXPERIENCE (When drama.isMovie is true)
-           ══════════════════════════════════════════════════════════════════════ */}
-        {isMovie ? (
-          <div className="w-full flex flex-col xl:grid xl:grid-cols-12 gap-6 items-stretch">
-
-            {/* Left 8-Column: Player + Cinema Controls Bar */}
-            <div className="xl:col-span-8 w-full flex flex-col gap-3 order-1">
-
-              {/* Player Stage (16:9 Aspect Ratio) */}
-              <div
-                className={cn(
-                  "w-full aspect-video bg-[#030712] rounded-2xl md:rounded-3xl overflow-hidden border border-white/[0.08] shadow-[0_8px_32px_rgba(0,0,0,0.5)] relative transition-all duration-300",
-                  dimMode ? "z-[60] ring-2 ring-cyan-500/50 shadow-[0_0_60px_rgba(0,0,0,0.9)]" : "z-10"
-                )}
-                onWheel={(e) => {
-                  window.scrollBy({ top: e.deltaY, behavior: 'instant' as any });
-                }}
-              >
-                {isStreamLoading ? (
-                  <LiquidPlayerSkeleton text="LOADING CINEMA STREAM..." />
-                ) : audioMode === 'multi' && (!stream?.servers || stream.servers.length === 0) ? (
-                  <div className="w-full h-full flex flex-col items-center justify-center bg-black/90 p-6 text-center select-none">
-                    <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 mb-3">
-                      <AlertTriangle size={24} />
-                    </div>
-                    <h3 className="text-sm sm:text-base font-black text-white uppercase font-lemon tracking-wider mb-1">
-                      Multi / Hindi Audio Unavailable
-                    </h3>
-                    <p className="text-xs text-zinc-400 max-w-sm mb-4">
-                      Genuine Hindi dubbing is not yet released for this title. You can watch with crystal clear audio in {audioLabels.ogLabel}.
-                    </p>
-                    <button
-                      onClick={() => handleAudioModeChange('og')}
-                      className="px-5 py-2 rounded-full bg-cyan-500 text-black font-black text-xs uppercase tracking-wider hover:bg-cyan-400 transition-all active:scale-95 shadow-lg shadow-cyan-500/20"
-                    >
-                      Switch to {audioLabels.ogLabel}
-                    </button>
-                  </div>
-                ) : streamError ? (
-                  <div className="w-full h-full flex items-center justify-center bg-black text-zinc-500">
-                    <div className="flex flex-col items-center gap-3">
-                      <X size={32} className="text-rose-500" />
-                      <p className="text-sm font-bold text-white">{streamError}</p>
-                    </div>
-                  </div>
-                ) : (
-                  <DramaPlayer
-                    key={`${currentEpId}-${activeServerIdx}-${streamKey}`}
-                    ref={playerRef}
-                    url={activeHlsUrl}
-                    iframeUrl={activeIframe}
-                    title={drama.title}
-                    poster={drama.banner || drama.image}
-                    autoPlay
-                    onProgress={(s) => { progressRef.current = s.playedSeconds; }}
-                    servers={stream?.servers || []}
-                    activeServerIdx={activeServerIdx}
-                    onServerSelect={(idx) => setActiveServerIdx(idx)}
-                  />
-                )}
-              </div>
-
-              {/* Movie Cinema Controls Bar */}
-              <div className={cn("w-full bg-[#0c1322] border border-white/[0.12] rounded-2xl sm:rounded-[32px] px-3.5 py-2.5 sm:px-5 sm:py-3.5 flex flex-col gap-2 sm:gap-3 transition-all duration-300 shadow-[0_16px_40px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.05]", dimMode ? "z-[60] relative" : "relative z-10")}>
-
-                {/* Mobile 3-Row Compact Setup (Row 1: Meta + Tools | Row 2: Audio + Server | Row 3: Cockpit) */}
-                <div className="flex sm:hidden flex-col gap-2">
-                  {/* Mobile Row 1: Compact Metadata Strip + Reload & Theater Dim */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400 min-w-0 truncate">
-                      {drama.rating && (
-                        <span className="inline-flex items-center gap-0.5 text-amber-300 font-bold shrink-0">
-                          <Star size={10} fill="currentColor" />
-                          {drama.rating}
-                        </span>
-                      )}
-                      {drama.year && (
-                        <span className="shrink-0">{drama.rating ? '· ' : ''}{drama.year}</span>
-                      )}
-                      {drama.runtime && (
-                        <span className="shrink-0">{(drama.rating || drama.year) ? '· ' : ''}{drama.runtime}</span>
-                      )}
-                      {drama.country && (
-                        <span className="uppercase shrink-0">{(drama.rating || drama.year || drama.runtime) ? '· ' : ''}{getCountryInfo(drama.country, drama.type).shortName}</span>
-                      )}
-                      {hasHindiAudio && (
-                        <span className="text-amber-400 font-bold truncate">· Hindi Dub</span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setStreamKey(k => k + 1);
-                          toast.info("Reloading stream player...");
-                        }}
-                        className="w-7 h-7 rounded-full text-zinc-400 hover:text-cyan-400 hover:bg-white/[0.06] flex items-center justify-center transition-colors active:scale-95"
-                        title="Reload Player Stream"
-                        aria-label="Reload Player Stream"
-                      >
-                        <RefreshCw size={13} className={isStreamLoading ? "animate-spin text-cyan-400" : ""} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDimMode(v => !v)}
-                        className={cn(
-                          "w-7 h-7 rounded-full flex items-center justify-center transition-colors active:scale-95",
-                          dimMode ? "text-yellow-400 bg-yellow-500/15" : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                        )}
-                        title="Theater Cinema Mode"
-                        aria-label="Theater Cinema Mode"
-                      >
-                        <Lightbulb size={13} />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Mobile Row 2: Audio Language Toggle + Auto-Compact Server Selector */}
-                  <MovieMobileStreamRow
-                    audioMode={audioMode}
-                    audioLabels={audioLabels}
-                    isMultiAvailable={isMultiAvailable}
-                    handleAudioModeChange={handleAudioModeChange}
-                    stream={stream}
-                    currentServer={currentServer}
-                    activeServerIdx={activeServerIdx}
-                    setActiveServerIdx={setActiveServerIdx}
-                  />
-                </div>
-
-                {/* Desktop ROW 1: Cinema Edition, Badges & Reload */}
-                <div className="hidden sm:flex w-full justify-between items-center gap-3">
-                  <div className="flex items-center gap-2 flex-wrap min-w-0">
-                    <span className="bg-gradient-to-r from-cyan-500 to-blue-500 text-black font-black text-[9px] uppercase px-2.5 py-0.5 rounded-full tracking-wider shadow-sm">
-                      Cinema Edition
-                    </span>
-                    <CountryBadge country={drama.country} type={drama.type} showFullname />
-                    {drama.year && <span className="bg-white/10 text-zinc-300 text-[9px] font-bold px-2 py-0.5 rounded-full border border-white/10">{drama.year}</span>}
-                    {drama.runtime && <span className="bg-white/10 text-zinc-300 text-[9px] font-bold px-2 py-0.5 rounded-full border border-white/10">{drama.runtime}</span>}
-                    <span className="border border-white/20 text-zinc-300 text-[9px] font-bold px-2 py-0.5 rounded-full">4K Ultra HD</span>
-                    {hasHindiAudio && (
-                      <span className="bg-gradient-to-r from-amber-500 to-orange-500 text-black px-2 py-0.5 rounded-full text-[9px] font-black flex items-center shadow-sm">
-                        Hindi Dub
-                      </span>
-                    )}
-                    {drama.rating && (
-                      <span className="bg-yellow-500/20 text-yellow-300 border border-yellow-500/30 text-[9px] font-black px-2 py-0.5 rounded-full flex items-center gap-1">
-                        <Star size={9} fill="currentColor" /> {drama.rating}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Button
-                      onClick={() => {
-                        setStreamKey(k => k + 1);
-                        toast.info("Reloading stream player...");
-                      }}
-                      variant="ghost"
-                      size="icon"
-                      className="rounded-xl w-8 h-8 border border-white/[0.08] bg-[#141d30] text-zinc-400 hover:text-cyan-400 hover:bg-cyan-500/10 hover:border-cyan-400/30 transition-all atrax-bubbly-btn atrax-squish-tap shadow-sm"
-                      title="Reload Player Stream"
-                    >
-                      <RefreshCw size={13} className={isStreamLoading ? "animate-spin text-cyan-400" : ""} />
-                    </Button>
-
-                    <Button
-                      onClick={() => setDimMode(v => !v)}
-                      variant="ghost"
-                      size="icon"
-                      className={cn("rounded-xl w-8 h-8 border transition-all atrax-bubbly-btn atrax-squish-tap shadow-sm", dimMode ? "text-yellow-400 bg-yellow-500/20 border-yellow-500/40" : "text-zinc-400 bg-[#141d30] border-white/[0.08] hover:text-white")}
-                      title="Theater Cinema Mode"
-                    >
-                      <Lightbulb size={14} />
-                    </Button>
-
-                    {/* Audio Sources Mode Toggle (Dynamic Adapting Names) at VERY RIGHT CORNER */}
-                    <div className="flex items-center gap-1 bg-black/50 p-0.5 rounded-full border border-white/[0.08] shrink-0">
-                      <button
-                        onClick={() => handleAudioModeChange('og')}
-                        className={cn(
-                          "px-2.5 h-7 rounded-full text-[9px] font-black uppercase tracking-wider transition-all",
-                          audioMode === 'og'
-                            ? "bg-cyan-500 text-black shadow-sm"
-                            : "text-zinc-400 hover:text-white"
-                        )}
-                        title={`Original Audio (${audioLabels.ogLabel})`}
-                      >
-                        {audioLabels.ogLabel}
-                      </button>
-                      <button
-                        disabled={!isMultiAvailable}
-                        onClick={() => isMultiAvailable && handleAudioModeChange('multi')}
-                        className={cn(
-                          "px-2.5 h-7 rounded-full text-[9px] font-black uppercase tracking-wider transition-all flex items-center gap-1",
-                          audioMode === 'multi'
-                            ? "bg-cyan-500 text-black shadow-sm font-black"
-                            : isMultiAvailable
-                              ? "text-zinc-400 hover:text-white"
-                              : "opacity-35 cursor-not-allowed pointer-events-none text-zinc-600"
-                        )}
-                        title={isMultiAvailable ? audioLabels.multiLabel : "Dubbing unavailable for this title"}
-                      >
-                        <span>{audioLabels.multiLabel}</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Desktop ROW 2: Title & Action Buttons */}
-                <div className="hidden sm:flex w-full justify-between items-center gap-3 border-t border-white/[0.06] pt-2.5">
-                  <div className="flex-1 min-w-0 flex items-center gap-2 overflow-hidden">
-                    <h1 className="text-sm sm:text-base font-black text-white font-lemon truncate">
-                      {drama.title}
-                    </h1>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <WatchListButton
-                      animeId={drama.id}
-                      animeTitle={drama.title}
-                      animeImage={drama.image}
-                      mediaType="movie"
-                      totalEpisodes={1}
-                      type="Movie"
-                    />
-
-                    <button
-                      onClick={handleCreateWatchRoom}
-                      className="flex items-center gap-1.5 h-8 px-3 rounded-full border border-white/[0.08] bg-[#141d30] text-zinc-300 hover:text-white hover:bg-cyan-500/20 hover:border-cyan-400/40 text-[10px] font-black uppercase tracking-wider transition-all atrax-bubbly-btn atrax-squish-tap shrink-0 shadow-sm"
-                      title="Create Watch Room"
-                    >
-                      <Users size={12} />
-                      <span>Room</span>
-                    </button>
-
-                    <PostShareModal
-                      mediaData={{
-                        id: drama.id,
-                        title: drama.title,
-                        poster: drama.image,
-                        synopsis: drama.synopsis,
-                        type: 'Movie',
-                        rating: drama.rating || '8.5',
-                        totalEpisodes: 1,
-                        episodeNumber: 1,
-                        url: typeof window !== 'undefined' ? window.location.href : `/stream/${drama.id}?type=movie`
-                      }}
-                      trigger={
-                        <button
-                          className="flex items-center gap-1.5 h-8 px-3 rounded-full border border-white/[0.08] bg-[#141d30] text-zinc-300 hover:text-white hover:bg-cyan-500/20 hover:border-cyan-400/40 text-[10px] font-black uppercase tracking-wider transition-all atrax-bubbly-btn atrax-squish-tap shrink-0 shadow-sm"
-                          title="Share Movie"
-                        >
-                          <Share2 size={12} />
-                          <span>Share</span>
-                        </button>
-                      }
-                    />
-
-                    {currentEpId && (
-                      <Link
-                        href={`/download/drama/${slug}?ep=${currentEpId}`}
-                        className="flex items-center gap-1.5 px-3 h-8 rounded-full border border-white/[0.08] bg-[#141d30] text-zinc-300 text-[10px] font-black uppercase tracking-widest hover:bg-cyan-500 hover:border-cyan-400 hover:text-black transition-all atrax-bubbly-btn atrax-squish-tap shadow-sm"
-                      >
-                        <Download size={12} /> <span>Download</span>
-                      </Link>
-                    )}
-
-                    {/* Server Dropdown at VERY RIGHT CORNER */}
-                    {stream && stream.servers.length > 0 && (
-                      <DropdownMenu modal={false}>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" className="h-8 gap-2 text-[10px] font-black text-cyan-300 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-400/30 uppercase transition-all whitespace-nowrap rounded-full px-3.5 shadow-sm">
-                            <ServerIcon size={12} />
-                            <span>{formatServerLabel(currentServer?.name)}</span>
-                            <ChevronDown size={11} />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="bg-[#0b101e] border border-white/[0.08] rounded-2xl shadow-xl z-50 min-w-[170px] p-2">
-                          <ScrollArea className="h-auto max-h-[220px]">
-                            <div className="flex flex-col gap-1">
-                              {stream.servers.map((srv, idx) => (
-                                <DropdownMenuItem
-                                  key={idx}
-                                  onClick={() => setActiveServerIdx(idx)}
-                                  className={cn(
-                                    "cursor-pointer px-3 py-1.5 rounded-xl text-[9px] uppercase font-bold tracking-wider transition-all flex items-center justify-between",
-                                    activeServerIdx === idx ? "bg-cyan-500 text-black font-black" : "text-zinc-300 hover:bg-white/5"
-                                  )}
-                                >
-                                  <span>{formatServerLabel(srv.name)}</span>
-                                  {activeServerIdx === idx && <Check size={11} />}
-                                </DropdownMenuItem>
-                              ))}
-                            </div>
-                          </ScrollArea>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                  </div>
-                </div>
-
-                {/* Mobile Player Action Cockpit (Row 3) */}
-                <FlixverseMobileCockpit
-                  drama={drama}
-                  isMovie={true}
-                  currentEp={null}
-                  currentEpId={currentEpId}
-                  slug={slug}
-                  stream={stream}
-                  currentServer={currentServer}
-                  activeServerIdx={activeServerIdx}
-                  setActiveServerIdx={setActiveServerIdx}
-                  handleCreateWatchRoom={handleCreateWatchRoom}
-                  showServer={false}
-                />
-
-              </div>
-            </div>
-
-            {/* Right 4-Column: Cinema Lounge Sidebar (Up Next & Franchise Only) */}
-            <div className="xl:col-span-4 w-full flex flex-col order-2 xl:max-h-[620px]">
-              <MovieCinemaSidebar
-                drama={drama}
-                related={drama.related}
-                recommendations={drama.recommendations}
-              />
-            </div>
-
-            {/* Bottom 12-Column: Movie Overview & Details Card with One-Click Trailer */}
-            <div className="xl:col-span-12 w-full bg-[#0c1322] rounded-[32px] border border-white/[0.12] p-6 shadow-[0_16px_40px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.05] flex flex-col lg:flex-row gap-6 items-stretch order-3">
-              <div className="shrink-0 w-36 sm:w-44 flex flex-col gap-2.5">
-                <img
-                  src={drama.image || '/images/no-poster.png'}
-                  alt={drama.title}
-                  className="w-full aspect-[2/3] object-cover rounded-2xl border border-white/10 shadow-lg"
-                />
-                {/* One-Click Watch Trailer Button Under Poster */}
+      <AnimatePresence>
+        {showTrailerModal && drama?.trailer?.embedUrl && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setShowTrailerModal(false)}
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xl"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.2, ease: [0.32, 0.72, 0, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-4xl overflow-hidden rounded-[28px] bg-[#121217]/[0.96] p-3 shadow-[0_32px_96px_rgba(0,0,0,0.88)]"
+            >
+              <div className="mb-2.5 flex items-center justify-between gap-3 px-2 pt-1">
+                <h3 className="truncate text-[15px] font-semibold text-white">
+                  {drama.trailer.name || `${displayTitle} Official Trailer`}
+                </h3>
                 <button
-                  onClick={() => setShowTrailerModal(true)}
-                  className="w-full py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-lg shadow-rose-600/30 transition-all active:scale-95 border border-rose-400/30 group"
-                  title="Watch official trailer"
+                  type="button"
+                  onClick={() => setShowTrailerModal(false)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.08] text-white/75 transition-colors hover:bg-white/[0.18] hover:text-white cursor-pointer"
+                  aria-label="Close trailer"
                 >
-                  <Play size={12} fill="currentColor" className="group-hover:scale-110 transition-transform" />
-                  <span>Watch Trailer</span>
+                  <KagemiIcon name="close" size={14} />
                 </button>
               </div>
-
-              <div className="flex-1 min-w-0 flex flex-col gap-3">
-                <h2 className="text-2xl font-black text-white font-lemon leading-tight">
-                  {drama.title}
-                </h2>
-
-                {drama.tagline && (
-                  <p className="text-xs italic text-cyan-300/80 -mt-1 font-medium line-clamp-1">
-                    &ldquo;{drama.tagline}&rdquo;
-                  </p>
-                )}
-
-                <div className="flex flex-wrap gap-2 items-center text-[10px] font-black text-zinc-400 uppercase tracking-widest">
-                  <CountryBadge country={drama.country} type="Movie" showFullname />
-                  {drama.year && <span className="bg-white/[0.05] border border-white/[0.08] px-2.5 py-0.5 rounded-full">{drama.year}</span>}
-                  {drama.runtime && <span className="bg-white/[0.05] border border-white/[0.08] px-2.5 py-0.5 rounded-full">{drama.runtime}</span>}
-                  <span className="bg-white/[0.05] border border-white/[0.08] px-2.5 py-0.5 rounded-full text-emerald-400">Movie</span>
-                  {drama.rating && (
-                    <span className="text-yellow-400 bg-yellow-500/15 border border-yellow-500/30 px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                      <Star size={10} fill="currentColor" /> {drama.rating}
-                    </span>
-                  )}
-                </div>
-
-                <p className="text-xs text-zinc-300 leading-relaxed font-medium line-clamp-4">
-                  {drama.synopsis || "Immerse yourself into this high-definition cinema production with direct high-speed playback, multi-subtitles, and studio audio."}
-                </p>
-
-                {drama.genres && drama.genres.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-2 border-t border-white/[0.06]">
-                    {drama.genres.map((g) => (
-                      <span key={g} className="text-[10px] bg-white/[0.04] text-zinc-300 px-2.5 py-0.5 rounded-lg border border-white/[0.06]">
-                        {g}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Right Side: Cinema Intel & Stream Telemetry */}
-              <CinemaIntelPanel drama={drama} isMovie={true} />
-            </div>
-
-            {/* Dedicated Cast & Characters Block (Full 12-Column) */}
-            <div className="xl:col-span-12 w-full order-4">
-              <CastCharactersBlock characters={drama.characters} cast={drama.cast} />
-            </div>
-
-            {/* Dedicated Related Titles Block (Strict Mode - Disappears if empty) */}
-            <RelatedTitlesBlock related={drama.related} className="xl:col-span-12 w-full order-5" />
-
-            {/* "More Like This" Recommendations Carousel (Filtered to avoid duplicates) */}
-            {filteredRecommendations.length > 0 && (
-              <div className="xl:col-span-12 w-full flex flex-col gap-4 pt-2 order-6">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-2xl bg-[#0e1629]/90 border border-white/[0.08] text-cyan-400">
-                    <Film size={18} />
-                  </div>
-                  <h3 className="text-lg font-black text-white uppercase tracking-wider font-lemon">
-                    More Like This
-                  </h3>
-                </div>
-
-                <div className="flex gap-4 pb-2 overflow-x-auto no-scrollbar scroll-smooth">
-                  {filteredRecommendations.map(r => (
-                    <div key={r.id} className="shrink-0 w-[140px] sm:w-[170px] md:w-[195px]">
-                      <DCard item={r} />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Movie Comments & Reviews */}
-            <div className="xl:col-span-12 w-full pt-4 order-6">
-              <ShadowComments
-                key={user?.id || 'guest'}
-                episodeId={`drama-movie-${drama.id}`}
-                themeColor="stream"
-              />
-            </div>
-
-          </div>
-        ) : (
-
-          /* ══════════════════════════════════════════════════════════════════════
-              MODE 2: ANIMEPAGE EXACT WATCH LAYOUT (For Dramas & Web Series)
-             ══════════════════════════════════════════════════════════════════════ */
-          <div className="w-full flex flex-col xl:grid xl:grid-cols-12 gap-6 items-stretch">
-
-            {/* Left 8-Column: Player + Desktop & Mobile Animewatch Controls Bar */}
-            <div className="xl:col-span-8 w-full flex flex-col gap-3 order-1">
-
-              {/* Player Stage */}
-              <div
-                className={cn(
-                  "w-full aspect-video bg-[#030712] rounded-2xl md:rounded-3xl overflow-hidden border border-white/[0.08] shadow-[0_8px_32px_rgba(0,0,0,0.5)] relative transition-all duration-300",
-                  dimMode ? "z-[60] ring-2 ring-cyan-500/50 shadow-[0_0_60px_rgba(0,0,0,0.9)]" : "z-10"
-                )}
-                onWheel={(e) => {
-                  window.scrollBy({ top: e.deltaY, behavior: 'instant' as any });
-                }}
-              >
-                {isStreamLoading ? (
-                  <LiquidPlayerSkeleton text="CONNECTING TO SECURE DRAMA STREAM..." />
-                ) : audioMode === 'multi' && (!stream?.servers || stream.servers.length === 0) ? (
-                  <div className="w-full h-full flex flex-col items-center justify-center bg-black/90 p-6 text-center select-none">
-                    <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 mb-3">
-                      <AlertTriangle size={24} />
-                    </div>
-                    <h3 className="text-sm sm:text-base font-black text-white uppercase font-lemon tracking-wider mb-1">
-                      Multi / Hindi Audio Unavailable
-                    </h3>
-                    <p className="text-xs text-zinc-400 max-w-sm mb-4">
-                      Genuine Hindi dubbing is not yet released for this episode. You can watch with crystal clear audio in {audioLabels.ogLabel}.
-                    </p>
-                    <button
-                      onClick={() => handleAudioModeChange('og')}
-                      className="px-5 py-2 rounded-full bg-cyan-500 text-black font-black text-xs uppercase tracking-wider hover:bg-cyan-400 transition-all active:scale-95 shadow-lg shadow-cyan-500/20"
-                    >
-                      Switch to {audioLabels.ogLabel}
-                    </button>
-                  </div>
-                ) : streamError ? (
-                  <div className="w-full h-full flex items-center justify-center bg-black text-zinc-500">
-                    <div className="flex flex-col items-center gap-3">
-                      <X size={32} className="text-rose-500" />
-                      <p className="text-sm font-bold text-white">{streamError}</p>
-                    </div>
-                  </div>
-                ) : (
-                  <DramaPlayer
-                    key={`${currentEpId}-${activeServerIdx}-${streamKey}`}
-                    ref={playerRef}
-                    url={activeHlsUrl}
-                    iframeUrl={activeIframe}
-                    title={currentEp ? getCleanEpisodeTitle(currentEp.number || 1, currentEp.title) : drama.title}
-                    poster={drama.banner || drama.image}
-                    autoPlay
-                    onProgress={(s) => { progressRef.current = s.playedSeconds; }}
-                    onEnded={() => {
-                      markEpPlayed(currentEpId);
-                      if (isAutoNext && nextEp) handleEpClick(nextEp.id);
-                    }}
-                    episodes={drama.episodes}
-                    currentEpId={currentEpId}
-                    onEpisodeSelect={handleEpClick}
-                    isAutoNext={isAutoNext}
-                    servers={stream?.servers || []}
-                    activeServerIdx={activeServerIdx}
-                    onServerSelect={(idx) => setActiveServerIdx(idx)}
-                  />
-                )}
-              </div>
-
-              {/* Series & Drama Control Box (Desktop - 2 Rows) */}
-              <div className={cn("hidden lg:flex w-full bg-[#0c1322] border border-white/[0.12] rounded-[32px] px-5 py-3.5 flex-col gap-3 transition-all duration-300 shadow-[0_16px_40px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.05]", dimMode ? "z-[60] relative" : "relative z-10")}>
-
-                {/* ROW 1: Season Dropdown, Episode Navigation, Automations & Player Reload */}
-                <div className="flex w-full justify-between items-center gap-3">
-
-                  {/* Left: Season + Prev Ep + Current Badge + Next Ep + Auto Next + Reload */}
-                  <div className="flex items-center gap-2 flex-nowrap shrink-0">
-                    {/* Season Switcher for multi-season TV series */}
-                    {drama.seasons && drama.seasons.length > 1 && (
-                      <DropdownMenu modal={false}>
-                        <DropdownMenuTrigger asChild>
-                          <button className="flex items-center gap-1.5 px-3.5 h-8 rounded-full border border-cyan-400/30 bg-cyan-500/10 text-cyan-300 text-[10px] font-black uppercase tracking-wider hover:bg-cyan-500/20 transition-all whitespace-nowrap active:scale-95 shrink-0 shadow-sm">
-                            <span>Season {activeSeason}</span>
-                            <ChevronDown size={11} />
-                          </button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start" className="bg-[#0b101e] border border-white/[0.08] rounded-2xl shadow-xl z-50 min-w-[150px] p-2">
-                          <ScrollArea className="h-auto max-h-[220px]">
-                            <div className="flex flex-col gap-1">
-                              {drama.seasons.map((s) => (
-                                <DropdownMenuItem
-                                  key={s.seasonNumber}
-                                  onClick={() => handleSeasonChange(s.seasonNumber)}
-                                  className={cn(
-                                    "cursor-pointer px-3 py-1.5 rounded-xl text-[9px] uppercase font-bold tracking-wider transition-all flex items-center justify-between",
-                                    activeSeason === s.seasonNumber ? "bg-cyan-500 text-black font-black" : "text-zinc-300 hover:bg-white/5"
-                                  )}
-                                >
-                                  <span>{s.name || `Season ${s.seasonNumber}`}</span>
-                                  {activeSeason === s.seasonNumber && <Check size={11} />}
-                                </DropdownMenuItem>
-                              ))}
-                            </div>
-                          </ScrollArea>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-
-                    <button
-                      disabled={!prevEp}
-                      onClick={() => prevEp && handleEpClick(prevEp.id)}
-                      className={cn(
-                        "flex items-center justify-center gap-1.5 px-3.5 h-8 rounded-full border text-[10px] font-black uppercase tracking-tighter transition-all whitespace-nowrap atrax-bubbly-btn atrax-squish-tap shadow-sm",
-                        prevEp
-                          ? "bg-[#141d30] border-white/[0.10] text-zinc-300 hover:bg-cyan-500 hover:border-cyan-400 hover:text-black"
-                          : "opacity-20 border-white/5 text-zinc-600 cursor-not-allowed"
-                      )}
-                    >
-                      <SkipBack size={12} /> <span>PREV EP</span>
-                    </button>
-
-                    <div className="flex items-center gap-1.5 px-3.5 h-8 rounded-full bg-cyan-500/15 border border-cyan-400/30 text-cyan-300 text-[10px] font-black uppercase tracking-wider shrink-0 shadow-sm">
-                      <span>{`S${activeSeason} : EP ${currentEp?.number || 1}`}</span>
-                    </div>
-
-                    {nextEp ? (
-                      <button
-                        onClick={() => handleEpClick(nextEp.id)}
-                        className="flex items-center justify-center gap-1.5 px-3.5 h-8 rounded-full border border-white/[0.10] bg-[#141d30] text-zinc-300 text-[10px] font-black uppercase tracking-widest transition-all hover:bg-cyan-500 hover:border-cyan-400 hover:text-black whitespace-nowrap atrax-bubbly-btn atrax-squish-tap shadow-sm group"
-                      >
-                        <span>NEXT EP</span> <SkipForward size={12} className="group-hover:translate-x-0.5 transition-transform" />
-                      </button>
-                    ) : (
-                      <button
-                        disabled
-                        className="flex items-center justify-center gap-1.5 px-3.5 h-8 rounded-full border border-white/5 bg-white/5 text-zinc-600 text-[10px] font-black uppercase tracking-widest whitespace-nowrap opacity-30 cursor-not-allowed"
-                      >
-                        <span>NEXT EP</span> <SkipForward size={12} />
-                      </button>
-                    )}
-
-                    <button
-                      onClick={() => setIsAutoNext(v => !v)}
-                      className={cn(
-                        "flex items-center justify-center gap-1.5 px-3 h-8 rounded-full border text-[10px] font-black uppercase tracking-tighter transition-all whitespace-nowrap active:scale-95",
-                        isAutoNext ? "bg-cyan-500/20 border-cyan-400/50 text-cyan-300" : "bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white"
-                      )}
-                      title="Auto Next Episode"
-                    >
-                      <StepForward size={12} className={cn(isAutoNext ? "text-cyan-400" : "text-zinc-500")} />
-                      <span>AUTO NEXT: {isAutoNext ? 'ON' : 'OFF'}</span>
-                    </button>
-
-                    <button
-                      onClick={() => {
-                        setStreamKey(k => k + 1);
-                        toast.info("Reloading stream player...");
-                      }}
-                      className="flex items-center justify-center gap-1.5 px-3 h-8 rounded-full border border-white/[0.08] bg-white/[0.04] text-zinc-400 hover:text-cyan-300 hover:border-cyan-400/30 text-[10px] font-black uppercase tracking-tighter transition-all whitespace-nowrap active:scale-95"
-                      title="Reload stream player"
-                    >
-                      <RefreshCw size={11} className={isStreamLoading ? "animate-spin text-cyan-400" : ""} />
-                      <span>RELOAD</span>
-                    </button>
-                  </div>
-
-                  {/* Right: Theater Dim Mode & Audio Mode Toggle at VERY RIGHT CORNER */}
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <Button
-                      onClick={() => setDimMode(v => !v)}
-                      variant="ghost"
-                      size="icon"
-                      className={cn("rounded-full w-8 h-8 transition-all active:scale-95 border", dimMode ? "text-yellow-400 bg-yellow-500/15 border-yellow-500/40" : "text-zinc-400 hover:text-white bg-white/[0.04] border-white/[0.08]")}
-                      title="Theater Dim Mode"
-                    >
-                      <Lightbulb size={13} />
-                    </Button>
-
-                    {/* Audio Sources Mode Toggle (Dynamic Adapting Names) at VERY RIGHT CORNER */}
-                    <div className="flex items-center gap-1 bg-black/50 p-0.5 rounded-full border border-white/[0.08] shrink-0">
-                      <button
-                        onClick={() => handleAudioModeChange('og')}
-                        className={cn(
-                          "px-2.5 h-7 rounded-full text-[9px] font-black uppercase tracking-wider transition-all",
-                          audioMode === 'og'
-                            ? "bg-cyan-500 text-black shadow-sm"
-                            : "text-zinc-400 hover:text-white"
-                        )}
-                        title={`Original Audio (${audioLabels.ogLabel})`}
-                      >
-                        {audioLabels.ogLabel}
-                      </button>
-                      <button
-                        disabled={!isMultiAvailable}
-                        onClick={() => isMultiAvailable && handleAudioModeChange('multi')}
-                        className={cn(
-                          "px-2.5 h-7 rounded-full text-[9px] font-black uppercase tracking-wider transition-all flex items-center gap-1",
-                          audioMode === 'multi'
-                            ? "bg-cyan-500 text-black shadow-sm font-black"
-                            : isMultiAvailable
-                              ? "text-zinc-400 hover:text-white"
-                              : "opacity-35 cursor-not-allowed pointer-events-none text-zinc-600"
-                        )}
-                        title={isMultiAvailable ? audioLabels.multiLabel : "Dubbing unavailable for this title"}
-                      >
-                        <span>{audioLabels.multiLabel}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                </div>
-
-                {/* ROW 2: Episode Title Marquee, Status, Server Switcher & Actions */}
-                <div className="flex w-full justify-between items-center gap-3 border-t border-white/[0.06] pt-2.5">
-                  <div className="flex-1 min-w-0 flex items-center gap-3 overflow-hidden">
-                    <div className="min-w-0 max-w-[280px] xl:max-w-[400px] flex items-center">
-                      <MarqueeTitle text={currentEp ? (() => {
-                        let t = (currentEp.title || '').trim();
-                        while (/^(?:(?:episode|ep\.?)\s*\d+|\b\d+\b)\s*[:\-–—•.]*\s*/i.test(t)) {
-                          t = t.replace(/^(?:(?:episode|ep\.?)\s*\d+|\b\d+\b)\s*[:\-–—•.]*\s*/i, '').trim();
-                        }
-                        t = t.replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
-                        return `S${activeSeason} : EP ${currentEp.number}${t ? ` — ${t}` : ''}`;
-                      })() : drama.title} />
-                    </div>
-                    <div className="shrink-0 flex items-center gap-1 text-[10px] text-zinc-400 uppercase font-black bg-white/[0.04] px-2.5 py-1 rounded-full border border-white/[0.06]">
-                      <Clock size={11} className="text-cyan-400" />
-                      <span>{drama.status || 'Ongoing'}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
-                    {currentEpId && (
-                      <Link
-                        href={`/download/drama/${slug}?ep=${currentEpId}`}
-                        className="flex items-center gap-1.5 px-3 h-8 rounded-full border border-white/[0.08] bg-white/[0.04] text-zinc-300 text-[10px] font-black uppercase tracking-widest hover:bg-cyan-500 hover:border-cyan-400 hover:text-black transition-all active:scale-95"
-                      >
-                        <Download size={12} /> <span>Download</span>
-                      </Link>
-                    )}
-
-                    <WatchListButton
-                      animeId={drama.id}
-                      animeTitle={drama.title}
-                      animeImage={drama.image}
-                      currentEp={currentEp?.number}
-                      mediaType="drama"
-                      totalEpisodes={drama.episodes?.length || 1}
-                      type="Drama"
-                    />
-
-                    <button
-                      onClick={handleCreateWatchRoom}
-                      className="flex items-center gap-1.5 h-8 px-3 rounded-full border border-white/[0.08] bg-white/[0.04] text-zinc-300 hover:text-white hover:bg-cyan-500/20 hover:border-cyan-400/40 text-[10px] font-black uppercase tracking-wider transition-all active:scale-95 shrink-0"
-                      title="Create Watch Room"
-                    >
-                      <Users size={12} />
-                      <span>Room</span>
-                    </button>
-
-                    <PostShareModal
-                      mediaData={{
-                        id: drama.id,
-                        title: drama.title,
-                        poster: drama.image,
-                        synopsis: drama.synopsis,
-                        type: isMovie ? 'Movie' : 'Drama',
-                        rating: drama.rating || '8.2',
-                        totalEpisodes: drama.episodes?.length || 0,
-                        episodeNumber: currentEp?.number || 1,
-                        url: typeof window !== 'undefined' ? window.location.href : `/stream/${drama.id}?ep=${currentEp?.number || 1}`
-                      }}
-                      trigger={
-                        <button
-                          className="flex items-center gap-1.5 h-8 px-3 rounded-full border border-white/[0.08] bg-white/[0.04] text-zinc-300 hover:text-white hover:bg-cyan-500/20 hover:border-cyan-400/40 text-[10px] font-black uppercase tracking-wider transition-all active:scale-95 shrink-0"
-                          title="Share Episode"
-                        >
-                          <Share2 size={12} />
-                          <span>Share</span>
-                        </button>
-                      }
-                    />
-
-                    {/* Server Switcher Dropdown at VERY RIGHT CORNER */}
-                    {stream && stream.servers.length > 0 && (
-                      <DropdownMenu modal={false}>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" className="h-8 gap-2 text-[10px] font-black text-cyan-300 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-400/30 uppercase transition-all whitespace-nowrap rounded-full px-3.5 shadow-sm shrink-0">
-                            <ServerIcon size={12} />
-                            <span>{formatServerLabel(currentServer?.name)}</span>
-                            <ChevronDown size={11} />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="bg-[#0b101e] border border-white/[0.08] rounded-2xl shadow-xl z-50 min-w-[170px] p-2">
-                          <ScrollArea className="h-auto max-h-[220px]">
-                            <div className="flex flex-col gap-1">
-                              {stream.servers.map((srv, idx) => (
-                                <DropdownMenuItem
-                                  key={idx}
-                                  onClick={() => setActiveServerIdx(idx)}
-                                  className={cn(
-                                    "cursor-pointer px-3 py-1.5 rounded-xl text-[9px] uppercase font-bold tracking-wider transition-all flex items-center justify-between",
-                                    activeServerIdx === idx ? "bg-cyan-500 text-black font-black" : "text-zinc-300 hover:bg-white/5"
-                                  )}
-                                >
-                                  <span>{formatServerLabel(srv.name)}</span>
-                                  {activeServerIdx === idx && <Check size={11} />}
-                                </DropdownMenuItem>
-                              ))}
-                            </div>
-                          </ScrollArea>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                  </div>
-                </div>
-
-              </div>
-
-              {/* Series & Drama Control Bar (Mobile - Compact 3-Row Layout) */}
-              <div className={cn("flex lg:hidden w-full bg-[#0c1322] border border-white/[0.12] rounded-[26px] p-3 flex-col gap-2.5 transition-all duration-300 shadow-[0_16px_40px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.05]", dimMode ? "z-[60] relative" : "relative z-10")}>
-                {/* Mobile Row 1: Episode Navigation & Quick Tools */}
-                <div className="flex items-center justify-between gap-1.5 w-full">
-                  <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto scrollbar-none py-0.5">
-                    {drama.seasons && drama.seasons.length > 1 && (
-                      <DropdownMenu modal={false}>
-                        <DropdownMenuTrigger asChild>
-                          <button className="h-8 px-2.5 rounded-full border border-cyan-400/30 bg-cyan-500/10 text-cyan-300 text-[10px] font-black uppercase flex items-center gap-1 shrink-0 active:scale-95 transition-all shadow-sm">
-                            <span>S{activeSeason}</span>
-                            <ChevronDown size={10} />
-                          </button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start" className="bg-[#0b101e] border border-white/[0.08] rounded-2xl shadow-xl z-50 min-w-[130px] p-1.5">
-                          <ScrollArea className="h-auto max-h-[180px]">
-                            <div className="flex flex-col gap-1">
-                              {drama.seasons.map((s) => (
-                                <DropdownMenuItem
-                                  key={s.seasonNumber}
-                                  onClick={() => handleSeasonChange(s.seasonNumber)}
-                                  className={cn(
-                                    "cursor-pointer px-2.5 py-1.5 rounded-xl text-[9px] uppercase font-bold tracking-wider transition-all flex items-center justify-between",
-                                    activeSeason === s.seasonNumber ? "bg-cyan-500 text-black font-black" : "text-zinc-300 hover:bg-white/5"
-                                  )}
-                                >
-                                  <span>Season {s.seasonNumber}</span>
-                                  {activeSeason === s.seasonNumber && <Check size={10} />}
-                                </DropdownMenuItem>
-                              ))}
-                            </div>
-                          </ScrollArea>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-
-                    <button
-                      disabled={!prevEp}
-                      onClick={() => prevEp && handleEpClick(prevEp.id)}
-                      className="h-8 px-2.5 rounded-full bg-[#141d30] border border-white/[0.10] flex items-center justify-center gap-1 text-zinc-300 hover:text-white text-[10px] font-black uppercase active:scale-95 disabled:opacity-25 disabled:pointer-events-none transition-all shrink-0 atrax-bubbly-btn atrax-squish-tap shadow-sm"
-                      title="Previous Episode"
-                      aria-label="Previous Episode"
-                    >
-                      <SkipBack size={12} />
-                      <span className="hidden xs:inline">PREV</span>
-                    </button>
-
-                    <div className="h-8 px-2.5 rounded-full bg-cyan-500/15 border border-cyan-400/30 text-cyan-300 text-[10px] font-black uppercase tracking-wider flex items-center justify-center shrink-0 shadow-sm whitespace-nowrap">
-                      <span>{`S${activeSeason} · EP ${currentEp?.number || 1}`}</span>
-                    </div>
-
-                    <button
-                      disabled={!nextEp}
-                      onClick={() => nextEp && handleEpClick(nextEp.id)}
-                      className="h-8 px-2.5 rounded-full bg-[#141d30] border border-white/[0.10] flex items-center justify-center gap-1 text-zinc-300 hover:text-white text-[10px] font-black uppercase active:scale-95 disabled:opacity-25 disabled:pointer-events-none transition-all shrink-0 atrax-bubbly-btn atrax-squish-tap shadow-sm"
-                      title="Next Episode"
-                      aria-label="Next Episode"
-                    >
-                      <span className="hidden xs:inline">NEXT</span>
-                      <SkipForward size={12} />
-                    </button>
-
-                    <button
-                      onClick={() => setIsAutoNext(v => !v)}
-                      className={cn(
-                        "h-8 px-2.5 rounded-full border text-[9px] font-black uppercase tracking-wider transition-all shrink-0 active:scale-95 atrax-bubbly-btn atrax-squish-tap shadow-sm flex items-center gap-1",
-                        isAutoNext ? "bg-cyan-500/20 border-cyan-400/60 text-cyan-300" : "bg-[#141d30] border-white/[0.10] text-zinc-400 hover:text-zinc-200"
-                      )}
-                      title={`Auto Next: ${isAutoNext ? 'ON' : 'OFF'}`}
-                      aria-label={`Auto Next: ${isAutoNext ? 'ON' : 'OFF'}`}
-                    >
-                      <StepForward size={11} className={cn(isAutoNext ? "text-cyan-400" : "text-zinc-500")} />
-                      <span className="hidden xs:inline">AUTO</span>
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0 pl-1 border-l border-white/[0.08]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStreamKey(k => k + 1);
-                        toast.info("Reloading stream player...");
-                      }}
-                      className="w-7 h-7 rounded-full text-zinc-400 hover:text-cyan-400 hover:bg-white/[0.06] flex items-center justify-center transition-colors active:scale-95 shrink-0"
-                      title="Reload Player Stream"
-                      aria-label="Reload Player Stream"
-                    >
-                      <RefreshCw size={12} className={isStreamLoading ? "animate-spin text-cyan-400" : ""} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDimMode(v => !v)}
-                      className={cn(
-                        "w-7 h-7 rounded-full flex items-center justify-center transition-colors active:scale-95 shrink-0",
-                        dimMode ? "text-yellow-400 bg-yellow-500/15" : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                      )}
-                      title="Theater Dim Mode"
-                      aria-label="Theater Dim Mode"
-                    >
-                      <Lightbulb size={12} />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Mobile Row 2: Audio Language Toggle + Auto-Compact Server Selector */}
-                <MovieMobileStreamRow
-                  audioMode={audioMode}
-                  audioLabels={audioLabels}
-                  isMultiAvailable={isMultiAvailable}
-                  handleAudioModeChange={handleAudioModeChange}
-                  stream={stream}
-                  currentServer={currentServer}
-                  activeServerIdx={activeServerIdx}
-                  setActiveServerIdx={setActiveServerIdx}
-                />
-
-                {/* Mobile Row 3: Player Action Cockpit */}
-                <FlixverseMobileCockpit
-                  drama={drama}
-                  isMovie={false}
-                  currentEp={currentEp}
-                  currentEpId={currentEpId}
-                  slug={slug}
-                  stream={stream}
-                  currentServer={currentServer}
-                  activeServerIdx={activeServerIdx}
-                  setActiveServerIdx={setActiveServerIdx}
-                  handleCreateWatchRoom={handleCreateWatchRoom}
-                  visibilityClassName="flex"
-                  showServer={false}
+              <div className="relative aspect-video w-full overflow-hidden rounded-[20px] bg-black">
+                <iframe
+                  src={drama.trailer.embedUrl}
+                  title={drama.trailer.name || `${displayTitle} Trailer`}
+                  className="h-full w-full border-0"
+                  allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+                  allowFullScreen
                 />
               </div>
-
-            </div>
-
-            {/* Right 4-Column: Exact Animewatch Episode Navigation Sidebar */}
-            <div className="xl:col-span-4 w-full h-[460px] sm:h-[520px] xl:h-auto xl:relative xl:self-stretch order-2">
-              <div className="w-full h-full xl:absolute xl:inset-0 bg-[#0c1322] rounded-[32px] border border-white/[0.12] overflow-hidden flex flex-col shadow-[0_16px_40px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.05] relative z-20">
-
-                {/* Episodes Section Header */}
-                <div className="p-4 bg-[#0e1628] border-b border-white/[0.08] flex justify-between items-center shrink-0">
-                  <div className="flex items-center gap-2.5">
-                    <h3 className="font-black text-white flex items-center gap-2 uppercase text-xs font-lemon tracking-widest">
-                      <Layers size={16} className="text-cyan-400" />
-                      <span>Episodes</span>
-                    </h3>
-                    <Badge className="bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 font-black text-[10px] px-2.5 h-5 rounded-full shadow-sm">
-                      {drama.episodes.length}
-                    </Badge>
-                  </div>
-
-                  {/* View Mode Switcher */}
-                  <div className="flex items-center gap-1 bg-black/50 p-1 rounded-xl border border-white/[0.06]">
-                    <button
-                      onClick={() => setEpViewMode('compact')}
-                      className={cn("p-1.5 rounded-lg transition-all", epViewMode === 'compact' ? "bg-cyan-500 text-black shadow-sm" : "text-zinc-500 hover:text-zinc-300")}
-                      title="Compact Dots"
-                    >
-                      <Grid size={13} />
-                    </button>
-                    <button
-                      onClick={() => setEpViewMode('grid')}
-                      className={cn("p-1.5 rounded-lg transition-all", epViewMode === 'grid' ? "bg-cyan-500 text-black shadow-sm" : "text-zinc-500 hover:text-zinc-300")}
-                      title="Grid Tiles"
-                    >
-                      <LayoutGrid size={13} />
-                    </button>
-                    <button
-                      onClick={() => setEpViewMode('list')}
-                      className={cn("p-1.5 rounded-lg transition-all", epViewMode === 'list' ? "bg-cyan-500 text-black shadow-sm" : "text-zinc-500 hover:text-zinc-300")}
-                      title="Detailed List"
-                    >
-                      <List size={13} />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Season Picker Bar for Series */}
-                {drama.seasons && drama.seasons.length > 1 && (
-                  <div className="w-full border-b border-white/[0.06] bg-black/30 py-2.5 px-3 flex items-center justify-between gap-2 shrink-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Season</span>
-                    <DropdownMenu modal={false}>
-                      <DropdownMenuTrigger asChild>
-                        <button className="flex items-center gap-1.5 h-7 px-3 rounded-lg bg-cyan-500/10 border border-cyan-400/30 text-cyan-300 text-[10px] font-black uppercase tracking-wider hover:bg-cyan-500/20 transition-all active:scale-95">
-                          <span>Season {activeSeason}</span>
-                          <ChevronDown size={11} />
-                        </button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="bg-[#0b101e] border border-white/[0.08] rounded-xl shadow-xl z-50 min-w-[150px] p-1.5">
-                        <ScrollArea className="h-auto max-h-[220px]">
-                          <div className="flex flex-col gap-1">
-                            {drama.seasons.map((s) => (
-                              <DropdownMenuItem
-                                key={s.seasonNumber}
-                                onClick={() => handleSeasonChange(s.seasonNumber)}
-                                className={cn(
-                                  "cursor-pointer px-2.5 py-1.5 rounded-lg text-[10px] uppercase font-bold tracking-wider transition-all flex items-center justify-between",
-                                  activeSeason === s.seasonNumber ? "bg-cyan-500 text-black font-black" : "text-zinc-300 hover:bg-white/5"
-                                )}
-                              >
-                                <span>{s.name || `Season ${s.seasonNumber}`}</span>
-                                <span className="text-[9px] opacity-60 ml-2">{s.episodeCount} eps</span>
-                              </DropdownMenuItem>
-                            ))}
-                          </div>
-                        </ScrollArea>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                )}
-
-                {/* Episode Chunk Switcher (> 50 episodes) */}
-                {episodeChunks.length > 1 && (
-                  <div className="w-full border-b border-white/[0.06] bg-black/25 py-2.5 px-3">
-                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                      {episodeChunks.map((_, idx) => (
-                        <button
-                          key={idx}
-                          onClick={() => setEpChunkIndex(idx)}
-                          className={cn(
-                            "flex-shrink-0 px-4 py-1.5 rounded-full text-sm sm:text-base font-black tracking-tight transition-all select-none border-0",
-                            epChunkIndex === idx
-                              ? "bg-[#7c3aed] text-white shadow-none"
-                              : "bg-white/[0.05] text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08]"
-                          )}
-                        >
-                          {idx * chunkSize + 1}–{Math.min((idx + 1) * chunkSize, drama.episodes.length)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Episode Buttons Container */}
-                <div className="flex-1 min-h-0 overflow-y-auto p-3 custom-scrollbar overflow-x-hidden">
-                  <div
-                    ref={epContainerRef}
-                    className={cn(
-                      "grid",
-                      epViewMode === 'grid' ? 'grid-cols-5 gap-2' : epViewMode === 'compact' ? 'grid-cols-10 gap-1.5' : 'grid-cols-1 gap-1.5'
-                    )}
-                  >
-                    {episodeChunks[epChunkIndex]?.map((ep) => (
-                      <EpisodeButton
-                        key={ep.id}
-                        ep={ep}
-                        isCurrent={ep.id === currentEpId}
-                        isPlayed={playedEpIds.has(ep.id) && ep.id !== currentEpId}
-                        viewMode={epViewMode}
-                        onClick={handleEpClick}
-                      />
-                    ))}
-                  </div>
-                </div>
-
-              </div>
-            </div>
-
-            {/* Bottom 12-Column: Overview & Details Card */}
-            <div className="xl:col-span-12 w-full bg-[#0c1322] rounded-[32px] border border-white/[0.12] p-6 shadow-[0_16px_40px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.05] flex flex-col lg:flex-row gap-6 items-stretch order-3">
-              <div className="shrink-0 w-36 sm:w-44 flex flex-col gap-2.5">
-                <img
-                  src={drama.image || '/images/no-poster.png'}
-                  alt={drama.title}
-                  className="w-full aspect-[2/3] object-cover rounded-2xl border border-white/10 shadow-lg"
-                />
-                {/* One-Click Watch Trailer Button Under Poster */}
-                <button
-                  onClick={() => setShowTrailerModal(true)}
-                  className="w-full py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-lg shadow-rose-600/30 transition-all active:scale-95 border border-rose-400/30 group"
-                  title="Watch official trailer"
-                >
-                  <Play size={12} fill="currentColor" className="group-hover:scale-110 transition-transform" />
-                  <span>Watch Trailer</span>
-                </button>
-              </div>
-
-              <div className="flex-1 min-w-0 flex flex-col gap-3">
-                <h2 className="text-2xl font-black text-white font-lemon leading-tight">
-                  {drama.title}
-                </h2>
-
-                {drama.tagline && (
-                  <p className="text-xs italic text-cyan-300/80 -mt-1 font-medium line-clamp-1">
-                    &ldquo;{drama.tagline}&rdquo;
-                  </p>
-                )}
-
-                <div className="flex flex-wrap gap-2 items-center text-[10px] font-black text-zinc-400 uppercase tracking-widest">
-                  <CountryBadge country={drama.country} type={drama.type} showFullname />
-                  {drama.year && <span className="bg-white/[0.05] border border-white/[0.08] px-2.5 py-0.5 rounded-full">{drama.year}</span>}
-                  {drama.status && (
-                    <span className={cn(
-                      "px-2.5 py-0.5 rounded-full border",
-                      drama.status.toLowerCase().includes('ongoing') ? "text-emerald-400 border-emerald-500/30 bg-emerald-500/10" : "bg-white/[0.05] border-white/[0.08]"
-                    )}>
-                      {drama.status}
-                    </span>
-                  )}
-                  {drama.rating && (
-                    <span className="text-yellow-400 bg-yellow-500/15 border border-yellow-500/30 px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                      <Star size={10} fill="currentColor" /> {drama.rating}
-                    </span>
-                  )}
-                </div>
-
-                <p className="text-xs text-zinc-300 leading-relaxed font-medium line-clamp-4">
-                  {drama.synopsis || "Immerse yourself into this Asian drama production with direct high-speed playback, multi-subtitles, and studio audio."}
-                </p>
-
-                {drama.cast && drama.cast.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-2 border-t border-white/[0.06]">
-                    <span className="text-[10px] font-black uppercase text-zinc-400 tracking-wider mr-1">Cast:</span>
-                    {drama.cast.slice(0, 6).map((c: any) => {
-                      const name = typeof c === 'string' ? c : (c.name || 'Cast');
-                      const key = typeof c === 'string' ? c : (c.id || c.name);
-                      return (
-                        <span key={key} className="text-[10px] bg-white/[0.04] text-zinc-300 px-2.5 py-0.5 rounded-lg border border-white/[0.06]">
-                          {name}
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Right Side: Cinema Intel & Stream Telemetry */}
-              <CinemaIntelPanel drama={drama} isMovie={false} />
-            </div>
-
-            {/* Cast & Characters Block (Full 12-Column) */}
-            <div className="xl:col-span-12 w-full order-3">
-              <CastCharactersBlock characters={drama.characters} cast={drama.cast} />
-            </div>
-
-            {/* Dedicated Related Titles Block (Strict Mode - Disappears if empty) */}
-            <RelatedTitlesBlock related={drama.related} className="xl:col-span-12 w-full order-4" />
-
-            {/* Recommended Dramas (Bottom 12-Column, Filtered to avoid duplicates) */}
-            {filteredRecommendations.length > 0 && (
-              <div className="xl:col-span-12 w-full flex flex-col gap-3 pt-4 order-5">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-2xl bg-[#0e1629]/90 border border-white/[0.08] text-cyan-400">
-                    <Flame size={18} />
-                  </div>
-                  <h3 className="text-base sm:text-lg font-black text-white uppercase tracking-wider font-lemon">
-                    More Like This
-                  </h3>
-                </div>
-
-                <div className="flex gap-4 pb-2 overflow-x-auto no-scrollbar scroll-smooth">
-                  {filteredRecommendations.map(r => (
-                    <div key={r.id} className="shrink-0 w-[140px] sm:w-[170px] md:w-[195px]">
-                      <DCard item={r} />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Full Comments Section (Bottom 12-Column) */}
-            <div className="xl:col-span-12 w-full pt-4 order-6">
-              <ShadowComments
-                key={user?.id || 'guest'}
-                episodeId={currentEpId || `drama-${drama.id}-ep-${currentEp?.number || 1}`}
-                themeColor="stream"
-              />
-            </div>
-
-          </div>
+            </motion.div>
+          </motion.div>
         )}
-
-      </div>
-
-      <TrailerModal
-        isOpen={showTrailerModal}
-        onClose={() => setShowTrailerModal(false)}
-        trailer={drama?.trailer}
-        title={drama?.title}
-        mediaId={drama?.id}
-      />
-
-      <Footer />
+      </AnimatePresence>
     </div>
-  );
-}
-
-export default function DramaWatchPage() {
-  return (
-    <Suspense fallback={<WatchPageSkeleton />}>
-      <DramaWatchContent />
-    </Suspense>
   );
 }

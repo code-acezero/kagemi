@@ -487,7 +487,7 @@ export default function AlphaWidget() {
         const fetchGlobalVoice = async () => {
             try {
                 const supabase = getSupabaseBrowserClient();
-                const { data } = await supabase.from('system_apis').select('*').eq('name', 'ALPHA_VOICE').single();
+                const { data } = await supabase.from('system_apis').select('*').eq('name', 'ALPHA_VOICE').maybeSingle();
                 if (data) {
                     setGlobalVoiceEnabled(data.is_active);
                 }

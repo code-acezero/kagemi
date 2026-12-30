@@ -5,96 +5,100 @@
 @layer base {
   :root {
     /* ========================================= */
-    /* 🔮 DEFAULT THEME: SKY PURPLE VIOLET       */
+    /* ◼️ KAGEMI SYSTEM: PURE MONOCHROME         */
     /* ========================================= */
     
     /* 1. The Dynamic Palette (Used by bg-primary-500, etc.) */
-    --primary-50: #f5f3ff;
-    --primary-100: #ede9fe;
-    --primary-200: #ddd6fe;
-    --primary-300: #c4b5fd;
-    --primary-400: #a78bfa;  /* Radiant Soft Violet */
-    --primary-500: #8b5cf6;  /* Celestial Violet */
-    --primary-600: #7c3aed;  /* Rich Violet */
-    --primary-700: #6d28d9;
-    --primary-800: #5b21b6;
-    --primary-900: #0f0b24;  /* Ethereal Surface */
-    --primary-950: #070512;  /* Deep Canvas */
+    --primary-50: #fafafa;
+    --primary-100: #f4f4f5;
+    --primary-200: #e4e4e7;
+    --primary-300: #d4d4d8;
+    --primary-400: #ffffff;  /* Pure White Primary Pill */
+    --primary-500: #e4e4e7;  /* Crisp Silver */
+    --primary-600: #ffffff;  /* Active Pill Surface */
+    --primary-700: #a1a1aa;
+    --primary-800: #2c2c32;  /* Elevated Neutral Container */
+    --primary-900: #121215;  /* Surface */
+    --primary-950: #09090b;  /* Pure Carbon Canvas */
 
-    /* 2. Unified 5-Layer System */
-    --bg-surface: #070512;
-    --card-surface: #0f0b24;
-    --elevated-surface: #1a133b;
-    --border-highlight: #2e2163;
-    --primary-accent: #8b5cf6;
-    --secondary-accent: #a78bfa;
+    /* 2. Unified 5-Layer Tonal System */
+    --bg-surface: #09090b;
+    --card-surface: #121215;
+    --elevated-surface: #1e1e22;
+    --border-highlight: #2c2c32;
+    --primary-accent: #ffffff;
+    --secondary-accent: #d4d4d8;
+    --accent-main: #b91c1c;      /* Deep Crimson Red */
+    --accent-deep: #7f1d1d;      /* Blood Crimson */
+    --accent-bright: #dc2626;    /* Signal Crimson */
+    --accent-soft: #f87171;      /* Legible Red on Dark */
+    --accent-glow: rgba(185, 28, 28, 0.36);
 
     /* 3. Legacy Variables & Nav Safe Areas */
-    --primary-color: #8b5cf6; 
+    --primary-color: #ffffff; 
     --nav-height-top: 60px;
     --nav-height-bottom: 70px;
     
-    /* 4. Fonts */
-    --font-primary: var(--font-hunters); 
+    /* 4. Fonts (Rounded Puffed Font is Kagemi's Primary Font) */
+    --font-primary: var(--font-m3-display), var(--font-m3-body), ui-rounded, sans-serif;
 
     /* 5. Base Layout Colors (Light Mode Fallback) */
-    --background: 255 100% 98%;
-    --foreground: 222 47% 11%;
+    --background: 0 0% 98%;
+    --foreground: 240 10% 4%;
     --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
+    --card-foreground: 240 10% 4%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
+    --popover-foreground: 240 10% 4%;
     
-    /* 6. Component Colors (Matching Sky Purple Violet) */
-    --primary: 263 90% 66%; /* Violet HSL */
-    --primary-foreground: 0 0% 100%;
-    --secondary: 255 60% 96%;
-    --secondary-foreground: 263 90% 66%;
-    --muted: 255 30% 96%;
-    --muted-foreground: 255 20% 45%;
-    --accent: 255 60% 96%;
-    --accent-foreground: 263 90% 66%;
+    /* 6. Component Colors (Pure Monochrome) */
+    --primary: 240 10% 4%;
+    --primary-foreground: 0 0% 98%;
+    --secondary: 240 5% 96%;
+    --secondary-foreground: 240 6% 10%;
+    --muted: 240 5% 96%;
+    --muted-foreground: 240 4% 46%;
+    --accent: 240 5% 96%;
+    --accent-foreground: 240 6% 10%;
     --destructive: 0 84.2% 60.2%;
     --destructive-foreground: 0 0% 98%;
     
     /* 7. Borders & Rings */
-    --border: 255 30% 90%;
-    --input: 255 30% 90%;
-    --ring: 263 90% 66%; /* Violet Ring */
+    --border: 240 6% 90%;
+    --input: 240 6% 90%;
+    --ring: 0 0% 100%;
     --radius: 0.75rem;
   }
 
   .dark {
-    /* Dark Mode Overrides (Sky Purple Violet Cosmos) */
-    --background: 255 45% 5%;  /* #070512 */
-    --foreground: 210 40% 98%;
+    /* Dark Mode Overrides (Pure Monochrome Carbon) */
+    --background: 240 10% 4%;    /* #09090b */
+    --foreground: 0 0% 98%;      /* #fafafa */
 
-    --card: 257 53% 9%;       /* #0f0b24 */
-    --card-foreground: 210 40% 98%;
+    --card: 240 8% 7%;           /* #121215 */
+    --card-foreground: 0 0% 98%;
 
-    --popover: 257 53% 9%;
-    --popover-foreground: 210 40% 98%;
+    --popover: 240 6% 12%;       /* #1e1e22 */
+    --popover-foreground: 0 0% 98%;
 
-    /* Keep Primary Violet in Dark Mode */
-    --primary: 263 90% 66%; 
-    --primary-foreground: 0 0% 100%;
+    --primary: 0 0% 100%;        /* #ffffff */
+    --primary-foreground: 240 10% 4%; /* #09090b */
 
-    --secondary: 255 50% 15%;
-    --secondary-foreground: 210 40% 98%;
+    --secondary: 240 6% 18%;     /* #2c2c32 */
+    --secondary-foreground: 0 0% 98%;
 
-    --muted: 255 50% 15%;
-    --muted-foreground: 215 20.2% 65.1%;
+    --muted: 240 6% 12%;
+    --muted-foreground: 240 5% 65%; /* #a1a1aa */
 
-    --accent: 255 50% 15%;
-    --accent-foreground: 210 40% 98%;
+    --accent: 240 6% 18%;
+    --accent-foreground: 0 0% 98%;
 
     --destructive: 0 62.8% 30.6%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 255 50% 26%;     /* #2e2163 */
-    --input: 255 50% 26%;
+    --border: 240 6% 18%;        /* #2c2c32 */
+    --input: 240 6% 18%;
     
-    --ring: 263 90% 66%; 
+    --ring: 0 0% 100%; 
   }
 
   .light {
@@ -206,11 +210,11 @@
 
   body {
     @apply bg-background text-foreground;
-    background-image: 
-      radial-gradient(ellipse 90% 60% at 50% -10%, rgba(124, 58, 237, 0.15), transparent 70%),
-      radial-gradient(ellipse 70% 50% at 95% 30%, rgba(139, 92, 246, 0.08), transparent 60%),
-      radial-gradient(ellipse 60% 40% at 5% 70%, rgba(56, 189, 248, 0.06), transparent 50%);
-    background-attachment: fixed;
+    font-family: var(--font-m3-display), var(--font-m3-body), ui-rounded, sans-serif;
+    background-image:
+      radial-gradient(ellipse 85% 55% at 50% -10%, rgba(255, 255, 255, 0.035), transparent 70%),
+      radial-gradient(ellipse 55% 40% at 92% 18%, rgba(20, 184, 166, 0.035), transparent 65%);
+    background-repeat: no-repeat;
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
     /* Global tap optimization: eliminates 300ms click delay on touch devices */
@@ -247,10 +251,15 @@ button:focus:not(:focus-visible),
   box-shadow: none !important;
 }
 
-/* 3. Global Selection Color (Matches Theme) */
+/* 3. Global Selection Color (Deep Crimson Glass — Crisp Contrast) */
 ::selection {
-  background: var(--primary-600); /* Uses the active theme color */
+  background: rgba(185, 28, 28, 0.38);
   color: #ffffff;
+}
+html.light ::selection,
+.light ::selection {
+  background: rgba(185, 28, 28, 0.2);
+  color: #09090b;
 }
 
 /* 4. Global Subtitle Cue Formatting (Outline Default & Mobile Optimization) */
@@ -301,11 +310,21 @@ h1, h2, h3, h4, h5, h6,
 
 /* ─── Mobile Performance & UX Optimizations ─── */
 
-/* 1. Smooth momentum scrolling on iOS */
+/* 1. Smooth momentum scrolling on iOS + layout containment on horizontal shelves */
 .custom-scrollbar,
 .overflow-y-auto,
 .overflow-x-auto {
   -webkit-overflow-scrolling: touch;
+}
+
+.overflow-x-auto {
+  contain: layout style;
+}
+
+/* Below-the-fold rendering optimization for long feeds/sections */
+.perf-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 380px;
 }
 
 /* 2. Safe area padding for notched phones and Nav Menus */
@@ -418,39 +437,87 @@ img {
     transform: translateY(1px) scale3d(1.07, 0.89, 1);
   }
 
-  /* Upgraded .liquid-glass: Drops GPU blur and adopts Atrax One UI 8 solid Monet tonal elevation */
+  /* ── iOS 26 Liquid Glide System (Scroll + Interaction Feel) ── */
+  html {
+    scroll-behavior: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ios-tap {
+    transition:
+      transform 280ms cubic-bezier(0.32, 0.72, 0, 1),
+      background-color 260ms cubic-bezier(0.32, 0.72, 0, 1),
+      color 220ms cubic-bezier(0.32, 0.72, 0, 1),
+      opacity 220ms ease;
+  }
+
+  .ios-tap:active {
+    transform: scale(0.94);
+    will-change: transform;
+  }
+
+  /* Native GPU Scroll-Driven Liquid Reveal (zero JS overhead) */
+  @keyframes ios-liquid-enter {
+    from {
+      opacity: 0.72;
+      transform: translate3d(0, 22px, 0) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+
+  @supports (animation-timeline: view()) {
+    .ios-scroll-glide,
+    .page-safe-area main section:not([data-no-glide]),
+    .page-safe-area section:not([data-no-glide]) {
+      animation: ios-liquid-enter linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 20%;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    .ios-tap,
+    .ios-scroll-glide,
+    .page-safe-area section {
+      animation: none !important;
+      transition-duration: 1ms !important;
+    }
+  }
+
+  /* Upgraded .liquid-glass: Borderless Material You tonal surface (zero strokes, zero blur lag) */
   .liquid-glass,
   .frost-glass {
     position: relative;
     overflow: hidden;
-    background-color: #121a2c;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    box-shadow: 0 14px 40px -10px rgba(0, 0, 0, 0.8), inset 0 1px 1px rgba(255, 255, 255, 0.14);
+    background-color: #141418;
+    border: none;
+    box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.72);
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
 
   .liquid-glass::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, transparent 60%);
-    pointer-events: none;
+    content: none;
   }
 
   /* Light Mode Overrides for Navigation Surfaces & Glass Elements */
   html.light .liquid-glass,
   html.light .frost-glass {
-    background-color: #ffffff !important;
-    border: 1px solid rgba(0, 0, 0, 0.08) !important;
-    box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.06), inset 0 1px 1px rgba(255, 255, 255, 0.8) !important;
-    color: #0f172a !important;
+    background-color: #f4f4f5 !important;
+    border: none !important;
+    box-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.12) !important;
+    color: #09090b !important;
   }
 
   html.light .liquid-glass::after,
   html.light .frost-glass::after {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.6) 0%, transparent 60%) !important;
+    content: none !important;
   }
 
   /* Light Mode Top Nav Interactive States */
@@ -697,4 +764,45 @@ iframe[class*="container-c39b"],
 
 .animate-shimmer {
   animation: shimmer 1.8s infinite linear;
+}
+
+/* =========================================================================
+   Native iOS App-Like Mobile & Tablet Polish (All Pages & Sections)
+   ========================================================================= */
+a,
+button,
+[role="button"],
+input,
+select,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.exp-shelf-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.exp-shelf-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Tablet & Mobile bold rounded touch feel */
+@media (max-width: 1024px) {
+  body {
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .exp-press:active {
+    transform: scale(0.968);
+    transition: transform 110ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+}
+
+/* Mobile bottom dock breathing clearance across feeds */
+@media (max-width: 767px) {
+  .pb-safe {
+    padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  }
 }

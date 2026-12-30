@@ -18,6 +18,7 @@ export interface GlobalCommentItem {
   content: string;
   created_at: string;
   episode_id: string;
+  source_type: 'media' | 'social';
   is_spoiler: boolean;
   user_name: string;
   user_avatar: string;
@@ -38,39 +39,59 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: true, comments: [] });
     }
 
-    const { data, error } = await client
-      .from('comments')
-      .select(`
-        id,
-        content,
-        created_at,
-        episode_id,
-        is_spoiler,
-        profiles (
+    const [mediaRes, socialRes] = await Promise.all([
+      client
+        .from('comments')
+        .select(`
           id,
-          username,
-          avatar_url,
-          frame_id,
-          level,
-          full_name,
-          role,
-          admin_title
-        )
-      `)
-      .order('created_at', { ascending: false })
-      .limit(limit);
+          content,
+          created_at,
+          episode_id,
+          is_spoiler,
+          profiles (
+            id,
+            username,
+            avatar_url,
+            frame_id,
+            level,
+            full_name,
+            role,
+            admin_title
+          )
+        `)
+        .order('created_at', { ascending: false })
+        .limit(limit),
+      client
+        .from('social_comments')
+        .select(`
+          id,
+          content,
+          created_at,
+          post_id,
+          profiles!social_comments_user_id_fkey_profiles (
+            id,
+            username,
+            avatar_url,
+            frame_id,
+            level,
+            full_name,
+            role,
+            admin_title
+          )
+        `)
+        .order('created_at', { ascending: false })
+        .limit(limit),
+    ]);
 
-    if (error) {
-      console.warn('[GlobalComments API] Error fetching comments:', error.message);
-      return NextResponse.json({ ok: false, error: error.message, comments: [] });
+    if (mediaRes.error && socialRes.error) {
+      console.warn('[GlobalComments API] Error fetching comments:', mediaRes.error.message);
+      return NextResponse.json({ ok: false, error: mediaRes.error.message, comments: [] });
     }
 
-    const rawList = data || [];
-    const normalized: GlobalCommentItem[] = rawList.map((c: any) => {
+    const mapRow = (c: any, sourceType: 'media' | 'social'): GlobalCommentItem => {
       let rawContent = c.content || '';
       let travelerMeta: { name?: string; avatar?: string } | null = null;
 
-      // Extract <!--traveller:{...}--> if present
       const match = rawContent.match(/<!--traveller:(\{.*?\})-->/);
       if (match) {
         try {
@@ -91,7 +112,8 @@ export async function GET(req: NextRequest) {
         id: c.id,
         content: rawContent,
         created_at: c.created_at,
-        episode_id: c.episode_id || '',
+        episode_id: sourceType === 'social' ? `social:${c.post_id}` : (c.episode_id || ''),
+        source_type: sourceType,
         is_spoiler: !!c.is_spoiler,
         user_name: userName,
         user_avatar: userAvatar,
@@ -102,14 +124,22 @@ export async function GET(req: NextRequest) {
         profile: profile ? {
           id: profile.id,
           username: userName,
+          full_name: profile.full_name,
           avatar_url: userAvatar,
           frame_id: userFrame,
           level: userLevel,
           role: profile.role,
-          admin_title: profile.admin_title
-        } : null
+          admin_title: profile.admin_title,
+        } : null,
       };
-    });
+    };
+
+    const normalized: GlobalCommentItem[] = [
+      ...(mediaRes.data || []).map((c: any) => mapRow(c, 'media')),
+      ...(socialRes.data || []).map((c: any) => mapRow(c, 'social')),
+    ]
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+      .slice(0, limit);
 
     return NextResponse.json({ ok: true, comments: normalized });
   } catch (err: any) {

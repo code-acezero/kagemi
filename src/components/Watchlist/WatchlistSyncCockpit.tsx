@@ -173,247 +173,280 @@ export default function WatchlistSyncCockpit({ onSyncComplete, mediaType = 'anim
 
   return (
     <>
-      {/* COMPACT MINI DROPDOWN TRIGGER */}
+      {/* COMPACT BORDERLESS PILL TRIGGER */}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
             className={cn(
-              "h-9 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-white/20 transition-all text-xs flex items-center gap-2 select-none outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 active:scale-95 shrink-0",
-              isSyncing && "border-white/30"
+              "h-9 px-2.5 sm:px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] transition-colors text-[12.5px] flex items-center gap-1.5 sm:gap-2 select-none outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 active:scale-95 shrink-0 cursor-pointer",
+              isSyncing && "bg-white/[0.14]"
             )}
             title={username ? `AniList: @${username} • ${user ? `User: ${shadowGardenName}` : `Traveller: ${shadowGardenName}`}` : 'Connect AniList'}
           >
-            <div className="w-5 h-5 rounded-md bg-white/10 flex items-center justify-center shrink-0">
-              <PuffedAnilist size={13} className="text-white" />
-            </div>
+            <span className="w-5 h-5 rounded-full bg-white/[0.1] flex items-center justify-center shrink-0">
+              <PuffedAnilist size={12} className="text-white" />
+            </span>
 
-            <div className="flex items-center gap-1.5 text-[11px] font-mono">
-              <span className="text-white font-semibold tracking-tight">
+            <span className="flex items-center gap-1.5 text-[12px] font-sans">
+              <span className="text-white font-semibold tracking-tight whitespace-nowrap max-w-[96px] truncate sm:max-w-none">
                 {username ? `@${username}` : 'AniList Sync'}
               </span>
               
-              <span className="text-zinc-600 font-sans">·</span>
+              <span className="hidden sm:inline text-white/25">·</span>
               
-              <span className="text-zinc-400 font-sans font-medium text-[10px] truncate max-w-[120px] sm:max-w-none">
-                {user ? `User: ${shadowGardenName}` : `Traveller: ${shadowGardenName}`}
+              <span className="hidden sm:inline text-white/50 font-medium text-[11.5px] truncate max-w-[140px] lg:max-w-none">
+                {user ? shadowGardenName : traveller?.name || 'Guest'}
               </span>
 
               {isSyncing && (
-                <Loader2 size={10} className="animate-spin text-white ml-0.5 shrink-0" />
+                <Loader2 size={11} className="animate-spin text-white ml-0.5 shrink-0" />
               )}
-            </div>
+            </span>
 
-            <ChevronDown size={11} className="text-zinc-500 shrink-0 ml-0.5" />
+            <ChevronDown size={12} className="text-white/45 shrink-0" />
           </button>
         </DropdownMenuTrigger>
 
         <DropdownMenuContent
           align="end"
-          className="w-72 bg-[#0c0c0e]/95 backdrop-blur-xl border border-white/10 text-white rounded-2xl p-2 shadow-2xl z-[100] outline-none"
+          sideOffset={8}
+          className="w-[300px] border-0 bg-[#141419]/95 backdrop-blur-2xl text-white rounded-[28px] p-2.5 shadow-[0_28px_72px_rgba(0,0,0,0.78)] z-[100] outline-none font-sans"
         >
-          {/* Header Card with Accurate Status Badge */}
-          <div className="px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/5 mb-1.5">
-            <div className="flex items-center justify-between mb-1.5">
-              <div className="flex items-center gap-1.5">
-                <PuffedAnilist size={14} />
-                <span className="font-bold text-xs text-white">AniList Vault</span>
+          {/* Header Status Card (Borderless Tonal Well) */}
+          <div className="px-4 py-3.5 rounded-[20px] bg-white/[0.045] mb-2">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.08]">
+                  <PuffedAnilist size={15} className="text-white" />
+                </span>
+                <span className="font-semibold text-[15px] leading-tight text-white truncate">
+                  AniList Sync
+                </span>
               </div>
-              
-              {hasToken ? (
-                <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-white bg-white/10 px-2 py-0.5 rounded-full border border-white/10">
-                  2-Way Synced
-                </span>
-              ) : username ? (
-                <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-white bg-white/10 px-2 py-0.5 rounded-full border border-white/10">
-                  Connected
-                </span>
-              ) : (
-                <span className="text-[9px] font-mono uppercase tracking-wider text-zinc-500 bg-white/5 px-2 py-0.5 rounded-full border border-white/10">
-                  Not Linked
-                </span>
-              )}
+
+              <span
+                className={cn(
+                  "shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold leading-none",
+                  hasToken || username
+                    ? "bg-[#f3e6cc]/15 text-[#f3e6cc]"
+                    : "bg-white/[0.07] text-white/50"
+                )}
+              >
+                {hasToken ? '2-Way' : username ? 'Linked' : 'Not linked'}
+              </span>
             </div>
 
-            <div className="space-y-1 text-[11px]">
-              <div className="flex items-center justify-between font-mono">
-                <span className="text-zinc-500 text-[10px]">AniList:</span>
-                <span className="text-white font-semibold">
+            <div className="space-y-1.5 text-[12.5px]">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-white/42">AniList</span>
+                <span className="text-white/90 font-medium truncate">
                   {username ? `@${username}` : 'Not connected'}
                 </span>
               </div>
-              <div className="flex items-center justify-between text-[10px]">
-                <span className="text-zinc-500 font-mono">
-                  {user ? 'Adventurer:' : 'Traveller:'}
-                </span>
-                <span className="text-zinc-200 font-medium">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-white/42">{user ? 'Account' : 'Profile'}</span>
+                <span className="text-white/80 font-medium truncate">
                   {shadowGardenName}
                 </span>
               </div>
-              <div className="flex items-center justify-between text-[10px] pt-0.5">
-                <span className="text-zinc-500 font-mono">Sync Mode:</span>
-                <span className="text-zinc-300 font-mono text-[9.5px]">
-                  {hasToken ? '2-Way Cloud Sync' : username ? (user ? 'Cloud Database Mirror' : 'Local Device Mirror') : 'None'}
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-white/42">Mode</span>
+                <span className="text-white/70 font-medium">
+                  {hasToken ? '2-way cloud' : username ? (user ? 'Cloud mirror' : 'Local mirror') : 'Off'}
                 </span>
               </div>
             </div>
 
             {statusMessage && (
-              <div className="mt-2 pt-2 border-t border-white/5 flex items-center gap-1.5 text-[10px] font-mono text-zinc-300">
-                <Loader2 size={10} className="animate-spin text-white shrink-0" />
+              <div className="mt-3 pt-2.5 border-t border-white/[0.06] flex items-center gap-2 text-[12px] text-white/70">
+                <Loader2 size={12} className="animate-spin text-white shrink-0" />
                 <span className="truncate">{statusMessage}</span>
               </div>
             )}
           </div>
 
           {/* ─── ACTION OPTIONS ─── */}
-          {username ? (
-            <>
-              {/* PRIMARY ACTION: PULL / SYNC LIBRARY */}
-              <DropdownMenuItem
-                onSelect={() => runPull()}
-                onClick={() => runPull()}
-                disabled={isSyncing !== null}
-                className="rounded-xl px-3 py-2 text-xs font-bold cursor-pointer bg-white text-black hover:bg-zinc-200 focus:bg-zinc-200 flex items-center gap-2.5 outline-none mb-1"
-              >
-                <ArrowDownToLine size={14} className="text-black shrink-0" />
-                <div className="flex-1">
-                  <div>Sync Library from @{username}</div>
-                  <div className="text-[10px] text-zinc-700 font-normal">
-                    {user ? 'Import and refresh your cloud library' : 'Import and refresh titles on this device'}
-                  </div>
-                </div>
-              </DropdownMenuItem>
-
-              {/* 2-WAY OAUTH SYNC OPTION */}
-              {hasToken ? (
+          <div className="space-y-1">
+            {username ? (
+              <>
                 <DropdownMenuItem
-                  onSelect={() => runTwoWaySync()}
-                  onClick={() => runTwoWaySync()}
+                  onSelect={() => runPull()}
+                  onClick={() => runPull()}
                   disabled={isSyncing !== null}
-                  className="rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer hover:bg-white/10 focus:bg-white/10 flex items-center gap-2.5 outline-none"
+                  className="rounded-[18px] px-3.5 py-2.5 cursor-pointer bg-white text-[#09090b] hover:bg-white/90 focus:bg-white/90 focus:text-[#09090b] data-[highlighted]:bg-white/90 data-[highlighted]:text-[#09090b] flex items-center gap-3 outline-none transition-colors"
                 >
-                  <PuffedRefresh size={14} className={cn("text-white shrink-0", isSyncing === 'two-way' && "animate-spin")} />
-                  <div className="flex-1">
-                    <div>Two-Way Cloud Sync Now</div>
-                    <div className="text-[10px] text-zinc-400 font-normal">Push and pull progress with AniList</div>
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#09090b]/[0.08]">
+                    <ArrowDownToLine size={15} className="text-[#09090b]" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13.5px] font-semibold leading-tight text-[#09090b] truncate">
+                      Sync @{username}
+                    </div>
+                    <div className="text-[11.5px] leading-snug text-[#09090b]/60 mt-0.5 truncate">
+                      {user ? 'Refresh your cloud library' : 'Refresh titles on this device'}
+                    </div>
                   </div>
                 </DropdownMenuItem>
-              ) : (
+
+                {hasToken ? (
+                  <DropdownMenuItem
+                    onSelect={() => runTwoWaySync()}
+                    onClick={() => runTwoWaySync()}
+                    disabled={isSyncing !== null}
+                    className="rounded-[18px] px-3.5 py-2.5 cursor-pointer text-white hover:bg-white/[0.08] focus:bg-white/[0.08] focus:text-white data-[highlighted]:bg-white/[0.08] data-[highlighted]:text-white flex items-center gap-3 outline-none transition-colors"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.07]">
+                      <PuffedRefresh size={14} className={cn("text-white/85", isSyncing === 'two-way' && "animate-spin")} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13.5px] font-semibold leading-tight">2-way sync now</div>
+                      <div className="text-[11.5px] leading-snug text-white/45 mt-0.5">
+                        Push &amp; pull progress
+                      </div>
+                    </div>
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem
+                    onSelect={handleOAuthConnect}
+                    onClick={handleOAuthConnect}
+                    className="rounded-[18px] px-3.5 py-2.5 cursor-pointer text-white hover:bg-white/[0.08] focus:bg-white/[0.08] focus:text-white data-[highlighted]:bg-white/[0.08] data-[highlighted]:text-white flex items-center gap-3 outline-none transition-colors"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.07]">
+                      <Link2 size={14} className="text-white/75" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13.5px] font-semibold leading-tight">Enable 2-way sync</div>
+                      <div className="text-[11.5px] leading-snug text-white/45 mt-0.5">
+                        Sign in with AniList OAuth
+                      </div>
+                    </div>
+                  </DropdownMenuItem>
+                )}
+
+                <DropdownMenuItem
+                  onSelect={() => setIsModalOpen(true)}
+                  onClick={() => setIsModalOpen(true)}
+                  className="rounded-[18px] px-3.5 py-2.5 cursor-pointer text-white hover:bg-white/[0.08] focus:bg-white/[0.08] focus:text-white data-[highlighted]:bg-white/[0.08] data-[highlighted]:text-white flex items-center gap-3 outline-none transition-colors"
+                >
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.07]">
+                    <AtSign size={14} className="text-white/75" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13.5px] font-semibold leading-tight">Change username</div>
+                    <div className="text-[11.5px] leading-snug text-white/45 mt-0.5">
+                      Switch linked profile
+                    </div>
+                  </div>
+                </DropdownMenuItem>
+
+                <DropdownMenuSeparator className="bg-white/[0.06] my-1.5 mx-2" />
+
+                <DropdownMenuItem
+                  onSelect={() => router.push('/settings?tab=integrations')}
+                  onClick={() => router.push('/settings?tab=integrations')}
+                  className="rounded-[16px] px-3.5 py-2 text-[13px] font-medium cursor-pointer text-white/80 hover:bg-white/[0.08] focus:bg-white/[0.08] focus:text-white data-[highlighted]:bg-white/[0.08] data-[highlighted]:text-white flex items-center gap-2.5 outline-none transition-colors"
+                >
+                  <Settings size={14} className="text-white/50 shrink-0" />
+                  <span>Integration settings</span>
+                </DropdownMenuItem>
+
+                <DropdownMenuItem
+                  onSelect={handleUnbind}
+                  onClick={handleUnbind}
+                  className="rounded-[16px] px-3.5 py-2 text-[13px] font-medium cursor-pointer text-[#f87171] hover:bg-[#b91c1c]/15 focus:bg-[#b91c1c]/15 focus:text-[#fca5a5] data-[highlighted]:bg-[#b91c1c]/15 data-[highlighted]:text-[#fca5a5] flex items-center gap-2.5 outline-none transition-colors"
+                >
+                  <LogOut size={14} className="shrink-0" />
+                  <span>Disconnect AniList</span>
+                </DropdownMenuItem>
+              </>
+            ) : (
+              <>
+                <DropdownMenuItem
+                  onSelect={() => setIsModalOpen(true)}
+                  onClick={() => setIsModalOpen(true)}
+                  className="rounded-[18px] px-3.5 py-2.5 cursor-pointer bg-white text-[#09090b] hover:bg-white/90 focus:bg-white/90 focus:text-[#09090b] data-[highlighted]:bg-white/90 data-[highlighted]:text-[#09090b] flex items-center gap-3 outline-none transition-colors"
+                >
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#09090b]/[0.08]">
+                    <AtSign size={15} className="text-[#09090b]" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13.5px] font-semibold leading-tight text-[#09090b]">
+                      Connect username
+                    </div>
+                    <div className="text-[11.5px] leading-snug text-[#09090b]/60 mt-0.5">
+                      Mirror your AniList library
+                    </div>
+                  </div>
+                </DropdownMenuItem>
+
                 <DropdownMenuItem
                   onSelect={handleOAuthConnect}
                   onClick={handleOAuthConnect}
-                  className="rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer hover:bg-white/10 focus:bg-white/10 flex items-center gap-2.5 outline-none"
+                  className="rounded-[18px] px-3.5 py-2.5 cursor-pointer text-white hover:bg-white/[0.08] focus:bg-white/[0.08] focus:text-white data-[highlighted]:bg-white/[0.08] data-[highlighted]:text-white flex items-center gap-3 outline-none transition-colors"
                 >
-                  <Link2 size={14} className="text-zinc-400 shrink-0" />
-                  <div className="flex-1">
-                    <div>Enable 2-Way Sync (OAuth)</div>
-                    <div className="text-[10px] text-zinc-500 font-normal">Authorize to push progress back to AniList</div>
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.07]">
+                    <Link2 size={14} className="text-white/75" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13.5px] font-semibold leading-tight">
+                      Authorize AniList
+                    </div>
+                    <div className="text-[11.5px] leading-snug text-white/45 mt-0.5">
+                      Enable 2-way cloud sync
+                    </div>
                   </div>
                 </DropdownMenuItem>
-              )}
-
-              {/* SWITCH / CHANGE TARGET USERNAME */}
-              <DropdownMenuItem
-                onSelect={() => setIsModalOpen(true)}
-                onClick={() => setIsModalOpen(true)}
-                className="rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer hover:bg-white/10 focus:bg-white/10 flex items-center gap-2.5 outline-none"
-              >
-                <AtSign size={14} className="text-zinc-400 shrink-0" />
-                <div className="flex-1">
-                  <div>Change Target Username...</div>
-                  <div className="text-[10px] text-zinc-500 font-normal">Switch linked AniList profile</div>
-                </div>
-              </DropdownMenuItem>
-
-              <DropdownMenuSeparator className="bg-white/10 my-1" />
-
-              {/* SETTINGS */}
-              <DropdownMenuItem
-                onSelect={() => router.push('/settings?tab=integrations')}
-                onClick={() => router.push('/settings?tab=integrations')}
-                className="rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer hover:bg-white/10 focus:bg-white/10 flex items-center gap-2.5 outline-none"
-              >
-                <Settings size={14} className="text-zinc-400 shrink-0" />
-                <span>Integration Settings</span>
-              </DropdownMenuItem>
-
-              {/* UNLINK / DISCONNECT */}
-              <DropdownMenuItem
-                onSelect={handleUnbind}
-                onClick={handleUnbind}
-                className="rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer text-red-400 hover:text-red-300 hover:bg-red-500/10 focus:bg-red-500/10 flex items-center gap-2.5 outline-none"
-              >
-                <LogOut size={14} className="text-red-400 shrink-0" />
-                <span>Disconnect AniList</span>
-              </DropdownMenuItem>
-            </>
-          ) : (
-            <>
-              {/* CONNECT FLOW WHEN NOT YET LINKED */}
-              <DropdownMenuItem
-                onSelect={() => setIsModalOpen(true)}
-                onClick={() => setIsModalOpen(true)}
-                className="rounded-xl px-3 py-2 text-xs font-bold cursor-pointer bg-white text-black hover:bg-zinc-200 focus:bg-zinc-200 flex items-center gap-2.5 outline-none mb-1"
-              >
-                <AtSign size={14} className="text-black shrink-0" />
-                <div className="flex-1">
-                  <div>Connect AniList Username</div>
-                  <div className="text-[10px] text-zinc-700 font-normal">Enter your username to mirror your library</div>
-                </div>
-              </DropdownMenuItem>
-
-              <DropdownMenuItem
-                onSelect={handleOAuthConnect}
-                onClick={handleOAuthConnect}
-                className="rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer hover:bg-white/10 focus:bg-white/10 flex items-center gap-2.5 outline-none"
-              >
-                <Link2 size={14} className="text-zinc-400 shrink-0" />
-                <div className="flex-1">
-                  <div>Authorize AniList Account</div>
-                  <div className="text-[10px] text-zinc-500 font-normal">Sign in with AniList for 2-way cloud syncing</div>
-                </div>
-              </DropdownMenuItem>
-            </>
-          )}
+              </>
+            )}
+          </div>
         </DropdownMenuContent>
       </DropdownMenu>
 
       {/* SYNC / BIND CONFIG MODAL */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="sm:max-w-md bg-[#0a0a0c] border border-white/10 text-white rounded-2xl p-6 shadow-2xl outline-none">
-          <DialogTitle className="text-base font-bold flex items-center gap-2">
-            <PuffedAnilist size={18} />
-            <span>AniList Vault Configuration</span>
+        <DialogContent className="sm:max-w-md border-0 bg-[#111116]/98 backdrop-blur-2xl text-white rounded-[32px] p-7 shadow-[0_32px_90px_rgba(0,0,0,0.8)] outline-none font-sans">
+          <DialogTitle className="text-[20px] font-semibold flex items-center gap-2.5 leading-tight">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.08]">
+              <PuffedAnilist size={17} />
+            </span>
+            <span>AniList Sync</span>
           </DialogTitle>
 
-          <div className="space-y-4 mt-3 text-xs">
+          <div className="space-y-4 mt-2">
             {/* 1. STATUS SUMMARY */}
-            <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-zinc-400 font-mono text-[10px] uppercase tracking-wider">Connection Status</span>
-                <span className="text-[10px] font-mono font-bold text-white bg-white/10 px-2 py-0.5 rounded-full border border-white/10">
-                  {hasToken ? '2-Way Synced' : username ? 'Connected (Mirror Active)' : 'Not Connected'}
+            <div className="p-4 rounded-[22px] bg-white/[0.045] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-white/50 text-[12.5px] font-medium">Connection</span>
+                <span
+                  className={cn(
+                    "text-[11.5px] font-semibold px-2.5 py-1 rounded-full leading-none",
+                    hasToken || username
+                      ? "bg-[#f3e6cc]/15 text-[#f3e6cc]"
+                      : "bg-white/[0.08] text-white/60"
+                  )}
+                >
+                  {hasToken ? '2-Way Synced' : username ? 'Linked' : 'Not linked'}
                 </span>
               </div>
-              <p className="text-[11px] text-zinc-300 leading-relaxed">
-                {user 
-                  ? 'Your watchlist and readlist are securely stored in your personal Supabase database and sync seamlessly with AniList.'
-                  : 'You are browsing as a Local Traveller. Your AniList titles will be stored safely on this device.'}
+              <p className="text-[13px] text-white/55 leading-relaxed">
+                {user
+                  ? 'Your library stays stored in your Kagemi account and mirrors cleanly with AniList.'
+                  : 'Browsing as guest. AniList titles will be saved locally on this device.'}
               </p>
             </div>
 
             {/* 2. USERNAME INPUT & SYNC */}
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block font-mono">
-                AniList Username
+            <div className="space-y-2">
+              <label className="text-[12.5px] font-medium text-white/60 block pl-1">
+                AniList username
               </label>
               <div className="flex gap-2">
                 <Input
                   value={tempUsername}
                   onChange={(e) => setTempUsername(e.target.value)}
                   placeholder="e.g. codeacezero"
-                  className="h-9 bg-white/5 border-white/10 text-xs text-white rounded-xl focus:border-white/30 font-mono outline-none focus:outline-none focus:ring-0"
+                  className="h-11 bg-white/[0.06] border-0 text-[14px] text-white placeholder:text-white/35 rounded-full px-4 outline-none focus:bg-white/[0.1] focus-visible:ring-0"
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       runPull(tempUsername);
@@ -424,42 +457,44 @@ export default function WatchlistSyncCockpit({ onSyncComplete, mediaType = 'anim
                   type="button"
                   onClick={() => runPull(tempUsername)}
                   disabled={isSyncing !== null || !tempUsername.trim()}
-                  className="h-9 px-4 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-bold shrink-0 outline-none focus:outline-none focus:ring-0"
+                  className="h-11 px-5 rounded-full bg-white text-[#09090b] hover:bg-white/90 text-[13.5px] font-semibold shrink-0 outline-none focus:outline-none focus:ring-0 cursor-pointer"
                 >
-                  {isSyncing ? <Loader2 size={12} className="animate-spin" /> : 'Save & Sync'}
+                  {isSyncing ? <Loader2 size={14} className="animate-spin" /> : 'Sync'}
                 </Button>
               </div>
             </div>
 
             {/* 3. OAUTH UPGRADE CALLOUT */}
             {!hasToken && (
-              <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5 flex items-center justify-between gap-3">
-                <div className="text-[11px] text-zinc-400">
-                  <span className="text-white font-semibold">Want 2-Way Sync?</span>
-                  <p className="text-[10px] text-zinc-500 mt-0.5">Authorize AniList OAuth to push progress automatically.</p>
+              <div className="p-4 rounded-[22px] bg-white/[0.035] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="text-[13.5px] text-white font-semibold">2-way cloud sync</span>
+                  <p className="text-[12px] text-white/45 mt-0.5 leading-snug">
+                    Authorize OAuth to push progress automatically.
+                  </p>
                 </div>
                 <Button
                   type="button"
                   onClick={handleOAuthConnect}
-                  className="h-8 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs shrink-0 outline-none focus:outline-none focus:ring-0"
+                  className="h-9 px-4 rounded-full bg-white/[0.09] hover:bg-white/[0.15] text-white font-semibold text-[12.5px] shrink-0 outline-none focus:outline-none focus:ring-0 cursor-pointer"
                 >
-                  <Link2 size={11} className="mr-1" />
+                  <Link2 size={12} className="mr-1.5" />
                   Authorize
                 </Button>
               </div>
             )}
 
             {/* 4. SETTINGS REDIRECT & CLOSE */}
-            <div className="pt-2 border-t border-white/5 flex items-center justify-between text-[11px]">
+            <div className="pt-2 flex items-center justify-between text-[13px]">
               <button
                 type="button"
                 onClick={() => {
                   setIsModalOpen(false);
                   router.push('/settings?tab=integrations');
                 }}
-                className="text-zinc-400 hover:text-white transition-colors flex items-center gap-1 font-mono text-[10px] outline-none focus:outline-none"
+                className="text-white/50 hover:text-white transition-colors flex items-center gap-1 font-medium outline-none cursor-pointer"
               >
-                <span>Integration Hub</span>
+                <span>Integration settings</span>
                 <span>↗</span>
               </button>
 
@@ -467,7 +502,7 @@ export default function WatchlistSyncCockpit({ onSyncComplete, mediaType = 'anim
                 type="button"
                 variant="ghost"
                 onClick={() => setIsModalOpen(false)}
-                className="h-8 px-3 rounded-xl text-zinc-400 hover:text-white text-xs outline-none focus:outline-none focus:ring-0"
+                className="h-9 px-4 rounded-full text-white/55 hover:text-white hover:bg-white/[0.07] text-[13px] font-medium outline-none focus:outline-none focus:ring-0 cursor-pointer"
               >
                 Close
               </Button>

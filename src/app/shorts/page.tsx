@@ -1,613 +1,740 @@
-"use client";
+'use client';
 
-import React, { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  Play, Flame, Search, Film, 
-  LockOpen, RefreshCw, Bookmark,
-  ArrowUpDown, X, Check, Trash2,
-  Trophy, Languages, Crown, Moon
-} from 'lucide-react';
-import { ShortDramaItem, ShortsCategoryTab } from '@/lib/shorts/types';
-import { CURATED_HINDI_DRAMAS, CURATED_ENGLISH_DRAMAS } from '@/lib/shorts/curated';
-import ShortDramaCard from '@/components/Shorts/ShortDramaCard';
-import ShortsHeroCarousel from '@/components/Shorts/ShortsHeroCarousel';
-import ShortsShelf from '@/components/Shorts/ShortsShelf';
-import ShortsCategoryBar, { ShortsNavTab } from '@/components/Shorts/ShortsCategoryBar';
+import KagemiIcon from '@/components/UIx/KagemiIcons';
+import StandardHeroSlider from '@/components/Home/v2/StandardHeroSlider';
+import HomeContinueRow from '@/components/Home/v2/HomeContinueRow';
+import HomeTopTenRow from '@/components/Home/v2/HomeTopTenRow';
+import HomeShelfRow from '@/components/Home/v2/HomeShelfRow';
+import ExploreCard from '@/components/Explore/ExploreCard';
+import Footer from '@/components/Anime/Footer';
+import { CURATED_ENGLISH_DRAMAS, CURATED_HINDI_DRAMAS } from '@/lib/shorts/curated';
+import { isAiDrama, SHORTS_FILTER_AI_KEY } from '@/lib/shorts/aiFilter';
+import type { ExploreItem, ExploreResponse } from '@/lib/exploreEngine';
+import { playGummyTap } from '@/lib/audioManager';
 import { cn } from '@/lib/utils';
+import '../explore/explore-nholm.css';
 
-// Helper to convert curated detail items into ShortDramaItem
-const toItem = (d: any): ShortDramaItem => ({
-  id: d.id,
-  source: d.source,
-  title: d.title,
-  originalTitle: d.originalTitle,
-  cover: d.cover,
-  banner: d.banner,
-  description: d.description,
-  totalEpisodes: d.totalEpisodes,
-  language: d.language,
-  tags: d.tags,
-  views: d.views,
-  rating: d.rating,
-  releaseYear: d.releaseYear,
-  status: d.status,
-  isUnlocked: d.isUnlocked,
-  firstEpisodeStream: d.episodes?.[0]?.streamUrl
-});
+const SHORT_GENRES = [
+  'Romance',
+  'Revenge',
+  'Billionaire',
+  'Drama',
+  'Fantasy',
+  'Thriller',
+  'Hindi',
+  'Full Season',
+];
 
-function ShortsDiscoveryContent() {
-  const searchParams = useSearchParams();
-  const urlQuery = searchParams ? (searchParams.get('search') || searchParams.get('q') || '') : '';
-  const [activeTab, setActiveTab] = useState<ShortsNavTab>('trending');
-  const [dramas, setDramas] = useState<ShortDramaItem[]>([]);
-  const [page, setPage] = useState<number>(1);
-  const [hasMore, setHasMore] = useState<boolean>(true);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState<string>(urlQuery);
-  const [isSearching, setIsSearching] = useState<boolean>(false);
-  const [sortBy, setSortBy] = useState<'popular' | 'rating' | 'episodes'>('popular');
+function isVerifiedPlayable(id: string): boolean {
+  // Exclude broken/SPA-only/localhost-403 sources so every card on /shorts plays cleanly
+  return (
+    !id.startsWith('hep_') &&
+    !id.startsWith('narto_') &&
+    !id.startsWith('dd_') &&
+    !id.startsWith('dm_')
+  );
+}
 
-  // Sync URL search query if provided from top nav
+function hasRealPoster(it: ExploreItem): boolean {
+  return Boolean(it.poster && !it.poster.includes('no-poster.png'));
+}
+
+const SHORT_SORT_OPTIONS: {
+  id: string;
+  label: string;
+  icon: 'flame' | 'star' | 'clock' | 'sort-az';
+}[] = [
+  { id: 'trending', label: 'Trending', icon: 'flame' },
+  { id: 'score', label: 'Top Rated', icon: 'star' },
+  { id: 'newest', label: 'Latest', icon: 'clock' },
+  { id: 'title', label: 'Name A–Z', icon: 'sort-az' },
+];
+
+function normalizeTitleKey(raw: string): string {
+  return (raw || '')
+    .toLowerCase()
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function rawShortToExplore(d: any, forceHindi = false): ExploreItem & { isAi?: boolean } {
+  const id = String(d.id || '');
+  const score =
+    typeof d.rating === 'number' && d.rating > 0
+      ? d.rating > 10
+        ? Number((d.rating / 10).toFixed(1))
+        : Number(d.rating.toFixed(1))
+      : undefined;
+  const lang = String(d.language || '').toLowerCase();
+  const isHindi = forceHindi || lang.includes('hi') || /hindi/i.test(String(d.title || ''));
+  return {
+    id,
+    key: `shorts:${id}`,
+    realm: 'shorts',
+    title: String(d.title || 'Untitled').trim(),
+    poster: String(d.cover || d.poster || '/images/no-poster.png'),
+    backdrop: d.banner || undefined,
+    overview: d.description || undefined,
+    href: `/shorts/watch?id=${encodeURIComponent(id)}&ep=1`,
+    format: 'SHORT',
+    year: Number(d.releaseYear || 0) || undefined,
+    score,
+    genres: Array.isArray(d.tags) ? d.tags.slice(0, 4) : [],
+    episodeCount: Number(d.totalEpisodes || 0) || undefined,
+    totalEpisodes: Number(d.totalEpisodes || 0) || undefined,
+    isHindi,
+    isAi: isAiDrama(d),
+  };
+}
+
+function dedupeShorts(list: ExploreItem[]): ExploreItem[] {
+  const seenId = new Set<string>();
+  const seenTitle = new Set<string>();
+  const out: ExploreItem[] = [];
+  for (const it of list) {
+    if (!it || !it.id || !it.poster) continue;
+    const tk = normalizeTitleKey(it.title);
+    if (!tk) continue;
+    if (seenId.has(it.key) || seenTitle.has(tk)) continue;
+    seenId.add(it.key);
+    seenTitle.add(tk);
+    out.push(it);
+  }
+  return out;
+}
+
+function useGridColumns() {
+  const [cols, setCols] = useState(5);
   useEffect(() => {
-    if (urlQuery && urlQuery !== searchQuery) {
-      setSearchQuery(urlQuery);
-    }
-  }, [urlQuery]);
+    const calc = () => {
+      const w = window.innerWidth;
+      if (w >= 1536) return 6;
+      if (w >= 1024) return 5;
+      if (w >= 768) return 4;
+      if (w >= 640) return 3;
+      return 2;
+    };
+    const update = () => setCols(calc());
+    update();
+    window.addEventListener('resize', update, { passive: true });
+    return () => window.removeEventListener('resize', update);
+  }, []);
+  return cols;
+}
 
-  // Watchlist state (saved in localStorage)
+function ShortsContent() {
+  const colCount = useGridColumns();
+  const [items, setItems] = useState<ExploreItem[]>([]);
+  const [newUpdates, setNewUpdates] = useState<ExploreItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
+  const [sort, setSort] = useState('trending');
+  const [genreModalOpen, setGenreModalOpen] = useState(false);
+  const [filterAiDrama, setFilterAiDrama] = useState(false);
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const [showTopBtn, setShowTopBtn] = useState(false);
+  const sortRef = useRef<HTMLDivElement>(null);
 
-  // Load Watchlist from localStorage
   useEffect(() => {
+    setMounted(true);
+    const syncFilter = () => {
+      try {
+        setFilterAiDrama(localStorage.getItem(SHORTS_FILTER_AI_KEY) === '1');
+      } catch {}
+    };
     try {
       const stored = localStorage.getItem('yt_shorts_watchlist');
       if (stored) {
         const arr = JSON.parse(stored);
-        if (Array.isArray(arr)) {
-          setSavedIds(new Set(arr));
-        }
+        if (Array.isArray(arr)) setSavedIds(new Set(arr));
       }
-    } catch (e) {
-      console.warn('Failed to parse yt_shorts_watchlist', e);
-    }
+      syncFilter();
+    } catch {}
+    window.addEventListener('storage', syncFilter);
+    window.addEventListener('kagemi-shorts-filter-ai-changed', syncFilter);
+    const onScroll = () => setShowTopBtn(window.scrollY > 300);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('storage', syncFilter);
+      window.removeEventListener('kagemi-shorts-filter-ai-changed', syncFilter);
+    };
   }, []);
 
-  // Toggle Save handler
-  const handleToggleSave = useCallback((id: string, e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-
-    setSavedIds(prev => {
-      const next = new Set(prev);
-      const willSave = !next.has(id);
-      if (willSave) {
-        next.add(id);
-        showToast('Saved to Watchlist');
-      } else {
-        next.delete(id);
-        showToast('Removed from Watchlist');
-      }
-      try {
-        localStorage.setItem('yt_shorts_watchlist', JSON.stringify(Array.from(next)));
-      } catch (err) {
-        console.warn('Failed to save watchlist to localStorage', err);
-      }
-      return next;
-    });
-  }, []);
-
-  // Clear all saved items
-  const handleClearSaved = () => {
-    setSavedIds(new Set());
-    try {
-      localStorage.removeItem('yt_shorts_watchlist');
-    } catch (err) {
-      console.warn('Failed to remove watchlist from localStorage', err);
-    }
-    showToast('Watchlist cleared');
-  };
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(prev => prev === msg ? null : prev);
-    }, 2400);
-  };
-
-  // Pre-compiled curated lists for fast rendering
-  const curatedHindi = useMemo(() => CURATED_HINDI_DRAMAS.map(toItem), []);
-  const curatedEnglish = useMemo(() => CURATED_ENGLISH_DRAMAS.map(toItem), []);
-  const allCurated = useMemo(() => [...curatedEnglish, ...curatedHindi], [curatedEnglish, curatedHindi]);
-
-  // Featured Hero Blockbusters - derives dynamically from loaded feed with curated fallback
-  const heroItems = useMemo(() => {
-    if (dramas.length >= 4) {
-      return dramas.slice(0, 4);
-    }
-    const combined = [...dramas, ...curatedEnglish, ...curatedHindi];
-    const seen = new Set<string>();
-    return combined.filter(item => {
-      if (!item || seen.has(item.id)) return false;
-      seen.add(item.id);
-      return true;
-    }).slice(0, 4);
-  }, [dramas, curatedEnglish, curatedHindi]);
-
-  // Curated Shelf collections - Top 10 Leaderboard from live feed + verified curated hits
-  const top10Leaderboard = useMemo(() => {
-    if (dramas.length >= 10) {
-      return dramas.slice(0, 10);
-    }
-    const list = [...dramas, ...curatedEnglish, ...curatedHindi].filter(Boolean);
-
-    // Deduplicate by ID
-    const seen = new Set<string>();
-    return list.filter(item => {
-      if (seen.has(item.id)) return false;
-      seen.add(item.id);
-      return true;
-    }).slice(0, 10);
-  }, [dramas, curatedEnglish, curatedHindi]);
-
-  const ceoCollection = useMemo(() => {
-    return allCurated.filter(d => 
-      d.tags.some(t => {
-        const lower = t.toLowerCase();
-        return lower.includes('ceo') || lower.includes('billionaire') || lower.includes('revenge');
-      })
-    );
-  }, [allCurated]);
-
-  const werewolfCollection = useMemo(() => {
-    return allCurated.filter(d => 
-      d.tags.some(t => {
-        const lower = t.toLowerCase();
-        return lower.includes('werewolf') || lower.includes('alpha') || lower.includes('supernatural');
-      })
-    );
-  }, [allCurated]);
-
-  // Fetch feed by category tab
-  const fetchFeed = useCallback(async (tab: ShortsCategoryTab, pageNum: number, append: boolean = false) => {
-    try {
-      if (pageNum === 1) setIsLoading(true);
-      else setIsLoadingMore(true);
-
-      const res = await fetch(`/api/shorts/feed?category=${tab}&page=${pageNum}`);
-      const data = await res.json();
-
-      const items = Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : []);
-      if (items.length > 0 || data.success) {
-        if (append) {
-          setDramas(prev => {
-            const seen = new Set(prev.map(d => d.id));
-            const newItems = items.filter((d: ShortDramaItem) => !seen.has(d.id));
-            return [...prev, ...newItems];
-          });
-        } else {
-          setDramas(items);
-        }
-        setHasMore(data.hasMore ?? (items.length >= 10));
-        setPage(pageNum);
-      }
-    } catch (err) {
-      console.error('Failed to load shorts feed:', err);
-    } finally {
-      setIsLoading(false);
-      setIsLoadingMore(false);
-    }
-  }, []);
-
-  // Fetch on category tab change
+  // Fetch deep multi-page live catalog from all unlocked APIs:
+  // /api/shorts/feed (trending + unlocked_67k across 13 MacCMS providers) + /api/shorts/aggregators (DramaFren + Dailymotion)
   useEffect(() => {
-    if (searchQuery.trim() || activeTab === 'saved') return;
-    fetchFeed(activeTab as ShortsCategoryTab, 1, false);
-  }, [activeTab, fetchFeed, searchQuery]);
+    let active = true;
+    setLoading(true);
 
-  // Search handler with instant local match + debounced API query
+    const fetchJsonItems = (url: string) =>
+      fetch(url)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          const rows = Array.isArray(j?.dramas)
+            ? j.dramas
+            : Array.isArray(j?.items)
+              ? j.items
+              : Array.isArray(j?.data)
+                ? j.data
+                : [];
+          return rows.map((d: any) => rawShortToExplore(d));
+        })
+        .catch(() => [] as ExploreItem[]);
+
+    Promise.allSettled([
+      fetchJsonItems('/api/shorts/feed?tab=trending&page=1'),
+      fetchJsonItems('/api/shorts/feed?tab=unlocked_67k&page=1'),
+      fetchJsonItems('/api/shorts/aggregators?source=all&page=1'),
+    ])
+      .then(([trendRes, unlockedRes, aggRes]) => {
+        if (!active) return;
+        const trend = trendRes.status === 'fulfilled' ? trendRes.value : [];
+        const unlocked = unlockedRes.status === 'fulfilled' ? unlockedRes.value : [];
+        const agg = aggRes.status === 'fulfilled' ? aggRes.value : [];
+        const curated = [
+          ...CURATED_HINDI_DRAMAS.map((d) => rawShortToExplore(d, true)),
+          ...CURATED_ENGLISH_DRAMAS.map((d) => rawShortToExplore(d, false)),
+        ];
+
+        // Prioritize verified playable streams ahead of catalog-only links
+        const all = dedupeShorts([...trend, ...unlocked, ...agg, ...curated]);
+        const playable = all.filter((it) => isVerifiedPlayable(it.id));
+        const catalogOnly = all.filter((it) => !isVerifiedPlayable(it.id));
+
+        setNewUpdates(
+          dedupeShorts(
+            playable.filter(
+              (it) =>
+                hasRealPoster(it) &&
+                (it.id.startsWith('modu_') ||
+                  it.id.startsWith('wujin_') ||
+                  it.id.startsWith('subo_') ||
+                  it.id.startsWith('lzi_') ||
+                  it.id.startsWith('bfzy_') ||
+                  it.id.startsWith('ikun_') ||
+                  it.id.startsWith('ffzy_') ||
+                  it.id.startsWith('df_'))
+            )
+          )
+        );
+        setItems([...playable, ...catalogOnly]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   useEffect(() => {
-    if (!searchQuery.trim()) return;
-
-    const q = searchQuery.trim().toLowerCase();
-    // Instant local match on all curated items
-    const localMatches = allCurated.filter(d =>
-      d.title.toLowerCase().includes(q) ||
-      d.description.toLowerCase().includes(q) ||
-      d.tags.some(t => t.toLowerCase().includes(q))
-    );
-    if (localMatches.length > 0) {
-      setDramas(localMatches);
-    }
-
-    const timer = setTimeout(async () => {
-      setIsSearching(true);
-      try {
-        const res = await fetch(`/api/shorts/search?q=${encodeURIComponent(searchQuery.trim())}`);
-        const data = await res.json();
-        const items = Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : []);
-        if (items.length > 0 || data.success) {
-          // Merge local matches with API items, deduplicating
-          const seen = new Set<string>();
-          const combined = [...localMatches, ...items].filter(item => {
-            if (seen.has(item.id)) return false;
-            seen.add(item.id);
-            return true;
-          });
-          setDramas(combined);
-          setHasMore(false);
-        }
-      } catch (err) {
-        console.error('Search failed:', err);
-      } finally {
-        setIsSearching(false);
+    if (!sortMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (sortRef.current && !sortRef.current.contains(e.target as Node)) {
+        setSortMenuOpen(false);
       }
-    }, 250);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSortMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [sortMenuOpen]);
 
-    return () => clearTimeout(timer);
-  }, [searchQuery, allCurated]);
+  const visibleItems = useMemo(() => {
+    if (!filterAiDrama) return items;
+    return items.filter((it: any) => !it.isAi && !isAiDrama(it));
+  }, [items, filterAiDrama]);
 
-  // Filtered/Sorted Dramas for Grid Display
-  const displayedGridDramas = useMemo(() => {
-    let list = [...dramas];
+  const visibleUpdates = useMemo(() => {
+    if (!filterAiDrama) return newUpdates;
+    return newUpdates.filter((it: any) => !it.isAi && !isAiDrama(it));
+  }, [newUpdates, filterAiDrama]);
 
-    if (!searchQuery.trim() && activeTab === 'saved') {
-      list = [...allCurated, ...dramas].filter(d => savedIds.has(d.id));
-      // Deduplicate
-      const seen = new Set<string>();
-      list = list.filter(d => {
-        if (seen.has(d.id)) return false;
-        seen.add(d.id);
-        return true;
+  // Non-overlapping partitioned shelves: every single card appears once across all top shelves
+  const {
+    spotlightItems,
+    updatesShelf,
+    fullSeasonsShelf,
+    topTenItems,
+    trendingShelf,
+    hindiItems,
+    romanceItems,
+    browsePool,
+  } = useMemo(() => {
+    const used = new Set<string>();
+    const take = (pool: ExploreItem[], max: number) => {
+      const picked: ExploreItem[] = [];
+      for (const it of pool) {
+        if (picked.length >= max) break;
+        if (used.has(it.key)) continue;
+        used.add(it.key);
+        picked.push(it);
+      }
+      return picked;
+    };
+
+    const playableItems = visibleItems.filter((it) => isVerifiedPlayable(it.id));
+    // Prefer real artwork for headline shelves so fallback posters never dominate the feed
+    const visualPlayable = playableItems.filter(hasRealPoster);
+    const orderedPlayable = visualPlayable.length >= 12 ? visualPlayable : playableItems;
+
+    const spotPool = take(
+      orderedPlayable.filter((it) => Boolean(it.backdrop || it.poster)),
+      6
+    );
+    const updatesPool = take(
+      visibleUpdates.filter(hasRealPoster).length > 0
+        ? visibleUpdates.filter(hasRealPoster)
+        : orderedPlayable,
+      12
+    );
+    const fullSeasonsPool = take(
+      orderedPlayable.filter((it) => (it.totalEpisodes || 0) >= 15 || it.id.startsWith('df_')),
+      12
+    );
+    const trendingPool = take(orderedPlayable, 12);
+    const topPool = take(orderedPlayable, 10);
+    const hiPool = take(
+      orderedPlayable.filter((it) => it.isHindi || it.genres.some((g) => /hindi/i.test(g))),
+      12
+    );
+    const romPool = take(
+      orderedPlayable.filter((it) =>
+        it.genres.some((g) => /romance|revenge|billionaire|drama/i.test(g))
+      ),
+      12
+    );
+    const remaining = visibleItems.filter((it) => !used.has(it.key) && hasRealPoster(it));
+
+    return {
+      spotlightItems: spotPool.map((item) => ({ item, rel: 1, reason: 'Unlocked short' })),
+      updatesShelf: updatesPool,
+      fullSeasonsShelf: fullSeasonsPool,
+      trendingShelf: trendingPool,
+      topTenItems: topPool.map((item) => ({ item, rel: 1, reason: 'Top short' })),
+      hindiItems: hiPool,
+      romanceItems: romPool,
+      browsePool: remaining.length >= colCount ? remaining : visibleItems,
+    };
+  }, [visibleItems, visibleUpdates, colCount]);
+
+  const savedItems = useMemo(
+    () => visibleItems.filter((it) => savedIds.has(it.id)),
+    [visibleItems, savedIds]
+  );
+
+  const filteredGrid = useMemo(() => {
+    let list = selectedGenres.length > 0 ? [...visibleItems] : [...browsePool];
+    if (selectedGenres.length > 0) {
+      list = list.filter((it) => {
+        if (selectedGenres.includes('Hindi') && it.isHindi) return true;
+        return selectedGenres.some((sg) =>
+          it.genres.some((g) => g.toLowerCase().includes(sg.toLowerCase()))
+        );
       });
     }
+    if (sort === 'score') list.sort((a, b) => (b.score || 0) - (a.score || 0));
+    else if (sort === 'title') list.sort((a, b) => a.title.localeCompare(b.title));
+    else if (sort === 'newest') list.sort((a, b) => (b.year || 0) - (a.year || 0));
 
-    if (sortBy === 'rating') {
-      list.sort((a, b) => parseFloat(b.rating || '0') - parseFloat(a.rating || '0'));
-    } else if (sortBy === 'episodes') {
-      list.sort((a, b) => b.totalEpisodes - a.totalEpisodes);
-    }
-
-    return list;
-  }, [dramas, activeTab, savedIds, allCurated, sortBy, searchQuery]);
+    const capped = list.slice(0, colCount * 4);
+    if (capped.length <= colCount) return capped;
+    const rem = capped.length % colCount;
+    return rem === 0 ? capped : capped.slice(0, capped.length - rem);
+  }, [visibleItems, browsePool, selectedGenres, sort, colCount]);
 
   return (
-    <div className="min-h-screen bg-[#0f0f0f] text-[#f1f1f1] pb-32 pt-1 sm:pt-2 px-2 sm:px-4 w-full selection:bg-[#ff0000] selection:text-white">
-      
-      {/* ============================================================== */}
-      {/* 1. YOUTUBE STICKY CATEGORY PILLS BAR */}
-      {/* ============================================================== */}
-      <ShortsCategoryBar
-        activeTab={activeTab}
-        onChangeTab={(t) => {
-          setActiveTab(t);
-          setPage(1);
-          setSearchQuery('');
-          setIsSearching(false);
-        }}
-        isLoading={isLoading}
-        savedCount={savedIds.size}
-      />
+    <div className="exp-scope relative min-h-screen w-full text-white">
+      <div className="exp-monet-wash pointer-events-none absolute inset-x-0 top-0 z-0 h-[560px]" />
 
-      {/* Active Search Banner when navigated from Top Nav Search */}
-      {searchQuery && (
-        <div className="flex items-center justify-between bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 mb-4 backdrop-blur-md">
-          <div className="flex items-center gap-2 text-xs sm:text-sm">
-            <span className="text-zinc-400">Search results for:</span>
-            <span className="font-semibold text-white">"{searchQuery}"</span>
-            <span className="text-xs text-zinc-500">({displayedGridDramas.length} results)</span>
-          </div>
-          <button
-            onClick={() => {
-              setSearchQuery('');
-              setIsSearching(false);
-              if (activeTab !== 'saved') fetchFeed(activeTab as ShortsCategoryTab, 1, false);
-            }}
-            className="flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 transition-colors"
-          >
-            <X className="w-3.5 h-3.5" />
-            <span>Clear</span>
-          </button>
-        </div>
-      )}
-
-      {/* ============================================================== */}
-      {/* 3. CINEMATIC HERO SPOTLIGHT (Trending Tab Only) */}
-      {/* ============================================================== */}
-      {!searchQuery && activeTab === 'trending' && (
-        <ShortsHeroCarousel
-          items={heroItems}
-          savedIds={savedIds}
-          onToggleSave={handleToggleSave}
-        />
-      )}
-
-      {/* ============================================================== */}
-      {/* 4. HORIZONTAL SHELVES (Trending Tab Only) */}
-      {/* ============================================================== */}
-      {!searchQuery && activeTab === 'trending' && (
-        <>
-          {/* Shelf 1: 🏆 Top 10 Micro-Dramas Today */}
-          <ShortsShelf
-            title="Top 10 Micro-Dramas Today"
-            subtitle="The most-watched short drama episodes across all languages"
-            badge="Leaderboard"
-            icon={<Trophy className="w-4 h-4 text-amber-400" />}
-            items={top10Leaderboard}
-            isLeaderboard={true}
-            savedIds={savedIds}
-            onToggleSave={handleToggleSave}
-          />
-
-          {/* Shelf 2: 🇮🇳 Trending in Hindi Dub */}
-          <ShortsShelf
-            title="Popular in Hindi Dub"
-            subtitle="Full professional Hindi voice casts & high-stakes twists"
-            badge="Full Audio"
-            icon={<Languages className="w-4 h-4 text-emerald-400" />}
-            items={curatedHindi}
-            savedIds={savedIds}
-            onToggleSave={handleToggleSave}
-            onSeeAll={() => setActiveTab('hindi')}
-          />
-
-          {/* Shelf 3: 👑 Billionaire, CEO & Revenge */}
-          <ShortsShelf
-            title="Billionaire, CEO & Revenge"
-            subtitle="Hidden identities, contractual weddings, and ruthless comebacks"
-            badge="Viral Tropes"
-            icon={<Crown className="w-4 h-4 text-yellow-400" />}
-            items={ceoCollection}
-            savedIds={savedIds}
-            onToggleSave={handleToggleSave}
-            onSeeAll={() => setActiveTab('western_ceo')}
-          />
-
-          {/* Shelf 4: 🐺 Werewolf & Forbidden Romance */}
-          <ShortsShelf
-            title="Werewolf & Forbidden Romance"
-            subtitle="Alpha bloodlines, rejected luna mates, and nocturnal empires"
-            badge="Top Fantasy"
-            icon={<Moon className="w-4 h-4 text-purple-400" />}
-            items={werewolfCollection}
-            savedIds={savedIds}
-            onToggleSave={handleToggleSave}
-            onSeeAll={() => setActiveTab('western_ceo')}
-          />
-        </>
-      )}
-
-      {/* ============================================================== */}
-      {/* 5. EXPLORE ALL DRAMAS GRID (With Clean Sort & Filter) */}
-      {/* ============================================================== */}
-      <div className="mt-8 pt-5 border-t border-white/5">
-        {/* Section Header with Sort Controls */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-zinc-300 shrink-0">
-              <Film className="w-4 h-4 text-zinc-300" />
-            </div>
-
-            <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-              {searchQuery ? (
-                <>
-                  <span>Search Results for</span>
-                  <span className="text-primary-300">"{searchQuery}"</span>
-                </>
-              ) : activeTab === 'saved' ? (
-                <>
-                  <span>My Watchlist</span>
-                  <span className="text-xs text-zinc-400 font-normal">
-                    ({displayedGridDramas.length} saved titles)
-                  </span>
-                </>
-              ) : activeTab === 'hindi' ? (
-                <>
-                  <span>Hindi Dubbed Micro-Series</span>
-                  <span className="text-xs text-zinc-400 font-normal">
-                    ({displayedGridDramas.length} titles)
-                  </span>
-                </>
-              ) : activeTab === 'english' ? (
-                <>
-                  <span>English Dubbed Originals</span>
-                  <span className="text-xs text-zinc-400 font-normal">
-                    ({displayedGridDramas.length} titles)
-                  </span>
-                </>
-              ) : activeTab === 'western_ceo' ? (
-                <>
-                  <span>Billionaire CEO & Werewolf Sagas</span>
-                  <span className="text-xs text-zinc-400 font-normal">
-                    ({displayedGridDramas.length} titles)
-                  </span>
-                </>
-              ) : activeTab === 'unlocked_67k' ? (
-                <>
-                  <span>Unlocked Multi-Source Vault</span>
-                  <span className="text-xs text-zinc-400 font-normal">
-                    (Direct HD streaming across all providers)
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span>Explore All Micro-Dramas</span>
-                  <span className="text-xs text-zinc-400 font-normal">
-                    ({displayedGridDramas.length}+ titles available)
-                  </span>
-                </>
-              )}
-            </h2>
-          </div>
-
-          {/* Sort Selector & Clear Watchlist (if on saved tab) */}
-          <div className="flex items-center gap-1.5 self-start sm:self-auto">
-            {activeTab === 'saved' && displayedGridDramas.length > 0 && (
-              <button
-                onClick={handleClearSaved}
-                className="px-2.5 py-1 rounded-full text-xs font-medium text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors flex items-center gap-1 mr-2"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Clear All</span>
-              </button>
-            )}
-
-            <span className="text-xs text-zinc-500 flex items-center gap-1 mr-1">
-              <ArrowUpDown className="w-3 h-3 text-zinc-500" />
-              Sort:
-            </span>
-            <button
-              onClick={() => setSortBy('popular')}
-              className={cn(
-                "px-3 py-1 rounded-full text-xs font-medium transition-all",
-                sortBy === 'popular'
-                  ? "bg-white/15 text-white border border-white/20 shadow-sm"
-                  : "bg-white/5 text-zinc-400 hover:text-white hover:bg-white/10 border border-white/5"
-              )}
-            >
-              Popular
-            </button>
-            <button
-              onClick={() => setSortBy('rating')}
-              className={cn(
-                "px-3 py-1 rounded-full text-xs font-medium transition-all",
-                sortBy === 'rating'
-                  ? "bg-white/15 text-white border border-white/20 shadow-sm"
-                  : "bg-white/5 text-zinc-400 hover:text-white hover:bg-white/10 border border-white/5"
-              )}
-            >
-              Rating
-            </button>
-            <button
-              onClick={() => setSortBy('episodes')}
-              className={cn(
-                "px-3 py-1 rounded-full text-xs font-medium transition-all",
-                sortBy === 'episodes'
-                  ? "bg-white/15 text-white border border-white/20 shadow-sm"
-                  : "bg-white/5 text-zinc-400 hover:text-white hover:bg-white/10 border border-white/5"
-              )}
-            >
-              Episodes
-            </button>
-          </div>
-        </div>
-
-        {/* Loading Skeletons */}
-        {isLoading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-3 sm:gap-x-4 gap-y-6">
-            {Array.from({ length: 12 }).map((_, i) => (
-              <div key={i} className="flex flex-col gap-2 animate-pulse">
-                <div className="aspect-[9/16] rounded-xl bg-[#212121]" />
-                <div className="h-4 bg-[#212121] rounded w-5/6" />
-                <div className="h-3 bg-[#212121] rounded w-1/2" />
-              </div>
-            ))}
-          </div>
-        ) : displayedGridDramas.length > 0 ? (
-          /* Cards Grid with YouTube 9:16 layout */
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-3 sm:gap-x-4 gap-y-7">
-            {displayedGridDramas.map((drama, idx) => (
-              <ShortDramaCard
-                key={`${drama.id}_${idx}`}
-                drama={drama}
-                priority={idx < 6}
-                isSaved={savedIds.has(drama.id)}
-                onToggleSave={handleToggleSave}
-              />
-            ))}
-          </div>
+      <main className="relative z-10 w-full space-y-12 px-3 pb-12 pt-2 sm:space-y-16 sm:px-5 sm:pt-3">
+        {/* 1. Standard Hub Spotlight (special multi-alignment hero stays strictly on /home) */}
+        {loading ? (
+          <div className="exp-skeleton min-h-[290px] w-full rounded-[32px] sm:min-h-[360px] sm:rounded-[38px] lg:min-h-[410px]" />
         ) : (
-          /* Clean YouTube-style Empty State */
-          <div className="py-20 text-center flex flex-col items-center justify-center bg-[#141414] rounded-2xl border border-[#272727] my-4">
-            {activeTab === 'saved' ? (
-              <>
-                <Bookmark className="w-12 h-12 text-[#555555] mb-3" />
-                <h3 className="text-base font-bold text-[#f1f1f1]">Your Watchlist is Empty</h3>
-                <p className="text-xs text-[#aaaaaa] mt-1 max-w-sm">
-                  Click the bookmark ribbon on any Short or mini-drama to save it here for quick binge-watching anytime.
-                </p>
-                <button
-                  onClick={() => setActiveTab('trending')}
-                  className="mt-4 px-4 py-2 rounded-full bg-[#ff0000] text-white text-xs font-bold hover:bg-[#cc0000] transition-colors"
-                >
-                  Browse Trending Shorts
-                </button>
-              </>
-            ) : (
-              <>
-                <Film className="w-12 h-12 text-[#555555] mb-3" />
-                <h3 className="text-base font-bold text-[#f1f1f1]">No mini-dramas found</h3>
-                <p className="text-xs text-[#aaaaaa] mt-1 max-w-sm">
-                  Try checking another category or searching for keywords like "CEO", "Hindi", "Billionaire", or "Revenge".
-                </p>
-              </>
+          spotlightItems.length > 0 && (
+            <StandardHeroSlider
+              key={filterAiDrama ? 'shorts-hero-no-ai' : 'shorts-hero-all'}
+              items={spotlightItems}
+              actionLabel="Watch"
+            />
+          )
+        )}
+
+        {/* 2. Scoped Continue Watching Row (Shorts only) */}
+        <HomeContinueRow scope="shorts" />
+
+        {/* 3. Varied Micro-Drama Shelves */}
+        {!loading && (
+          <>
+            {updatesShelf.length > 0 && (
+              <HomeShelfRow
+                title="New Updates"
+                items={updatesShelf}
+                href="/explore?realm=shorts&sort=newest"
+                hrefLabel="See all"
+                variant="poster"
+              />
             )}
+
+            {fullSeasonsShelf.length > 0 && (
+              <HomeShelfRow
+                title="Full Seasons"
+                items={fullSeasonsShelf}
+                href="/explore?realm=shorts"
+                hrefLabel="See all"
+                variant="wide"
+              />
+            )}
+
+            <HomeShelfRow
+              title="Trending Shorts"
+              items={trendingShelf}
+              href="/explore?realm=shorts"
+              hrefLabel="See all"
+              variant="shorts"
+            />
+
+            {topTenItems.length >= 3 && (
+              <HomeTopTenRow items={topTenItems} title="Top 10" />
+            )}
+
+            {hindiItems.length > 0 && (
+              <HomeShelfRow
+                title="Hindi Shorts"
+                items={hindiItems}
+                href="/explore?realm=shorts&genres=Hindi"
+                hrefLabel="See all"
+                variant="centered"
+              />
+            )}
+
+            {romanceItems.length > 0 && (
+              <HomeShelfRow
+                title="Romance & Drama"
+                items={romanceItems}
+                href="/explore?realm=shorts&genres=Romance"
+                hrefLabel="See all"
+                variant="editorial"
+              />
+            )}
+
+            {savedItems.length > 0 && (
+              <HomeShelfRow
+                title="Saved"
+                items={savedItems}
+                variant="compact"
+              />
+            )}
+          </>
+        )}
+
+        {/* 4. Clean Browse All Archive */}
+        <section className="space-y-5" style={{ contain: 'layout style' }}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="pb-0.5 text-[24px] font-semibold leading-[1.2] tracking-tight text-white sm:text-[28px]">
+              Browse All
+            </h2>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  playGummyTap();
+                  setSortMenuOpen(false);
+                  setGenreModalOpen(true);
+                }}
+                className={cn(
+                  'exp-press inline-flex h-10 items-center gap-2 rounded-full px-4 text-[13.5px] font-medium transition-colors',
+                  selectedGenres.length > 0
+                    ? 'bg-[color:var(--exp-cream)] text-[color:var(--exp-cream-ink)]'
+                    : 'bg-white/[0.06] text-zinc-200 hover:bg-white/12'
+                )}
+              >
+                <KagemiIcon
+                  name="sliders"
+                  size={15}
+                  active={selectedGenres.length > 0}
+                  cutoutColor={selectedGenres.length > 0 ? 'var(--exp-cream)' : '#09090b'}
+                />
+                <span>
+                  {selectedGenres.length === 0
+                    ? 'Genres'
+                    : `Genres (${selectedGenres.length})`}
+                </span>
+              </button>
+
+              <div ref={sortRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playGummyTap();
+                    setSortMenuOpen((p) => !p);
+                  }}
+                  className={cn(
+                    'exp-press inline-flex h-10 items-center gap-2 rounded-full px-4 text-[13.5px] font-medium transition-colors',
+                    sortMenuOpen
+                      ? 'bg-white/14 text-white'
+                      : sort !== 'trending'
+                        ? 'bg-white/12 text-[color:var(--exp-cream)]'
+                        : 'bg-white/[0.06] text-zinc-200 hover:bg-white/12'
+                  )}
+                >
+                  <KagemiIcon
+                    name={SHORT_SORT_OPTIONS.find((o) => o.id === sort)?.icon || 'flame'}
+                    size={15}
+                  />
+                  <span className="hidden sm:inline">
+                    {SHORT_SORT_OPTIONS.find((o) => o.id === sort)?.label || 'Trending'}
+                  </span>
+                </button>
+
+                <AnimatePresence>
+                  {sortMenuOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 8, scale: 0.97 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                      transition={{ duration: 0.16, ease: [0.32, 0.72, 0, 1] }}
+                      className="absolute right-0 top-full z-50 mt-2.5 w-48 rounded-[26px] p-2"
+                      style={{
+                        backgroundColor: 'rgba(20, 20, 25, 0.84)',
+                        backdropFilter: 'blur(28px) saturate(1.5)',
+                        WebkitBackdropFilter: 'blur(28px) saturate(1.5)',
+                        boxShadow: '0 24px 60px rgba(0, 0, 0, 0.6)',
+                      }}
+                    >
+                      {SHORT_SORT_OPTIONS.map((opt) => {
+                        const active = sort === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              playGummyTap();
+                              setSort(opt.id);
+                              setSortMenuOpen(false);
+                            }}
+                            className={cn(
+                              'flex w-full items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-[13.5px] font-medium transition-colors',
+                              active
+                                ? 'bg-[color:var(--exp-cream)] text-[color:var(--exp-cream-ink)]'
+                                : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
+                            )}
+                          >
+                            <KagemiIcon
+                              name={opt.icon}
+                              size={15}
+                              active={active}
+                              cutoutColor="var(--exp-cream)"
+                            />
+                            <span className="flex-1 text-left">{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
           </div>
+
+          {loading ? (
+            <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-7 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-5 2xl:grid-cols-6">
+              {Array.from({ length: colCount * 2 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="exp-skeleton aspect-[3/4] w-full rounded-[22px] sm:rounded-[26px]"
+                />
+              ))}
+            </div>
+          ) : filteredGrid.length === 0 ? (
+            <div className="flex min-h-[26vh] flex-col items-center justify-center gap-3 rounded-[30px] bg-white/[0.025] px-6 py-12 text-center">
+              <p className="text-[16px] font-medium text-zinc-300">
+                No shorts matched those filters.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSelectedGenres([])}
+                className="exp-press exp-accent-pill h-10 rounded-full px-5 text-[13.5px] font-semibold"
+              >
+                Clear genres
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-7 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-5 2xl:grid-cols-6">
+              {filteredGrid.map((it) => (
+                <ExploreCard key={it.key} item={it} />
+              ))}
+            </div>
+          )}
+
+          {!loading && filteredGrid.length > 0 && (
+            <div className="flex justify-center pt-4">
+              <Link
+                href="/explore?realm=shorts"
+                onClick={() => playGummyTap()}
+                className="exp-press exp-accent-pill inline-flex h-11 items-center gap-2 rounded-full px-7 text-[14px] font-semibold"
+              >
+                <span>Explore more Shorts</span>
+                <KagemiIcon name="arrow-right" size={16} />
+              </Link>
+            </div>
+          )}
+        </section>
+      </main>
+
+      <Footer />
+
+      {/* Centered Frosted Genres Modal */}
+      {mounted &&
+        createPortal(
+          <AnimatePresence>
+            {genreModalOpen && (
+              <div className="fixed inset-0 z-[99990] flex items-center justify-center px-4 pb-[96px] pt-[76px] sm:px-6 sm:pb-[104px] sm:pt-[80px]">
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.2, ease: 'easeInOut' }}
+                  onClick={() => setGenreModalOpen(false)}
+                  className="fixed inset-0"
+                  style={{
+                    backgroundColor: 'rgba(6, 6, 9, 0.42)',
+                    backdropFilter: 'blur(18px) saturate(1.25)',
+                    WebkitBackdropFilter: 'blur(18px) saturate(1.25)',
+                  }}
+                />
+                <motion.div
+                  initial={{ opacity: 0, y: 12, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                  transition={{ duration: 0.2, ease: [0.32, 0.72, 0, 1] }}
+                  className="relative z-10 flex w-full max-w-[460px] max-h-full flex-col overflow-hidden rounded-[32px] p-6"
+                  style={{
+                    backgroundColor: 'rgba(20, 20, 25, 0.76)',
+                    backdropFilter: 'blur(32px) saturate(1.6)',
+                    WebkitBackdropFilter: 'blur(32px) saturate(1.6)',
+                    boxShadow: '0 32px 84px rgba(0, 0, 0, 0.65)',
+                  }}
+                >
+                  <div className="mb-4 flex shrink-0 items-center justify-between">
+                    <h3 className="text-[20px] font-semibold text-white">Genres</h3>
+                    <button
+                      type="button"
+                      onClick={() => setGenreModalOpen(false)}
+                      aria-label="Close genres"
+                      className="exp-press flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-zinc-300 hover:bg-white/12 hover:text-white"
+                    >
+                      <KagemiIcon name="close" size={15} />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 py-1">
+                    {SHORT_GENRES.map((g) => {
+                      const active = selectedGenres.includes(g);
+                      return (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() => {
+                            playGummyTap();
+                            setSelectedGenres((prev) =>
+                              prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]
+                            );
+                          }}
+                          className={cn(
+                            'exp-press rounded-full px-4 py-2 text-[13.5px] font-medium transition-colors',
+                            active
+                              ? 'bg-[color:var(--exp-cream)] text-[color:var(--exp-cream-ink)]'
+                              : 'bg-white/[0.06] text-zinc-200 hover:bg-white/12'
+                          )}
+                        >
+                          {g}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-5 flex shrink-0 items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      disabled={selectedGenres.length === 0}
+                      onClick={() => {
+                        playGummyTap();
+                        setSelectedGenres([]);
+                      }}
+                      className="exp-press h-10 rounded-full px-4 text-[13.5px] font-medium text-zinc-400 hover:bg-white/[0.06] hover:text-white disabled:opacity-35"
+                    >
+                      Clear all
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playGummyTap();
+                        setGenreModalOpen(false);
+                      }}
+                      className="exp-press exp-accent-pill h-10 rounded-full px-7 text-[14px] font-semibold"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
 
-        {/* Load More Button */}
-        {hasMore && !isLoading && !searchQuery && activeTab !== 'saved' && (
-          <div className="flex justify-center mt-12">
-            <button
-              disabled={isLoadingMore}
-              onClick={() => fetchFeed(activeTab as ShortsCategoryTab, page + 1, true)}
-              className="px-8 py-2.5 rounded-full bg-[#272727] hover:bg-[#3f3f3f] text-[#f1f1f1] text-xs font-bold transition-colors flex items-center gap-2 active:scale-95"
-            >
-              {isLoadingMore ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin text-[#ff0000]" />
-                  <span>Loading more...</span>
-                </>
-              ) : (
-                <>
-                  <RefreshCw className="w-4 h-4 text-zinc-300" />
-                  <span>Load More Titles</span>
-                </>
-              )}
-            </button>
-          </div>
+      {/* Floating Back-to-Top Arrow */}
+      {mounted &&
+        createPortal(
+          <AnimatePresence>
+            {showTopBtn && (
+              <motion.button
+                type="button"
+                initial={{ opacity: 0, scale: 0.88, y: 8 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.88, y: 8 }}
+                transition={{ duration: 0.22, ease: 'easeInOut' }}
+                onClick={() => {
+                  playGummyTap();
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                aria-label="Scroll to top"
+                title="Back to top"
+                className="exp-press exp-accent-pill fixed bottom-24 right-4 z-[99999] flex h-12 w-12 items-center justify-center rounded-full sm:bottom-6 sm:right-6"
+                style={{ boxShadow: '0 14px 36px rgba(0, 0, 0, 0.58)' }}
+              >
+                <KagemiIcon name="chevron-up" size={22} strokeWidth={3} />
+              </motion.button>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </div>
-
-      {/* Floating Direct-Feed Action Button */}
-      <div className="hidden md:block fixed bottom-8 right-8 z-30">
-        <Link href="/shorts/watch?id=hindi_billionaire_bodyguard&ep=1">
-          <button className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/15 backdrop-blur-xl text-xs sm:text-sm font-medium shadow-2xl transition-all hover:scale-105 active:scale-95">
-            <Play className="w-3.5 h-3.5 fill-white text-white" />
-            <span className="hidden sm:inline">Watch Short Reel</span>
-            <span className="sm:hidden">Reel</span>
-          </button>
-        </Link>
-      </div>
-
-      {/* ============================================================== */}
-      {/* 7. TOAST NOTIFICATION FOR WATCHLIST */}
-      {/* ============================================================== */}
-      <AnimatePresence>
-        {toastMessage && (
-          <motion.div
-            initial={{ opacity: 0, y: 20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#212121] text-[#f1f1f1] border border-[#3f3f3f] shadow-2xl flex items-center gap-2 text-xs font-semibold"
-          >
-            <Check className="w-3.5 h-3.5 text-emerald-400" />
-            <span>{toastMessage}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }
 
-export default function ShortsDiscoveryPage() {
+export default function ShortsPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#0f0f0f]" />}>
-      <ShortsDiscoveryContent />
+    <Suspense fallback={<div className="exp-scope min-h-screen w-full bg-[#09090b]" />}>
+      <ShortsContent />
     </Suspense>
   );
 }

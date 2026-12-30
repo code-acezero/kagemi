@@ -18,7 +18,57 @@ const BFZY_BASE = 'https://bfzyapi.com/api.php/provide/vod/';
 const IKUN_BASE = 'https://ikunzyapi.com/api.php/provide/vod/';
 const WUJIN_BASE = 'https://api.wujinapi.me/api.php/provide/vod/';
 
-type MacCMSSource = 'maccms_ffzy' | 'maccms_bfzy' | 'maccms_ikun' | 'maccms_wujin';
+export type MacCMSSource =
+  | 'maccms_ffzy'
+  | 'maccms_bfzy'
+  | 'maccms_ikun'
+  | 'maccms_wujin'
+  | 'maccms_modu'
+  | 'maccms_subo'
+  | 'maccms_lzi'
+  | 'maccms_snzy'
+  | 'maccms_jszy'
+  | 'maccms_tyyszy'
+  | 'maccms_hdzy'
+  | 'maccms_dyttzy'
+  | 'maccms_sdzy';
+
+export interface MacCMSProviderConfig {
+  source: MacCMSSource;
+  key: string;
+  label: string;
+  prefix: string;
+  baseUrl: string;
+  categoryId: string;
+}
+
+export const MACCMS_PROVIDERS: MacCMSProviderConfig[] = [
+  { source: 'maccms_ffzy', key: 'ffzy', label: 'Feifan (FFZY)', prefix: 'ffzy_', baseUrl: FFZY_BASE, categoryId: '36' },
+  { source: 'maccms_bfzy', key: 'bfzy', label: 'Baofeng (BFZY)', prefix: 'bfzy_', baseUrl: BFZY_BASE, categoryId: '58' },
+  { source: 'maccms_ikun', key: 'ikun', label: 'IKun (IKUN)', prefix: 'ikun_', baseUrl: IKUN_BASE, categoryId: '45' },
+  { source: 'maccms_wujin', key: 'wujin', label: 'Wujin (Vertical)', prefix: 'wujin_', baseUrl: WUJIN_BASE, categoryId: '41' },
+  { source: 'maccms_modu', key: 'modu', label: 'Modu (MODU)', prefix: 'modu_', baseUrl: 'https://www.mdzyapi.com/api.php/provide/vod/', categoryId: '38' },
+  { source: 'maccms_subo', key: 'subo', label: 'Subo (SUBO)', prefix: 'subo_', baseUrl: 'https://subocaiji.com/api.php/provide/vod/', categoryId: '27' },
+  { source: 'maccms_lzi', key: 'lzi', label: 'Liangzi (LZI)', prefix: 'lzi_', baseUrl: 'https://cj.lziapi.com/api.php/provide/vod/', categoryId: '46' },
+  { source: 'maccms_snzy', key: 'snzy', label: 'Sina (SNZY)', prefix: 'snzy_', baseUrl: 'https://api.xinlangapi.com/xinlangapi.php/provide/vod/', categoryId: '24' },
+  { source: 'maccms_jszy', key: 'jszy', label: 'Jisu (JSZY)', prefix: 'jszy_', baseUrl: 'https://jszyapi.com/api.php/provide/vod/', categoryId: '38' },
+  { source: 'maccms_tyyszy', key: 'tyyszy', label: 'Tianya (TYYSZY)', prefix: 'tyyszy_', baseUrl: 'https://tyyszyapi.com/api.php/provide/vod/', categoryId: '54' },
+  { source: 'maccms_hdzy', key: 'hdzy', label: 'Hongniu (HDZY)', prefix: 'hdzy_', baseUrl: 'https://www.hongniuzy2.com/api.php/provide/vod/', categoryId: '30' },
+  { source: 'maccms_dyttzy', key: 'dyttzy', label: 'DYTTZY', prefix: 'dyttzy_', baseUrl: 'http://caiji.dyttzyapi.com/api.php/provide/vod/', categoryId: '36' },
+  { source: 'maccms_sdzy', key: 'sdzy', label: 'Shandian (SDZY)', prefix: 'sdzy_', baseUrl: 'https://sdzyapi.com/api.php/provide/vod/', categoryId: '54' },
+];
+
+export const MACCMS_PREFIXES = MACCMS_PROVIDERS.map(p => p.prefix);
+
+export function isMacCMSId(id: string): boolean {
+  return MACCMS_PREFIXES.some(prefix => id.startsWith(prefix));
+}
+
+export function getMacCMSProviderByKey(key?: string | null): MacCMSProviderConfig | undefined {
+  if (!key) return undefined;
+  const k = key.toLowerCase();
+  return MACCMS_PROVIDERS.find(p => p.key === k || p.source === k);
+}
 
 // In-memory cache for fast repeated responses
 const cache = new Map<string, { timestamp: number; data: any }>();
@@ -84,10 +134,8 @@ export function parseEpisodes(rawPlayUrl: string = '', rawPlayFrom: string = '')
  * Normalizes MacCMS raw VOD into a ShortDramaItem
  */
 function normalizeItem(raw: any, source: MacCMSSource): ShortDramaItem {
-  let prefix = 'ffzy_';
-  if (source === 'maccms_bfzy') prefix = 'bfzy_';
-  else if (source === 'maccms_ikun') prefix = 'ikun_';
-  else if (source === 'maccms_wujin') prefix = 'wujin_';
+  const provider = MACCMS_PROVIDERS.find(p => p.source === source) || MACCMS_PROVIDERS[0];
+  const prefix = provider.prefix;
 
   const episodes = parseEpisodes(raw.vod_play_url, raw.vod_play_from);
   
@@ -111,7 +159,7 @@ function normalizeItem(raw: any, source: MacCMSSource): ShortDramaItem {
   }
   if (tags.length === 0) tags.push('Mini-Drama', 'Shorts');
 
-  const posterUrl = raw.vod_pic || raw.vod_pic_thumb || raw.vod_pic_slide || 'https://fffgood.com/upload/vod/20261027-1/6180f6d31b5921bcf137d2bf7336bf20.jpg';
+  const posterUrl = raw.vod_pic || raw.vod_pic_thumb || raw.vod_pic_slide || '/images/no-poster.png';
 
   return {
     id: `${prefix}${raw.vod_id}`,
@@ -138,17 +186,61 @@ function normalizeItem(raw: any, source: MacCMSSource): ShortDramaItem {
  * Resolves API Base URL and Category ID for a MacCMS source
  */
 function getProviderConfig(source: MacCMSSource): { baseUrl: string; categoryId: string } {
-  switch (source) {
-    case 'maccms_bfzy':
-      return { baseUrl: BFZY_BASE, categoryId: '58' }; // 58 = 短剧大全 (12k+ titles)
-    case 'maccms_ikun':
-      return { baseUrl: IKUN_BASE, categoryId: '45' }; // 45 = 爽文短剧
-    case 'maccms_wujin':
-      return { baseUrl: WUJIN_BASE, categoryId: '41' }; // 41 = 短剧
-    case 'maccms_ffzy':
-    default:
-      return { baseUrl: FFZY_BASE, categoryId: '36' }; // 36 = 短剧 (19k+ titles)
+  const found = MACCMS_PROVIDERS.find(p => p.source === source) || MACCMS_PROVIDERS[0];
+  return { baseUrl: found.baseUrl, categoryId: found.categoryId };
+}
+
+/**
+ * Queries multiple unlocked MacCMS providers in parallel and interleaves results
+ */
+export async function getAllMacCMSShorts(
+  page: number = 1,
+  providerKeys?: string[]
+): Promise<{
+  items: ShortDramaItem[];
+  total: number;
+  providerStats: Record<string, { status: 'live' | 'empty'; count: number; total: number }>;
+}> {
+  const selected = providerKeys?.length
+    ? MACCMS_PROVIDERS.filter(p => providerKeys.includes(p.key))
+    : MACCMS_PROVIDERS;
+
+  const settled = await Promise.allSettled(
+    selected.map(async (p) => ({ provider: p, res: await getMacCMSShorts(page, p.source) }))
+  );
+
+  const buckets: ShortDramaItem[][] = [];
+  const providerStats: Record<string, { status: 'live' | 'empty'; count: number; total: number }> = {};
+  let total = 0;
+
+  for (const s of settled) {
+    if (s.status === 'fulfilled') {
+      const { provider, res } = s.value;
+      providerStats[provider.key] = {
+        status: res.items.length > 0 ? 'live' : 'empty',
+        count: res.items.length,
+        total: res.total,
+      };
+      total += res.total;
+      if (res.items.length > 0) buckets.push(res.items);
+    }
   }
+
+  // Interleave evenly across all live providers
+  const items: ShortDramaItem[] = [];
+  const seenIds = new Set<string>();
+  const maxLen = Math.max(0, ...buckets.map(b => b.length));
+  for (let i = 0; i < maxLen; i++) {
+    for (const bucket of buckets) {
+      const item = bucket[i];
+      if (item && !seenIds.has(item.id)) {
+        seenIds.add(item.id);
+        items.push(item);
+      }
+    }
+  }
+
+  return { items, total, providerStats };
 }
 
 /**
@@ -219,21 +311,11 @@ export async function getMacCMSDetail(id: string): Promise<ShortDramaDetail | nu
   const cached = getCached<ShortDramaDetail>(cacheKey);
   if (cached) return cached;
 
-  let baseUrl = FFZY_BASE;
-  let source: MacCMSSource = 'maccms_ffzy';
-
-  if (id.startsWith('bfzy_')) {
-    baseUrl = BFZY_BASE;
-    source = 'maccms_bfzy';
-  } else if (id.startsWith('ikun_')) {
-    baseUrl = IKUN_BASE;
-    source = 'maccms_ikun';
-  } else if (id.startsWith('wujin_')) {
-    baseUrl = WUJIN_BASE;
-    source = 'maccms_wujin';
-  }
-
-  const vodId = id.replace(/^(ffzy_|bfzy_|ikun_|wujin_)/, '');
+  const matchedProvider =
+    MACCMS_PROVIDERS.find(p => id.startsWith(p.prefix)) || MACCMS_PROVIDERS[0];
+  const baseUrl = matchedProvider.baseUrl;
+  const source: MacCMSSource = matchedProvider.source;
+  const vodId = id.replace(new RegExp(`^${matchedProvider.prefix}`), '');
   const url = `${baseUrl}?ac=detail&ids=${vodId}`;
 
   try {

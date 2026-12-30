@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useState, useRef } from 'react';
+import { usePathname } from 'next/navigation';
 import { adManager, AdsConfig } from '@/lib/adManager';
 
 export default function AdScriptInjector() {
+  const pathname = usePathname();
+  const isSocialRoute = Boolean(pathname?.startsWith('/social'));
   const [config, setConfig] = useState<AdsConfig | null>(null);
   const scriptInjectedRef = useRef(false);
 
@@ -29,7 +32,7 @@ export default function AdScriptInjector() {
   }, []);
 
   useEffect(() => {
-    if (!config || !config.enabled) return;
+    if (!config || !config.enabled || isSocialRoute) return;
     if (adManager.isExempt()) return;
     if (!config.socialBarEnabled && !config.popunderEnabled) return;
     if (scriptInjectedRef.current) return;
@@ -72,22 +75,22 @@ export default function AdScriptInjector() {
     }, delayMs);
 
     return () => clearTimeout(timer);
-  }, [config]);
+  }, [config, isSocialRoute]);
 
-  // Clean up floating Social Bar scripts/iframes if disabled
+  // Clean up floating Social Bar scripts/iframes if disabled or on /social
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    if (!config || !config.socialBarEnabled) {
+    if (!config || !config.socialBarEnabled || isSocialRoute) {
       const socialScripts = document.querySelectorAll('script[src*="c39bd7bee74d0bb41da0c29f683939d8"]');
       socialScripts.forEach(s => s.remove());
       const iframes = document.querySelectorAll('iframe[id*="container-c39b"], iframe[class*="container-c39b"], [id*="container-c39b"]');
       iframes.forEach(el => el.remove());
     }
-  }, [config]);
+  }, [config, isSocialRoute]);
 
   // Watch for and enforce bottom-right placement & dark theme on Social Bar iframe
   useEffect(() => {
-    if (!config || !config.enabled || !config.socialBarEnabled) return;
+    if (!config || !config.enabled || !config.socialBarEnabled || isSocialRoute) return;
     if (adManager.isExempt()) return;
     if (typeof document === 'undefined') return;
 

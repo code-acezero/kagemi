@@ -1,18 +1,16 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-  ChevronRight, ChevronDown, Zap, Layers, Crown, Film,
-  Radio, Tv, BadgeCheck
-} from 'lucide-react';
-import { omni, DramaCard } from '@/lib/omni';
+import { ChevronLeft, ChevronRight, ChevronDown, Check, RefreshCw } from 'lucide-react';
+import { omni, DramaCard, DramaHomeMeta } from '@/lib/omni';
 import { cn } from '@/lib/utils';
-import DCard from '@/components/Drama/DCard';
-import CylinderPageSlider from '@/components/UIx/CylinderPageSlider';
-import CutePageSwitcher from '@/components/UIx/CutePageSwitcher';
-import { playGummyTap } from '@/lib/audioManager';
+import MediaCard from '@/components/Cinema/MediaCard';
+import {
+  FeedMode,
+  rankFeed,
+  getEditorialGreeting,
+} from '@/lib/flixverseFeed';
 
 interface CacheData {
   [key: string]: {
@@ -21,309 +19,419 @@ interface CacheData {
   };
 }
 
-const CACHE_DURATION = 60000; // 1 minute
+const CACHE_DURATION = 60000;
 
 const FILTER_OPTIONS = [
-  { id: 'all', label: 'All', icon: Layers },
-  { id: 'dramas', label: 'Dramas', icon: Crown },
-  { id: 'movies', label: 'Movies', icon: Film },
-  { id: 'hindi', label: 'Hindi Dub', icon: Radio },
-  { id: 'series', label: 'Series', icon: Tv },
+  { id: 'all', label: 'All' },
+  { id: 'dramas', label: 'Dramas' },
+  { id: 'movies', label: 'Movies' },
+  { id: 'hindi', label: 'Hindi' },
+  { id: 'series', label: 'Series' },
 ] as const;
+
+const FEED_MODES: { id: FeedMode; label: string; desc: string }[] = [
+  { id: 'smart', label: 'For You', desc: 'Balanced quality & taste' },
+  { id: 'trending', label: 'Trending', desc: 'Momentum right now' },
+  { id: 'top_rated', label: 'Top Rated', desc: 'Highest acclaim' },
+  { id: 'newest', label: 'Newest', desc: 'Latest releases' },
+];
 
 type FilterType = typeof FILTER_OPTIONS[number]['id'];
 
 interface FlixverseRecentUpdatesSectionProps {
   initialData?: DramaCard[];
+  meta?: DramaHomeMeta;
+  onRefreshHome?: () => Promise<void> | void;
 }
 
-export default function FlixverseRecentUpdatesSection({ initialData = [] }: FlixverseRecentUpdatesSectionProps) {
-  const [data, setData] = useState<DramaCard[]>(initialData);
+export default function FlixverseRecentUpdatesSection({
+  initialData = [],
+  onRefreshHome,
+}: FlixverseRecentUpdatesSectionProps) {
+  const [rawData, setRawData] = useState<DramaCard[]>(initialData);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<FilterType>('all');
-  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [feedMode, setFeedMode] = useState<FeedMode>('smart');
+  const [openMenu, setOpenMenu] = useState<'mode' | 'filter' | null>(null);
+  const [greeting, setGreeting] = useState('Discover');
 
-  const filterRef = useRef<HTMLDivElement>(null);
+  const controlsRef = useRef<HTMLDivElement>(null);
   const cache = useRef<CacheData>({});
 
-  // Close filter dropdown on outside click
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (filterRef.current && !filterRef.current.contains(e.target as Node)) {
-        setIsFilterOpen(false);
+    if (filter === 'all' && page === 1 && initialData.length > 0) {
+      setRawData(initialData);
+      cache.current['all_1'] = { data: initialData, timestamp: Date.now() };
+    }
+  }, [initialData, filter, page]);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (controlsRef.current && !controlsRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
       }
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
   useEffect(() => {
     setIsMounted(true);
+    setGreeting(getEditorialGreeting());
   }, []);
 
-  const handlePageChange = useCallback((newPage: number) => {
-    if (newPage === page || newPage < 1) return;
-    const cacheKey = `${filter}_${newPage}`;
+  const fetchFeedPage = useCallback(async (targetFilter: FilterType, targetPage: number, bypassCache = false) => {
+    const cacheKey = `${targetFilter}_${targetPage}`;
     const cached = cache.current[cacheKey];
-    if (cached && (Date.now() - cached.timestamp < CACHE_DURATION)) {
-      setData(cached.data);
+    if (!bypassCache && cached && Date.now() - cached.timestamp < CACHE_DURATION) {
+      setRawData(cached.data);
       setLoading(false);
-    } else {
-      setLoading(true);
-    }
-    setPage(newPage);
-  }, [page, filter]);
-
-  const handleFilterSelect = useCallback((newFilter: FilterType) => {
-    if (newFilter === filter) {
-      setIsFilterOpen(false);
       return;
     }
-    playGummyTap();
-    setFilter(newFilter);
-    setPage(1);
-    setIsFilterOpen(false);
-  }, [filter]);
+
+    setLoading(true);
+    try {
+      if (targetFilter === 'all') {
+        if (!bypassCache && targetPage === 1 && initialData.length >= 18) {
+          setRawData(initialData);
+          cache.current[cacheKey] = { data: initialData, timestamp: Date.now() };
+        } else {
+          const [d, m, h, s] = await Promise.allSettled([
+            omni.drama.getDramas('all', targetPage),
+            omni.drama.getMovies('all', targetPage),
+            omni.drama.getHindi('all', targetPage),
+            omni.drama.getSeries('all', targetPage),
+          ]);
+          const combined: DramaCard[] = [];
+          const seen = new Set<string>();
+          for (const res of [d, m, h, s]) {
+            if (res.status === 'fulfilled') {
+              for (const item of res.value.items) {
+                if (item?.id && !seen.has(item.id)) {
+                  seen.add(item.id);
+                  combined.push(item);
+                }
+              }
+            }
+          }
+          const finalData = combined.length > 0 ? combined : initialData;
+          setRawData(finalData);
+          cache.current[cacheKey] = { data: finalData, timestamp: Date.now() };
+        }
+      } else {
+        const res =
+          targetFilter === 'dramas'
+            ? await omni.drama.getDramas('all', targetPage)
+            : targetFilter === 'movies'
+              ? await omni.drama.getMovies('all', targetPage)
+              : targetFilter === 'hindi'
+                ? await omni.drama.getHindi('all', targetPage)
+                : await omni.drama.getSeries('all', targetPage);
+        setRawData(res.items);
+        cache.current[cacheKey] = { data: res.items, timestamp: Date.now() };
+      }
+    } catch {
+      setRawData(targetPage === 1 ? initialData : []);
+    } finally {
+      setLoading(false);
+    }
+  }, [initialData]);
 
   useEffect(() => {
     if (!isMounted) return;
+    fetchFeedPage(filter, page);
+  }, [page, filter, isMounted, fetchFeedPage]);
 
-    const fetchTacticalData = async () => {
-      const cacheKey = `${filter}_${page}`;
-      const cached = cache.current[cacheKey];
-      if (cached && (Date.now() - cached.timestamp < CACHE_DURATION)) {
-        setData(cached.data);
-        setLoading(false);
-        return;
+  const handleRefresh = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    cache.current = {};
+    try {
+      if (filter === 'all' && page === 1 && onRefreshHome) {
+        await onRefreshHome();
+      } else {
+        await fetchFeedPage(filter, page, true);
       }
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshing, filter, page, onRefreshHome, fetchFeedPage]);
 
-      setLoading(true);
+  const rankedData = useMemo(() => {
+    return rankFeed(rawData, feedMode, {
+      diversify: filter === 'all' && (feedMode === 'smart' || feedMode === 'trending'),
+      limit: 24,
+    });
+  }, [rawData, feedMode, filter]);
 
-      try {
-        if (filter === 'all') {
-          if (page === 1 && initialData && initialData.length >= 18) {
-            setData(initialData);
-            cache.current[cacheKey] = { data: initialData, timestamp: Date.now() };
-          } else {
-            // Parallel sync across all 4 realms: Asian Dramas, Movies, Hindi Dub, and Web Series
-            const [dramaRes, movieRes, hindiRes, seriesRes] = await Promise.allSettled([
-              omni.drama.getDramas('all', page),
-              omni.drama.getMovies('all', page),
-              omni.drama.getHindi('all', page),
-              omni.drama.getSeries('all', page),
-            ]);
-
-            const dItems = dramaRes.status === 'fulfilled' ? dramaRes.value.items : [];
-            const mItems = movieRes.status === 'fulfilled' ? movieRes.value.items : [];
-            const hItems = hindiRes.status === 'fulfilled' ? hindiRes.value.items : [];
-            const sItems = seriesRes.status === 'fulfilled' ? seriesRes.value.items : [];
-
-            const blended: DramaCard[] = [];
-            const seen = new Set<string>();
-            const pushU = (it: DramaCard) => {
-              if (!it || !it.id) return;
-              if (!seen.has(it.id)) {
-                seen.add(it.id);
-                blended.push(it);
-              }
-            };
-
-            const maxLen = Math.max(dItems.length, mItems.length, hItems.length, sItems.length);
-            for (let i = 0; i < maxLen; i++) {
-              if (dItems[i]) pushU(dItems[i]);
-              if (mItems[i]) pushU(mItems[i]);
-              if (hItems[i]) pushU(hItems[i]);
-              if (sItems[i]) pushU(sItems[i]);
-              if (blended.length >= 24) break;
-            }
-
-            const finalData = blended.length > 0 ? blended : (initialData || []);
-            setData(finalData);
-            cache.current[cacheKey] = { data: finalData, timestamp: Date.now() };
-          }
-        } else if (filter === 'dramas') {
-          const res = await omni.drama.getDramas('all', page);
-          setData(res.items);
-          cache.current[cacheKey] = { data: res.items, timestamp: Date.now() };
-        } else if (filter === 'movies') {
-          const res = await omni.drama.getMovies('all', page);
-          setData(res.items);
-          cache.current[cacheKey] = { data: res.items, timestamp: Date.now() };
-        } else if (filter === 'hindi') {
-          const res = await omni.drama.getHindi('all', page);
-          setData(res.items);
-          cache.current[cacheKey] = { data: res.items, timestamp: Date.now() };
-        } else if (filter === 'series') {
-          const res = await omni.drama.getSeries('all', page);
-          setData(res.items);
-          cache.current[cacheKey] = { data: res.items, timestamp: Date.now() };
-        }
-      } catch (error) {
-        console.error("[Flixverse Recent Updates] Error fetching data:", error);
-        setData(page === 1 ? (initialData || []) : []);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchTacticalData();
-  }, [page, filter, isMounted, initialData]);
-
-  const activeOption = FILTER_OPTIONS.find(f => f.id === filter) || FILTER_OPTIONS[0];
-  const ActiveIcon = activeOption.icon;
+  const activeMode = FEED_MODES.find(m => m.id === feedMode) || FEED_MODES[0];
+  const activeFilter = FILTER_OPTIONS.find(f => f.id === filter) || FILTER_OPTIONS[0];
+  const canNext = rankedData.length >= 12;
 
   return (
-    <section className="w-full relative z-10 animate-in fade-in duration-700 mt-2 md:mt-4 mb-4 md:mb-8">
-
-      {/* --- HEADER (Clean, Professional Responsive Two-Row on Mobile, One-Row on Desktop) --- */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-3 mb-4 md:mb-6">
-        {/* Row 1: Title (left) & Mobile View All Button (right) */}
-        <div className="flex items-center justify-between md:justify-start gap-2.5 md:gap-3 w-full md:w-auto min-w-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-2 rounded-2xl bg-[#0e1629]/90 border border-white/[0.08] shadow-sm shrink-0 text-amber-300 border-amber-400/40">
-              <Zap size={18} />
-            </div>
-            <h2 className="text-sm sm:text-base md:text-xl font-black text-white uppercase tracking-wider font-lemon drop-shadow-sm truncate whitespace-nowrap">
-              LATEST
-            </h2>
-          </div>
-
-          {/* Mobile Only: Symmetrical View All Button */}
-          <Link
-            href="/explore?library=drama&keyword=recent"
-            onClick={() => playGummyTap()}
-            className="md:hidden text-[10px] font-black uppercase tracking-wider text-zinc-300 hover:text-white px-3 py-1.5 rounded-full bg-white/5 border border-white/10 hover:border-cyan-500/30 transition-all inline-flex items-center gap-1 whitespace-nowrap select-none shrink-0 active:scale-95"
+    <section className="w-full relative z-10">
+      {/* Calm, Borderless Material You Section Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6 md:mb-8">
+        <div>
+          <h2
+            className="m3-display text-2xl sm:text-3xl font-bold leading-tight"
+            style={{ color: 'var(--m3-on-surface)' }}
           >
-            <span>View All</span>
-            <ChevronRight size={11} className="text-cyan-400" />
-          </Link>
+            {greeting}
+          </h2>
+          <p
+            className="m3-body text-sm font-medium mt-1"
+            style={{ color: 'var(--m3-on-surface-variant)' }}
+          >
+            {rankedData.length} picks · {activeMode.label}
+          </p>
         </div>
 
-        {/* Row 2 on Mobile (Filter on Left + Page Switcher on Right) / Right Controls on Desktop */}
-        <div className="flex items-center justify-between md:justify-end gap-2 sm:gap-3 w-full md:w-auto">
-          {/* Containerless Dropdown Filter Button with Jelly Animation (Left on Row 2) */}
-          <div ref={filterRef} className="relative shrink-0">
-            <motion.button
-              whileTap={{ scale: 0.92 }}
-              onClick={() => {
-                playGummyTap();
-                setIsFilterOpen(!isFilterOpen);
+        {/* Borderless Tonal Pill Controls */}
+        <div ref={controlsRef} className="flex flex-wrap items-center gap-2.5">
+          {/* Sort Dropdown Pill */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setOpenMenu(prev => (prev === 'mode' ? null : 'mode'))}
+              className="m3-press inline-flex items-center gap-1.5 h-10 px-4 rounded-full text-[13px] font-semibold whitespace-nowrap"
+              style={{
+                backgroundColor: 'var(--m3-surface-container)',
+                color: 'var(--m3-on-surface)',
               }}
-              className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-zinc-400 hover:text-white transition-colors uppercase tracking-wider select-none py-1 group active:scale-95"
-              aria-label="Filter Releases"
             >
-              <ActiveIcon
-                size={13}
-                className="text-cyan-400 group-hover:scale-110 transition-transform"
-              />
-              <span className="text-zinc-200 group-hover:text-white">
-                {activeOption.label}
-              </span>
+              <span>{activeMode.label}</span>
               <ChevronDown
-                size={12}
-                className={cn("text-zinc-500 group-hover:text-zinc-300 transition-transform duration-200", isFilterOpen && "rotate-180")}
+                size={15}
+                style={{ color: 'var(--m3-on-surface-variant)' }}
+                className={cn('transition-transform duration-200', openMenu === 'mode' && 'rotate-180')}
               />
-            </motion.button>
+            </button>
 
-            <AnimatePresence>
-              {isFilterOpen && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.88, y: -6 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.92, y: -4 }}
-                  transition={{ type: "spring", stiffness: 450, damping: 22 }}
-                  className="absolute left-0 md:left-auto md:right-0 top-full mt-2 z-50 min-w-[145px] p-1.5 rounded-2xl bg-[#090e1a]/95 border border-white/10 shadow-[0_16px_40px_rgba(0,0,0,0.85)] backdrop-blur-2xl flex flex-col gap-0.5"
-                >
-                  {FILTER_OPTIONS.map(opt => {
-                    const Icon = opt.icon;
-                    const isSelected = filter === opt.id;
-                    return (
-                      <motion.button
-                        key={opt.id}
-                        whileTap={{ scale: 0.94 }}
-                        onClick={() => handleFilterSelect(opt.id)}
-                        className={cn(
-                          "w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition-all text-left",
-                          isSelected
-                            ? "bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 font-black"
-                            : "text-zinc-400 hover:text-white hover:bg-white/5 border border-transparent"
-                        )}
-                      >
-                        <div className="flex items-center gap-2">
-                          <Icon size={13} className={isSelected ? "text-cyan-400" : "text-zinc-500"} />
-                          <span>{opt.label}</span>
-                        </div>
-                        {isSelected && <BadgeCheck size={13} className="text-cyan-400" />}
-                      </motion.button>
-                    );
-                  })}
-                </motion.div>
-              )}
-            </AnimatePresence>
+            {openMenu === 'mode' && (
+              <div
+                className="m3-fade-up absolute left-0 sm:left-auto sm:right-0 top-full mt-2 z-50 w-56 p-2 rounded-[24px] shadow-[0_18px_42px_rgba(0,0,0,0.45)] flex flex-col gap-0.5"
+                style={{ backgroundColor: 'var(--m3-surface-high)' }}
+              >
+                {FEED_MODES.map(mode => {
+                  const selected = feedMode === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => {
+                        setFeedMode(mode.id);
+                        setOpenMenu(null);
+                      }}
+                      className="m3-press w-full flex items-center justify-between px-3.5 py-2.5 rounded-[16px] text-left"
+                      style={{
+                        backgroundColor: selected ? 'var(--m3-primary-container)' : 'transparent',
+                        color: selected ? 'var(--m3-on-primary-container)' : 'var(--m3-on-surface)',
+                      }}
+                    >
+                      <div className="flex flex-col">
+                        <span className="m3-display text-[13.5px] font-semibold leading-tight">
+                          {mode.label}
+                        </span>
+                        <span
+                          className="text-[11px] mt-0.5 leading-tight"
+                          style={{
+                            color: selected ? 'var(--m3-on-primary-container)' : 'var(--m3-on-surface-variant)',
+                            opacity: selected ? 0.85 : 1,
+                          }}
+                        >
+                          {mode.desc}
+                        </span>
+                      </div>
+                      {selected && <Check size={15} />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {/* Cute < page number > Switcher in Header */}
-          <CutePageSwitcher
-            page={page}
-            loading={loading}
-            canPrev={page > 1}
-            canNext={data.length >= 12}
-            onPageChange={handlePageChange}
-            variant="primary"
-            className="w-full flex-1 md:flex-initial justify-between md:justify-center"
-          />
+          {/* Filter Dropdown Pill */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setOpenMenu(prev => (prev === 'filter' ? null : 'filter'))}
+              className="m3-press inline-flex items-center gap-1.5 h-10 px-4 rounded-full text-[13px] font-semibold whitespace-nowrap"
+              style={{
+                backgroundColor: 'var(--m3-surface-container)',
+                color: 'var(--m3-on-surface)',
+              }}
+            >
+              <span>{activeFilter.label}</span>
+              <ChevronDown
+                size={15}
+                style={{ color: 'var(--m3-on-surface-variant)' }}
+                className={cn('transition-transform duration-200', openMenu === 'filter' && 'rotate-180')}
+              />
+            </button>
 
-          {/* Desktop Only: View All Link */}
-          <Link
-            href="/explore?library=drama&keyword=recent"
-            onClick={() => playGummyTap()}
-            className="group flex-shrink-0 hidden md:inline-flex items-center gap-1 text-[11px] font-black text-zinc-400 hover:text-white transition-all uppercase tracking-wider whitespace-nowrap px-3.5 py-1.5 rounded-full bg-white/5 border border-white/5 hover:border-cyan-500/30 active:scale-95"
+            {openMenu === 'filter' && (
+              <div
+                className="m3-fade-up absolute left-0 sm:left-auto sm:right-0 top-full mt-2 z-50 w-40 p-2 rounded-[24px] shadow-[0_18px_42px_rgba(0,0,0,0.45)] flex flex-col gap-0.5"
+                style={{ backgroundColor: 'var(--m3-surface-high)' }}
+              >
+                {FILTER_OPTIONS.map(opt => {
+                  const selected = filter === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setFilter(opt.id);
+                        setPage(1);
+                        setOpenMenu(null);
+                      }}
+                      className="m3-press w-full flex items-center justify-between px-3.5 py-2.5 rounded-[16px] text-left text-[13.5px] font-semibold"
+                      style={{
+                        backgroundColor: selected ? 'var(--m3-primary-container)' : 'transparent',
+                        color: selected ? 'var(--m3-on-primary-container)' : 'var(--m3-on-surface)',
+                      }}
+                    >
+                      <span>{opt.label}</span>
+                      {selected && <Check size={15} />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Refresh Icon Pill */}
+          <button
+            type="button"
+            onClick={handleRefresh}
+            aria-label="Refresh feed"
+            className="m3-press w-10 h-10 rounded-full inline-flex items-center justify-center shrink-0"
+            style={{
+              backgroundColor: 'var(--m3-surface-container)',
+              color: 'var(--m3-on-surface-variant)',
+            }}
           >
-            <span>View All</span>
-            <ChevronRight size={12} className="group-hover:translate-x-0.5 transition-transform text-cyan-400" />
-          </Link>
+            <RefreshCw size={15} className={cn(refreshing && 'animate-spin')} />
+          </button>
+
+          {/* Clean Borderless Pagination Pill */}
+          <div
+            className="inline-flex items-center h-10 rounded-full px-1 gap-0.5"
+            style={{ backgroundColor: 'var(--m3-surface-container)' }}
+          >
+            <button
+              type="button"
+              disabled={page <= 1 || loading}
+              onClick={() => setPage(p => Math.max(1, p - 1))}
+              aria-label="Previous page"
+              className="m3-press w-8 h-8 rounded-full inline-flex items-center justify-center disabled:opacity-30"
+              style={{ color: 'var(--m3-on-surface)' }}
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <span
+              className="m3-display text-[13px] font-bold min-w-[26px] text-center"
+              style={{ color: 'var(--m3-on-surface)' }}
+            >
+              {page}
+            </span>
+            <button
+              type="button"
+              disabled={!canNext || loading}
+              onClick={() => setPage(p => p + 1)}
+              aria-label="Next page"
+              className="m3-press w-8 h-8 rounded-full inline-flex items-center justify-center disabled:opacity-30"
+              style={{ color: 'var(--m3-on-surface)' }}
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* --- GRID CONTENT WITH CONTINUOUS CARD SCROLL (CylinderPageSlider) --- */}
-      <CylinderPageSlider
-        page={page}
-        loading={loading}
-        skeletonCount={24}
-        gridClassName="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3.5 md:gap-6 relative perf-contain"
-      >
-        {data.length > 0 ? (
-          data.slice(0, 24).map((drama, idx) => (
-            <div
-              key={`${drama.id}-${filter}-${idx}`}
-              className="group relative z-10 transform-gpu will-change-transform transition-transform duration-300 hover:scale-[1.03] hover:z-50"
-            >
-              <DCard item={drama} />
+      {/* Ultra-Light Borderless Grid with Generous Breathing Space */}
+      {loading ? (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-4 gap-y-7 sm:gap-x-5 sm:gap-y-8 md:gap-x-6 md:gap-y-10">
+          {Array.from({ length: 12 }).map((_, i) => (
+            <div key={i} className="flex flex-col gap-2.5">
+              <div className="m3-skeleton aspect-[2/3] w-full rounded-[24px]" />
+              <div className="m3-skeleton h-4 w-3/4 rounded-full" />
+              <div className="m3-skeleton h-3 w-2/5 rounded-full" />
             </div>
-          ))
-        ) : (
-          <div className="col-span-full h-48 md:h-64 flex flex-col items-center justify-center rounded-[24px] md:rounded-[32px] border border-white/5 bg-white/5 backdrop-blur-md">
-            <Zap className="w-10 h-10 md:w-12 md:h-12 text-zinc-700 mb-4 opacity-50" />
-            <p className="text-zinc-500 text-[9px] md:text-[10px] font-black uppercase tracking-[0.4em]">No active releases found</p>
-          </div>
-        )}
-      </CylinderPageSlider>
+          ))}
+        </div>
+      ) : rankedData.length > 0 ? (
+        <div
+          key={`${filter}-${feedMode}-${page}`}
+          className="m3-fade-up grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-4 gap-y-7 sm:gap-x-5 sm:gap-y-8 md:gap-x-6 md:gap-y-10"
+        >
+          {rankedData.map((item, idx) => (
+            <MediaCard key={item.id} item={item} priority={idx < 6} />
+          ))}
+        </div>
+      ) : (
+        <div
+          className="w-full py-20 rounded-[32px] flex flex-col items-center justify-center gap-2"
+          style={{ backgroundColor: 'var(--m3-surface-low)' }}
+        >
+          <p className="m3-display text-lg font-semibold" style={{ color: 'var(--m3-on-surface)' }}>
+            Nothing here yet
+          </p>
+          <p className="text-sm" style={{ color: 'var(--m3-on-surface-variant)' }}>
+            Try another filter or refresh.
+          </p>
+        </div>
+      )}
 
-      {/* --- BOTTOM CENTERED PAGE SWITCHER --- */}
-      <div className="w-full flex items-center justify-center mt-6 md:mt-8 px-2 sm:px-0">
-        <CutePageSwitcher
-          page={page}
-          loading={loading}
-          canPrev={page > 1}
-          canNext={data.length >= 12}
-          onPageChange={handlePageChange}
-          variant="primary"
-          className="w-full sm:w-auto justify-between sm:justify-center"
-        />
+      {/* Calm Footer Actions: Load Next Page + Explore */}
+      <div className="w-full flex items-center justify-center gap-3 mt-10">
+        <div
+          className="inline-flex items-center h-11 rounded-full px-1.5 gap-1"
+          style={{ backgroundColor: 'var(--m3-surface-container)' }}
+        >
+          <button
+            type="button"
+            disabled={page <= 1 || loading}
+            onClick={() => setPage(p => Math.max(1, p - 1))}
+            aria-label="Previous page"
+            className="m3-press w-9 h-9 rounded-full inline-flex items-center justify-center disabled:opacity-30"
+            style={{ color: 'var(--m3-on-surface)' }}
+          >
+            <ChevronLeft size={18} />
+          </button>
+          <span
+            className="m3-display text-sm font-bold px-3"
+            style={{ color: 'var(--m3-on-surface)' }}
+          >
+            Page {page}
+          </span>
+          <button
+            type="button"
+            disabled={!canNext || loading}
+            onClick={() => setPage(p => p + 1)}
+            aria-label="Next page"
+            className="m3-press w-9 h-9 rounded-full inline-flex items-center justify-center disabled:opacity-30"
+            style={{ color: 'var(--m3-on-surface)' }}
+          >
+            <ChevronRight size={18} />
+          </button>
+        </div>
+
+        <Link
+          href="/explore?library=drama&keyword=recent"
+          className="m3-press h-11 px-5 rounded-full inline-flex items-center text-[13.5px] font-semibold"
+          style={{
+            backgroundColor: 'var(--m3-primary-container)',
+            color: 'var(--m3-on-primary-container)',
+          }}
+        >
+          Browse all
+        </Link>
       </div>
-
     </section>
   );
 }

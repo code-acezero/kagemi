@@ -2,8 +2,8 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ZoomIn, ZoomOut, RotateCcw, Check, Move, Crop } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import KagemiIcon from '@/components/UIx/KagemiIcons';
 import FantasyFrame from './FantasyFrame';
 
 interface AvatarCropperModalProps {
@@ -65,6 +65,19 @@ export default function AvatarCropperModal({
       setPosition({ x: 0, y: 0 });
     }
   }, [isOpen, imageSrc]);
+
+  // Lock background page & IosScrollGlide scrolling while cropper modal is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevDocOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevDocOverflow;
+    };
+  }, [isOpen]);
 
   const handleImageLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const target = e.currentTarget;
@@ -208,42 +221,67 @@ export default function AvatarCropperModal({
 
   if (!isOpen) return null;
 
+  const displayFont = {
+    fontFamily: 'var(--font-m3-display), var(--font-m3-body), ui-rounded, sans-serif',
+  };
+
   const modalContent = (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[99990] flex items-center justify-center pt-[66px] pb-[76px] sm:pt-[70px] sm:pb-[82px] px-2 sm:px-4 md:px-6 bg-black/85 backdrop-blur-md overflow-hidden">
+      <div
+        className="fixed inset-0 z-[100020] flex items-center justify-center pt-[74px] pb-[88px] px-3 sm:px-5 overflow-hidden overscroll-contain"
+        style={{
+          backgroundColor: 'rgba(6, 6, 9, 0.6)',
+          backdropFilter: 'blur(20px) saturate(1.25)',
+          WebkitBackdropFilter: 'blur(20px) saturate(1.25)',
+          ...displayFont,
+        }}
+        onClick={(e) => { if (e.target === e.currentTarget && !isProcessing) onClose(); }}
+      >
         <motion.div
-          initial={{ scale: 0.95, opacity: 0, y: 16 }}
+          initial={{ scale: 0.96, opacity: 0, y: 14 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
-          exit={{ scale: 0.95, opacity: 0, y: 16 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
-          className="relative w-full max-w-lg sm:max-w-2xl max-h-full bg-[#0a0a12]/95 backdrop-blur-2xl border border-white/15 rounded-3xl shadow-[0_25px_60px_rgba(0,0,0,0.9)] flex flex-col overflow-hidden mx-auto text-white"
+          exit={{ scale: 0.97, opacity: 0, y: 10 }}
+          transition={{ duration: 0.24, ease: [0.32, 0.72, 0, 1] }}
+          className="relative w-full max-w-lg sm:max-w-xl max-h-full rounded-[34px] flex flex-col overflow-hidden mx-auto text-white"
+          style={{
+            backgroundColor: 'rgba(18, 18, 22, 0.9)',
+            backdropFilter: 'blur(34px) saturate(1.5)',
+            WebkitBackdropFilter: 'blur(34px) saturate(1.5)',
+            boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.1), 0 32px 90px rgba(0,0,0,0.85)',
+          }}
         >
           {/* Header */}
-          <div className="flex items-center justify-between px-6 pt-5 pb-3 border-b border-white/10 shrink-0">
+          <div className="flex items-center justify-between px-6 pt-6 pb-3 shrink-0">
             <div>
-              <h3 className="text-base font-black text-white tracking-tight flex items-center gap-2">
-                <Crop size={16} className="text-primary" /> Reposition & Crop Avatar
+              <h3 className="text-[22px] font-semibold text-white tracking-tight leading-tight">
+                Edit Avatar
               </h3>
-              <p className="text-xs text-zinc-400 mt-0.5">Drag photo to position, slider or scroll to zoom</p>
+              <p className="text-[13.5px] text-zinc-400 font-medium mt-0.5">
+                Drag to reposition, pinch or slide to zoom
+              </p>
             </div>
             <button
+              type="button"
               onClick={onClose}
-              className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 text-zinc-400 hover:text-white transition-colors"
+              aria-label="Close editor"
+              className="w-10 h-10 flex items-center justify-center rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200 hover:text-white transition-colors ios-tap shrink-0"
             >
-              <X size={16} />
+              <KagemiIcon name="close" size={18} strokeWidth={2.7} />
             </button>
           </div>
 
-          {/* Interactive Viewport */}
-          <div className="p-4 sm:p-6 flex flex-col items-center justify-center bg-black/40 overflow-y-auto min-h-0 flex-1 custom-scrollbar">
+          {/* Interactive Circular Viewport */}
+          <div className="px-6 py-5 flex flex-col items-center justify-center overflow-y-auto min-h-0 flex-1 no-scrollbar">
             <div
               ref={containerRef}
               onMouseDown={handleMouseDown}
               onTouchStart={handleTouchStart}
               onWheel={handleWheel}
-              className="relative w-[240px] h-[240px] rounded-full overflow-hidden border-2 border-primary/50 shadow-[0_0_30px_rgba(168,85,247,0.3)] cursor-grab active:cursor-grabbing select-none group touch-none bg-zinc-950 flex items-center justify-center"
+              className="relative w-[240px] h-[240px] rounded-full overflow-hidden cursor-grab active:cursor-grabbing select-none group touch-none bg-zinc-950 flex items-center justify-center"
+              style={{
+                boxShadow: '0 0 0 3px rgba(45, 212, 191, 0.45), 0 0 42px rgba(20, 184, 166, 0.18), 0 20px 50px rgba(0,0,0,0.6)',
+              }}
             >
-              {/* Image Element - Fixed in container, panned via constrained translate */}
               <div
                 className="absolute inset-0 flex items-center justify-center pointer-events-none"
                 style={{
@@ -271,27 +309,27 @@ export default function AvatarCropperModal({
                 />
               </div>
 
-              {/* Grid Lines Overlay */}
-              <div className="absolute inset-0 border border-white/10 rounded-full pointer-events-none grid grid-cols-3 grid-rows-3 opacity-30 group-hover:opacity-60 transition-opacity z-10">
-                <div className="border-r border-b border-white/20" />
-                <div className="border-r border-b border-white/20" />
-                <div className="border-b border-white/20" />
-                <div className="border-r border-b border-white/20" />
-                <div className="border-r border-b border-white/20" />
-                <div className="border-b border-white/20" />
-                <div className="border-r border-white/20" />
-                <div className="border-r border-white/20" />
+              {/* Minimal Rule-of-Thirds Grid */}
+              <div className="absolute inset-0 rounded-full pointer-events-none grid grid-cols-3 grid-rows-3 opacity-0 group-hover:opacity-55 transition-opacity z-10">
+                <div className="border-r border-b border-white/25" />
+                <div className="border-r border-b border-white/25" />
+                <div className="border-b border-white/25" />
+                <div className="border-r border-b border-white/25" />
+                <div className="border-r border-b border-white/25" />
+                <div className="border-b border-white/25" />
+                <div className="border-r border-white/25" />
+                <div className="border-r border-white/25" />
                 <div />
               </div>
 
-              {/* Drag Hint */}
-              <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none bg-black/20 z-10">
-                <span className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/70 backdrop-blur-md text-[10px] font-bold text-white shadow-lg">
-                  <Move size={12} /> Drag to Reposition
+              {/* Subtle Hover Hint */}
+              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10">
+                <span className="px-3 py-1 rounded-full bg-black/70 backdrop-blur-md text-[11.5px] font-medium text-white whitespace-nowrap">
+                  Drag to move
                 </span>
               </div>
 
-              {/* Equipped Fantasy Frame Preview */}
+              {/* Equipped Frame Preview */}
               {activeFrameId && activeFrameId !== 'default' && activeFrameId !== 'none' && (
                 <div className="absolute inset-0 pointer-events-none z-20">
                   <FantasyFrame frameId={activeFrameId} transparentBg className="w-full h-full scale-[1.15]">
@@ -301,26 +339,29 @@ export default function AvatarCropperModal({
               )}
             </div>
 
-            {/* Zoom Controls */}
-            <div className="w-full mt-6 space-y-3 px-2">
-              <div className="flex items-center justify-between text-xs font-bold text-zinc-400">
-                <span className="flex items-center gap-1.5">
-                  <ZoomIn size={14} className="text-primary" /> Zoom Level: {Math.round(zoom * 100)}%
+            {/* Borderless Zoom Controls */}
+            <div className="w-full mt-7 p-4 rounded-[26px] space-y-3" style={{ backgroundColor: 'rgba(255, 255, 255, 0.048)' }}>
+              <div className="flex items-center justify-between text-[13.5px] font-semibold">
+                <span className="text-zinc-200">
+                  Zoom <span className="text-teal-300 ml-1">{Math.round(zoom * 100)}%</span>
                 </span>
                 <button
+                  type="button"
                   onClick={handleReset}
-                  className="flex items-center gap-1 text-[11px] text-zinc-400 hover:text-white transition-colors"
+                  className="h-7 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.14] flex items-center gap-1.5 text-[12px] text-zinc-200 transition-colors ios-tap"
                 >
-                  <RotateCcw size={12} /> Reset
+                  <KagemiIcon name="refresh" size={13} strokeWidth={2.5} /> Reset
                 </button>
               </div>
 
               <div className="flex items-center gap-3">
                 <button
+                  type="button"
                   onClick={() => setZoom((z) => Math.max(0.3, +(z - 0.1).toFixed(2)))}
-                  className="w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-300 transition-colors"
+                  aria-label="Zoom out"
+                  className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-zinc-100 transition-colors ios-tap shrink-0"
                 >
-                  <ZoomOut size={14} />
+                  <KagemiIcon name="minus" size={16} />
                 </button>
 
                 <input
@@ -330,38 +371,43 @@ export default function AvatarCropperModal({
                   step="0.02"
                   value={zoom}
                   onChange={(e) => setZoom(parseFloat(e.target.value))}
-                  className="flex-1 accent-primary h-1.5 bg-white/10 rounded-lg cursor-pointer"
+                  className="flex-1 h-2 bg-white/[0.12] rounded-full cursor-pointer"
+                  style={{ accentColor: '#2dd4bf' }}
                 />
 
                 <button
+                  type="button"
                   onClick={() => setZoom((z) => Math.min(3, +(z + 0.1).toFixed(2)))}
-                  className="w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-300 transition-colors"
+                  aria-label="Zoom in"
+                  className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-zinc-100 transition-colors ios-tap shrink-0"
                 >
-                  <ZoomIn size={14} />
+                  <KagemiIcon name="plus" size={16} />
                 </button>
               </div>
             </div>
           </div>
 
           {/* Action Buttons */}
-          <div className="p-4 border-t border-white/10 bg-white/[0.02] flex items-center justify-end gap-3">
+          <div className="px-6 pb-6 pt-2 flex items-center justify-end gap-2.5 shrink-0">
             <button
+              type="button"
               onClick={onClose}
               disabled={isProcessing}
-              className="px-4 py-2 rounded-xl text-xs font-bold text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
+              className="h-11 px-6 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-[14.5px] font-semibold text-zinc-200 hover:text-white transition-colors ios-tap"
             >
               Cancel
             </button>
             <button
+              type="button"
               onClick={handleApply}
               disabled={isProcessing}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-primary to-purple-600 hover:from-primary/90 hover:to-purple-500 text-xs font-bold text-white shadow-lg shadow-primary/25 flex items-center gap-1.5 transition-all duration-150 active:scale-95 disabled:opacity-50"
+              className="h-11 px-7 rounded-full bg-white hover:bg-zinc-200 text-[#09090b] text-[14.5px] font-semibold inline-flex items-center gap-2 transition-colors ios-tap disabled:opacity-50"
             >
               {isProcessing ? (
-                <span>Processing...</span>
+                <span>Saving…</span>
               ) : (
                 <>
-                  <Check size={14} strokeWidth={3} /> Save Avatar
+                  <KagemiIcon name="check" size={16} strokeWidth={3} /> Save Avatar
                 </>
               )}
             </button>

@@ -60,6 +60,22 @@ These directives are mandatory for all AI agents working in this repository. Fol
   - Use clean typography, deliberate whitespace, subtle color distinctions, or minimalistic divider lines instead of nested sub-boxes and excessive borders.
   - Keep suggestion rows, chips, and metadata sleek, airy, and restrained (e.g. max 5-6 clean, lightweight items instead of long endless rows of enclosed boxes).
 
+---
+
+## 7. Primary Typography Rule (Rounded Puffed Font)
+- **The rounded puffed font (`Fredoka` / `var(--font-m3-display)`) is Kagemi's main font across the entire platform**:
+  - Use `var(--font-m3-display), var(--font-m3-body), ui-rounded, sans-serif` (or Tailwind `font-sans` / `font-display`) as the default for headings, body UI, navigation, pills, buttons, level badges, numbers, and toasts.
+  - Give rounded display headings generous line-height (`leading-[1.15]` to `leading-[1.2]`) and slight bottom padding where needed so descenders (`g`, `y`, `p`, `j`) never clip.
+  - Avoid introducing harsh condensed, monospace, or sharp uppercase fonts (like `font-lemon`) for standard UI elements.
+
+---
+
+## 8. Nholm UI System (Glide Scroll, Edge Feathers & Skill)
+- **Always follow the `nholm-ui` skill** (`.agents/skills/nholm-ui/SKILL.md`) for every page, component, modal, icon, and interaction.
+- **Heavy-Weighted iOS Glide Scroll (`IosScrollGlide.tsx`)**: keep global frame-rate independent inertia wheel scrolling (`DAMPING = 0.075`) mounted across every page with `html { scroll-behavior: auto; }`, bypassing touch devices and inner scroll regions, and respecting `prefers-reduced-motion: reduce`.
+- **Top & Bottom Edge Feathers (`ViewportFeathers.tsx`)**: keep seamless feathered blur edges with proper fade radius at both the top and bottom of the viewport (and mask feathers on internal scrollable panels with pinned headers).
+- **Custom Icon Pack**: use `KagemiIcon` (`src/components/UIx/KagemiIcons.tsx`) everywhere and extend it with matching puffed rounded glyphs when an icon is missing.
+
 
 <!-- BEGIN:nextjs-agent-rules -->
 
@@ -70,3 +86,11 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

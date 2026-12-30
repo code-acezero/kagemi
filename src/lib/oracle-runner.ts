@@ -62,6 +62,7 @@ export async function checkRecentEpisodeAlerts() {
 
     const notificationsToInsert: any[] = [];
 
+    const candidateNotifications: any[] = [];
     for (const watcher of watchingList) {
       const watcherRawId = String(watcher.anime_id || '').trim();
       const watcherNumMatch = watcherRawId.match(/(\d+)$/);
@@ -81,25 +82,37 @@ export async function checkRecentEpisodeAlerts() {
       // Only notify if user hasn't already watched this episode
       if (watchedEp >= latestEp) continue;
 
-      const targetLink = `/watch/${watcher.anime_id}?ep=${latestEp}`;
+      const targetLink = `/play/${watcher.anime_id}?ep=${latestEp}`;
+      candidateNotifications.push({
+        user_id: watcher.user_id,
+        type: 'anime_update',
+        content: `New episode (${latestEp}) of "${airedItem.title || watcher.anime_title}" is now available!`,
+        image_url: airedItem.poster || watcher.anime_image,
+        link: targetLink,
+        is_read: false,
+      });
+    }
 
-      // Deduplicate against notifications table to avoid duplicate alerts
-      const { data: existing } = await adminClient
+    // Batch deduplication in a single query (eliminates N+1 round trips!)
+    if (candidateNotifications.length > 0) {
+      const uniqueLinks = Array.from(new Set(candidateNotifications.map((n) => n.link)));
+      const uniqueUserIds = Array.from(new Set(candidateNotifications.map((n) => n.user_id)));
+      const { data: existingRows } = await adminClient
         .from('notifications')
-        .select('id')
-        .eq('user_id', watcher.user_id)
-        .eq('link', targetLink)
-        .maybeSingle();
+        .select('user_id, link')
+        .in('user_id', uniqueUserIds)
+        .in('link', uniqueLinks);
 
-      if (!existing) {
-        notificationsToInsert.push({
-          user_id: watcher.user_id,
-          type: 'anime_update',
-          content: `New episode (${latestEp}) of "${airedItem.title || watcher.anime_title}" is now available!`,
-          image_url: airedItem.poster || watcher.anime_image,
-          link: targetLink,
-          is_read: false
-        });
+      const existingKeys = new Set(
+        (existingRows || []).map((r: any) => `${r.user_id}::${r.link}`)
+      );
+
+      for (const n of candidateNotifications) {
+        const dedupKey = `${n.user_id}::${n.link}`;
+        if (!existingKeys.has(dedupKey)) {
+          existingKeys.add(dedupKey);
+          notificationsToInsert.push(n);
+        }
       }
     }
 
@@ -162,7 +175,7 @@ export async function checkAllLibraryUpdates() {
       let latestEpCount = 0;
       let title = sampleItem.anime_title || id;
       let image = sampleItem.anime_image;
-      let targetLink = `/watch/${id}`;
+      let targetLink = `/play/${id}`;
       const isReadingMedia = ['manga', 'manhwa', 'manhua', 'comic', 'webtoon', 'novel', 'light_novel', 'web_novel'].includes(mediaType) || id.startsWith('manga-') || id.startsWith('novel-');
 
       try {
@@ -193,7 +206,7 @@ export async function checkAllLibraryUpdates() {
             latestEpCount = info.episodes.episodes.length;
             title = info.detail?.title || title;
             image = info.detail?.image || image;
-            targetLink = `/donghua-watch/${id}`;
+            targetLink = `/play/${id}?source=donghua&audio=cn`;
           }
         } else if (mediaType === 'drama') {
           const info = await omni.drama.getDetail(id);
@@ -217,7 +230,7 @@ export async function checkAllLibraryUpdates() {
             latestEpCount = info.episodes.length;
             title = info.title || title;
             image = info.image || image;
-            targetLink = `/watch/${id}?audio=hi`;
+            targetLink = `/play/${id}?audio=hi`;
           }
         } else {
           const info = await AnimeService.getAnimeInfo(id);
@@ -225,7 +238,7 @@ export async function checkAllLibraryUpdates() {
             latestEpCount = info.episodes.length;
             title = info.title || title;
             image = info.poster || image;
-            targetLink = `/watch/${id}`;
+            targetLink = `/play/${id}`;
           }
         }
       } catch (err) {

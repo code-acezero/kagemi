@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Bell, X, Check, Trash2, CheckCheck, ExternalLink, Film, Tv, MessageSquare, AlertTriangle, Gift, Loader2 } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { Loader2 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '@/lib/supabase';
@@ -10,6 +11,20 @@ import { formatDistanceToNow } from 'date-fns';
 import { useRouter } from 'next/navigation';
 import { useSettings } from '@/hooks/useSettings';
 import { cn } from '@/lib/utils';
+import KagemiIcon from '@/components/UIx/KagemiIcons';
+import {
+  addGuestNotifications,
+  classifyNotification,
+  deleteNotificationOffline,
+  emitToast,
+  markAllNotificationsReadOffline,
+  markNotificationReadOffline,
+  NotificationCategory,
+  readGuestNotifications,
+  sendBrowserPush,
+  writeGuestNotifications,
+} from '@/lib/notificationsEngine';
+import { onCrossTab } from '@/lib/syncEngine';
 
 export interface NotificationItem {
   id: string;
@@ -140,9 +155,12 @@ export default function Notifications({ buttonClassName, bellSize = 20, unboxed 
     };
   }, []);
 
-  // 1. Fetch real notifications from Supabase
+  // 1. Fetch real notifications (Supabase for signed-in users, persistent inbox for guests)
   const fetchNotifications = useCallback(async () => {
-    if (!user || !supabase) return;
+    if (!user || !supabase) {
+      setNotifications(readGuestNotifications());
+      return;
+    }
     setLoading(true);
     try {
       const { data, error } = await supabase
@@ -150,7 +168,7 @@ export default function Notifications({ buttonClassName, bellSize = 20, unboxed 
         .select('*')
         .eq('user_id', user.id)
         .order('created_at', { ascending: false })
-        .limit(40);
+        .limit(50);
 
       if (error) throw error;
       setNotifications(data || []);
@@ -161,12 +179,32 @@ export default function Notifications({ buttonClassName, bellSize = 20, unboxed 
     }
   }, [user]);
 
-  // Combine real and temp notifications for display
-  const allNotifications = [...tempNotifications, ...notifications].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  // Combine real and temp notifications cleanly with ID deduplication
+  const allNotifications = (() => {
+    const map = new Map<string, NotificationItem>();
+    for (const item of [...tempNotifications, ...notifications]) {
+      if (!item?.id) continue;
+      if (!map.has(item.id)) map.set(item.id, item);
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  })();
+
+  // Cross-tab notification sync
+  useEffect(() => {
+    const unsub = onCrossTab('notifications-updated', () => {
+      fetchNotifications();
+    });
+    return () => unsub();
+  }, [fetchNotifications]);
 
   // 2. Realtime listener, background Oracle check & initial load
   useEffect(() => {
-    if (!user || !supabase) return;
+    if (!user || !supabase) {
+      setNotifications(readGuestNotifications());
+      return;
+    }
 
     fetchNotifications();
 
@@ -178,7 +216,7 @@ export default function Notifications({ buttonClassName, bellSize = 20, unboxed 
         sessionStorage.setItem('oracle_checked_timestamp', String(now));
         fetch('/api/oracle').catch(() => {});
       }
-    } catch (e) {}
+    } catch {}
 
     const channelName = `realtime-notifications-${user.id}-${Math.random().toString(36).substring(2, 9)}`;
     const channel = supabase
@@ -194,33 +232,28 @@ export default function Notifications({ buttonClassName, bellSize = 20, unboxed 
         (payload: any) => {
           fetchNotifications();
           if (payload.eventType === 'INSERT' && payload.new) {
-            // Live broadcast to pet mascot in the top nav island
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('shadow-whisper', {
-                detail: {
-                  id: Date.now(),
-                  type: 'info',
-                  title: 'New Episode Alert!',
-                  message: payload.new.content,
-                  link: payload.new.link
-                }
-              }));
-            }
+            const notifType = String(payload.new.type || '').toLowerCase();
+            const isEpisode =
+              notifType === 'anime_update' ||
+              notifType === 'manga_update' ||
+              notifType === 'episode_alert';
+            const isSocial = notifType === 'reply' || notifType === 'mention';
+            if (isEpisode && settings?.newEpAlerts === false) return;
+            if (isSocial && settings?.communityAlerts === false) return;
 
-            if (settings?.pushNotifs !== false && typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-              try {
-                const notif = new window.Notification('Kagemi Alert', {
-                  body: payload.new.content || 'New alert received',
-                  icon: '/icon.png'
-                });
-                notif.onclick = () => {
-                  window.focus();
-                  if (payload.new.link) router.push(payload.new.link);
-                };
-              } catch (err) {
-                console.error('Push notification error:', err);
-              }
-            }
+            emitToast({
+              type: 'info',
+              title: isEpisode ? 'New Episode' : 'Notification',
+              message: payload.new.content || 'New alert received',
+              link: payload.new.link,
+            });
+
+            sendBrowserPush({
+              title: isEpisode ? 'Kagemi · New Episode' : 'Kagemi Alert',
+              body: payload.new.content || 'New alert received',
+              link: payload.new.link,
+              enabled: settings?.pushNotifs !== false,
+            });
           }
         }
       )
@@ -229,16 +262,16 @@ export default function Notifications({ buttonClassName, bellSize = 20, unboxed 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [user, fetchNotifications, settings?.pushNotifs, router]);
+  }, [user, fetchNotifications, settings?.pushNotifs, settings?.newEpAlerts, settings?.communityAlerts]);
 
-  // Guest Traveller Episode Checker (Anikoto Client Sync)
+  // Guest Traveller Episode Checker (persists into guest inbox across reloads!)
   useEffect(() => {
-    if (user || typeof window === 'undefined') return;
+    if (user || typeof window === 'undefined' || settings?.newEpAlerts === false) return;
 
     const checkGuestEpisodes = async () => {
       try {
         const localWatchlist = JSON.parse(localStorage.getItem('shadow_watchlist') || '[]');
-        const watching = localWatchlist.filter((item: any) => (item.status === 'watching' || !item.status));
+        const watching = localWatchlist.filter((item: any) => item.status === 'watching' || !item.status);
         if (watching.length === 0) return;
 
         const res = await fetch('/api/anime/airing-today?page=1&perPage=24&releasedOnly=true');
@@ -248,7 +281,7 @@ export default function Notifications({ buttonClassName, bellSize = 20, unboxed 
         if (!recentEpisodes || recentEpisodes.length === 0) return;
 
         const notifiedMap = JSON.parse(localStorage.getItem('shadow_guest_notified') || '{}');
-        const newTempList: NotificationItem[] = [];
+        const newAlerts: NotificationItem[] = [];
 
         for (const localItem of watching) {
           const localId = String(localItem.id || localItem.anime_id || '').trim();
@@ -269,116 +302,87 @@ export default function Notifications({ buttonClassName, bellSize = 20, unboxed 
           const notifyKey = `${localId}-ep-${latestEp}`;
           if (notifiedMap[notifyKey]) continue;
 
-          // Mark notified locally
           notifiedMap[notifyKey] = true;
+          const link = `/play/${localId}?ep=${latestEp}`;
+          const content = `Episode ${latestEp} of ${matchedAired.title || localItem.title || localItem.anime_title} is out`;
 
-          newTempList.push({
-            id: `temp-${notifyKey}`,
+          newAlerts.push({
+            id: `guest-${notifyKey}`,
             user_id: 'guest',
             type: 'anime_update',
-            content: `New episode (${latestEp}) of "${matchedAired.title || localItem.title || localItem.anime_title}" is now available!`,
+            content,
             image_url: matchedAired.poster || localItem.poster || localItem.anime_image,
-            link: `/watch/${localId}?ep=${latestEp}`,
+            link,
             is_read: false,
-            created_at: new Date().toISOString()
+            created_at: new Date().toISOString(),
           });
 
-          // Dispatch whisper to mascot!
-          window.dispatchEvent(new CustomEvent('shadow-whisper', {
-            detail: {
-              id: Date.now(),
-              type: 'info',
-              title: 'New Episode Alert!',
-              message: `Episode ${latestEp} of "${matchedAired.title || localItem.title}" is now available!`,
-              link: `/watch/${localId}?ep=${latestEp}`
-            }
-          }));
+          emitToast({
+            type: 'info',
+            title: 'New Episode',
+            message: content,
+            link,
+          });
         }
 
-        if (newTempList.length > 0) {
+        if (newAlerts.length > 0) {
           localStorage.setItem('shadow_guest_notified', JSON.stringify(notifiedMap));
-          setTempNotifications(prev => [...newTempList, ...prev]);
+          const updated = addGuestNotifications(newAlerts);
+          setNotifications(updated);
         }
       } catch (err) {
         console.warn('Guest episode check error:', err);
       }
     };
 
-    // Run 3 seconds after page load so it doesn't block critical rendering
     const timer = setTimeout(checkGuestEpisodes, 3000);
     return () => clearTimeout(timer);
-  }, [user]);
+  }, [user, settings?.newEpAlerts]);
 
   const unreadCount = allNotifications.filter(n => !n.is_read).length;
 
-  // 3. Mark all notifications as read
+  // 3. Mark all notifications as read (works online & offline for both guests & signed-in)
   const markAllRead = async () => {
-    if (!user || !supabase || allNotifications.length === 0) return;
-    try {
-      setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
-      setTempNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
-
-      await supabase
-        .from('notifications')
-        .update({ is_read: true })
-        .eq('user_id', user.id)
-        .eq('is_read', false);
-    } catch (err) {
-      console.error('Error marking all as read:', err);
-    }
+    if (allNotifications.length === 0) return;
+    const unreadIds = notifications.filter((n) => !n.is_read).map((n) => n.id);
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    setTempNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    markAllNotificationsReadOffline(user?.id, unreadIds);
   };
 
-  // 4. Clear all notifications (DELETE SAFELY BY ID)
+  // 4. Clear all notifications safely (works online & offline)
   const clearAll = async () => {
-    if (!user || !supabase || allNotifications.length === 0) return;
-    const realIds = notifications.map(n => n.id).filter(Boolean);
-    try {
-      setNotifications([]);
-      setTempNotifications([]);
-      if (realIds.length > 0) {
-        await supabase
-          .from('notifications')
-          .delete()
-          .in('id', realIds);
-      }
-    } catch (err) {
-      console.error('Error clearing notifications:', err);
+    if (allNotifications.length === 0) return;
+    const realIds = notifications.map((n) => n.id).filter(Boolean);
+    setNotifications([]);
+    setTempNotifications([]);
+    if (!user) {
+      writeGuestNotifications([]);
+      return;
+    }
+    for (const id of realIds) {
+      deleteNotificationOffline(user.id, id);
     }
   };
 
-  // 5. Delete single notification
+  // 5. Delete single notification (works online & offline)
   const removeNotif = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!user || !supabase) return;
-    try {
-      setNotifications(prev => prev.filter(n => n.id !== id));
-      setTempNotifications(prev => prev.filter(n => n.id !== id));
-      await supabase
-        .from('notifications')
-        .delete()
-        .eq('id', id);
-    } catch (err) {
-      console.error('Error deleting notification:', err);
-    }
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+    setTempNotifications((prev) => prev.filter((n) => n.id !== id));
+    deleteNotificationOffline(user?.id, id);
   };
 
-  // 6. Handle click notification (Mark read & Navigate)
+  // 6. Handle click notification (Mark read offline-safe & Navigate)
   const handleNotifClick = async (item: NotificationItem) => {
-    if (!item.is_read && user && supabase) {
-      try {
-        setNotifications(prev =>
-          prev.map(n => (n.id === item.id ? { ...n, is_read: true } : n))
-        );
-        setTempNotifications(prev =>
-          prev.map(n => (n.id === item.id ? { ...n, is_read: true } : n))
-        );
-        await supabase
-          .from('notifications')
-          .update({ is_read: true })
-          .eq('id', item.id);
-      } catch (err) {
-        console.error('Error marking read:', err);
-      }
+    if (!item.is_read) {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === item.id ? { ...n, is_read: true } : n))
+      );
+      setTempNotifications((prev) =>
+        prev.map((n) => (n.id === item.id ? { ...n, is_read: true } : n))
+      );
+      markNotificationReadOffline(user?.id, item.id);
     }
 
     if (item.link?.startsWith('#claim:')) {
@@ -386,207 +390,479 @@ export default function Notifications({ buttonClassName, bellSize = 20, unboxed 
     }
     if (item.link && item.link !== '#claimed') {
       setIsOpen(false);
-      router.push(item.link);
+      // Automatically map any legacy watch notification links into unified /play/
+      const target = item.link
+        .replace(/^\/donghua-watch\//, '/play/')
+        .replace(/^\/watch\//, '/play/');
+      router.push(target);
     }
   };
+
+  const [filterTab, setFilterTab] = useState<NotificationCategory>('all');
+  const [mounted, setMounted] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const [panelMetrics, setPanelMetrics] = useState({ width: 376, height: 320, shiftRight: 0 });
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  // Close on Escape
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen]);
+
+  const measurePanel = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const vw = window.innerWidth;
+    const targetW = Math.min(376, vw - 24);
+    let shiftRight = 0;
+    const rect = wrapperRef.current?.getBoundingClientRect();
+    if (rect) {
+      const leftRoom = rect.right - 12;
+      if (targetW > leftRoom) {
+        shiftRight = targetW - leftRoom;
+      }
+    }
+    const rawH = contentRef.current?.scrollHeight || 260;
+    const maxH = Math.min(500, window.innerHeight - 168);
+    setPanelMetrics({
+      width: targetW,
+      height: Math.max(200, Math.min(rawH, maxH)),
+      shiftRight,
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    measurePanel();
+    const raf = requestAnimationFrame(measurePanel);
+    window.addEventListener('resize', measurePanel);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', measurePanel);
+    };
+  }, [isOpen, filterTab, allNotifications.length, measurePanel]);
 
   const getNotifIcon = (type?: string) => {
     switch (type) {
       case 'anime_update':
       case 'EPISODE_ALERT':
-        return <Tv size={14} className="text-emerald-400" />;
+        return <KagemiIcon name="tv" size={18} className="text-teal-300" />;
       case 'GUILD_WARNING':
-        return <AlertTriangle size={14} className="text-yellow-400" />;
+        return <KagemiIcon name="alert" size={18} className="text-amber-300" />;
       case 'REPLY':
-        return <MessageSquare size={14} className="text-sky-400" />;
+        return <KagemiIcon name="message" size={18} className="text-zinc-100" />;
       case 'MENTION':
-        return <Bell size={14} className="text-red-400" />;
+        return <KagemiIcon name="bell" size={18} className="text-zinc-100" />;
       case 'system':
       case 'GUILD_GIFT':
       case 'STAFF_PROMOTION':
-        return <Gift size={14} className="text-fuchsia-400" />;
+        return <KagemiIcon name="gift" size={18} className="text-teal-200" />;
       default:
-        return <Bell size={14} className="text-primary-400" />;
+        return <KagemiIcon name="bell" size={18} className="text-zinc-300" />;
     }
   };
 
+  const displayFont = { fontFamily: 'var(--font-m3-display), var(--font-poppins), ui-rounded, sans-serif' };
+  const bodyFont = { fontFamily: 'var(--font-m3-body), var(--font-poppins), ui-rounded, sans-serif' };
+  const isLight = settings?.themeMode === 'light';
+  const visibleNotifications =
+    filterTab === 'unread'
+      ? allNotifications.filter((n) => !n.is_read)
+      : filterTab === 'all'
+        ? allNotifications
+        : allNotifications.filter((n) => classifyNotification(n) === filterTab);
+
+  const morphTransition = {
+    type: 'spring' as const,
+    stiffness: 420,
+    damping: 32,
+    mass: 0.78,
+  };
+
+  const backdropNode =
+    mounted && typeof document !== 'undefined'
+      ? createPortal(
+          <AnimatePresence>
+            {isOpen && (
+              <motion.div
+                key="notif-global-backdrop"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+                className="fixed inset-0 cursor-default"
+                style={{
+                  zIndex: 99990,
+                  backgroundColor: isLight ? 'rgba(244,244,245,0.34)' : 'rgba(6,6,9,0.42)',
+                  backdropFilter: 'blur(18px) saturate(1.25)',
+                  WebkitBackdropFilter: 'blur(18px) saturate(1.25)',
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsOpen(false);
+                }}
+              />
+            )}
+          </AnimatePresence>,
+          document.body
+        )
+      : null;
+
   return (
-    <div className={cn("relative z-50", unboxed ? "flex items-center justify-center" : "w-full h-full")}>
-      {/* Bell Button */}
+    <div ref={wrapperRef} className={cn("relative", unboxed ? "w-10 h-10 shrink-0" : "w-full h-full")}>
+      {/* Portaled page blur sits BELOW both Top Nav (100000) and Bottom Nav (99999) */}
+      {backdropNode}
+
+      {/* Pinned Trigger Button: Bell morphs into X in the exact original Top Nav spot */}
       <button
         ref={buttonRef}
-        onClick={() => setIsOpen(!isOpen)}
+        type="button"
+        onClick={() => setIsOpen(prev => !prev)}
+        aria-label={isOpen ? 'Close notifications' : 'Notifications'}
+        title={isOpen ? 'Close' : 'Notifications'}
         className={cn(
-          "relative flex items-center justify-center group transition-all outline-none",
-          unboxed
-            ? "p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/5 active:scale-90"
-            : buttonClassName || "w-full h-full rounded-full liquid-glass hover:bg-white/10"
+          "absolute top-0 right-0 w-10 h-10 rounded-full flex items-center justify-center z-30 group ios-tap outline-none transition-colors",
+          isOpen
+            ? isLight
+              ? 'bg-black/[0.08] text-[#09090b]'
+              : 'bg-white/[0.14] text-white'
+            : unboxed
+              ? isLight
+                ? 'hover:bg-black/[0.07] text-zinc-700 hover:text-[#09090b]'
+                : 'hover:bg-white/[0.1] text-zinc-300 hover:text-white'
+              : buttonClassName || 'bg-white/[0.08] hover:bg-white/[0.14]'
         )}
-        title="Notifications"
       >
-        <Bell
-          size={bellSize}
-          className={`relative z-10 transition-colors ${
-            isOpen ? 'text-white' : 'text-zinc-400 group-hover:text-white'
-          }`}
-        />
-        {unreadCount > 0 && (
-          <span className={cn(
-            "absolute min-w-[15px] h-[15px] px-1 bg-primary-600 text-[8.5px] font-black text-white rounded-full flex items-center justify-center border border-[#0c1322] shadow-[0_0_8px_rgba(220,38,38,0.8)] z-20 pointer-events-none leading-none",
-            unboxed ? "-top-0.5 -right-0.5" : "-top-1 -right-1"
-          )}>
-            {unreadCount > 9 ? '9+' : unreadCount}
-          </span>
-        )}
+        <span className="relative flex items-center justify-center w-6 h-6">
+          <motion.span
+            initial={false}
+            animate={isOpen ? { opacity: 0, rotate: 90, scale: 0.4 } : { opacity: 1, rotate: 0, scale: 1 }}
+            transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+            className="absolute inset-0 flex items-center justify-center"
+          >
+            <KagemiIcon name="bell" size={bellSize + 2} strokeWidth={2.2} />
+          </motion.span>
+          <motion.span
+            initial={false}
+            animate={isOpen ? { opacity: 1, rotate: 0, scale: 1 } : { opacity: 0, rotate: -90, scale: 0.4 }}
+            transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+            className="absolute inset-0 flex items-center justify-center"
+          >
+            <KagemiIcon name="close" size={19} strokeWidth={2.9} />
+          </motion.span>
+        </span>
+
+        {/* Unread numeric pill smoothly hides while expanded */}
+        <AnimatePresence>
+          {!isOpen && unreadCount > 0 && (
+            <motion.span
+              key="unread-badge"
+              initial={{ scale: 0, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0, opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              style={displayFont}
+              className={cn(
+                "absolute min-w-[16px] h-[16px] px-1 text-[10px] font-semibold rounded-full flex items-center justify-center z-20 pointer-events-none leading-none",
+                isLight ? "bg-[#09090b] text-white" : "bg-white text-[#09090b]",
+                "top-0.5 right-0.5"
+              )}
+            >
+              {unreadCount > 9 ? '9+' : unreadCount}
+            </motion.span>
+          )}
+        </AnimatePresence>
       </button>
 
-      {/* Notification Dropdown Panel */}
-      <AnimatePresence>
-        {isOpen && (
-          <>
-            {/* Desktop backdrop overlay (dimmed on desktop, hidden on mobile so screen is never darkened) */}
-            <div 
-              className="hidden md:block fixed inset-0 z-40 bg-black/60 backdrop-blur-sm pointer-events-auto cursor-pointer" 
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsOpen(false);
-              }} 
-            />
-
-            <motion.div
-              ref={panelRef}
-              initial={{ opacity: 0, y: 6, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 6, scale: 0.98 }}
-              transition={{ duration: 0.18 }}
-              className="fixed top-[52px] sm:top-14 left-2 right-2 sm:absolute sm:top-full sm:left-auto sm:right-0 sm:mt-2 sm:w-96 bg-[#0c1322] border border-white/10 rounded-2xl shadow-2xl overflow-hidden z-50 text-left"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Header */}
-              <div className="p-3.5 border-b border-white/5 flex justify-between items-center bg-white/[0.02]">
-                <div className="flex items-center gap-2">
-                  <h3 className="font-black text-white text-xs uppercase tracking-widest flex items-center gap-2">
-                    <Bell size={13} className="text-primary-500" /> Notifications
-                  </h3>
-                  {unreadCount > 0 && (
-                    <span className="text-[9px] font-bold bg-primary-600/20 text-primary-400 border border-primary-500/30 px-2 py-0.5 rounded-full">
-                      {unreadCount} New
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2.5">
-                  {unreadCount > 0 && (
-                    <button
-                      onClick={markAllRead}
-                      className="text-[10px] text-zinc-400 hover:text-white font-bold uppercase tracking-wider flex items-center gap-1 transition-colors"
-                      title="Mark all as read"
-                    >
-                      <CheckCheck size={12} /> Mark Read
-                    </button>
-                  )}
-                  {allNotifications.length > 0 && (
-                    <button
-                      onClick={clearAll}
-                      className="text-[10px] uppercase font-bold tracking-widest text-zinc-500 hover:text-red-400 transition-colors flex items-center gap-1"
-                    >
-                      <Trash2 size={11} /> Clear
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Notification List */}
-              <div className="max-h-[380px] overflow-y-auto no-scrollbar divide-y divide-white/5">
-                {allNotifications.length === 0 ? (
-                  <div className="p-10 text-center flex flex-col items-center justify-center gap-3 text-zinc-500">
-                    <Bell size={32} className="opacity-20 stroke-[1.5]" />
-                    <p className="text-xs font-bold uppercase tracking-wider">No notifications yet</p>
-                    <span className="text-[10px] text-zinc-600">Tracked series alerts and system updates will appear here.</span>
-                  </div>
-                ) : (
-                  allNotifications.map(item => {
-                    const timeAgo = item.created_at
-                      ? formatDistanceToNow(new Date(item.created_at), { addSuffix: true })
-                      : '';
-
-                    return (
-                      <div
-                        key={item.id}
-                        onClick={() => handleNotifClick(item)}
-                        className={`relative p-3.5 flex gap-3 transition-colors cursor-pointer group hover:bg-white/5 ${
-                          !item.is_read ? 'bg-primary-500/5' : 'opacity-80 hover:opacity-100'
-                        }`}
-                      >
-                        {/* Status Dot / Image / Icon */}
-                        <div className="relative shrink-0 mt-0.5">
-                          {item.image_url ? (
-                            <img
-                              src={item.image_url}
-                              alt=""
-                              className="w-10 h-10 rounded-xl object-cover border border-white/10 shadow-md"
-                            />
-                          ) : (
-                            <div className="w-10 h-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center">
-                              {getNotifIcon(item.type)}
-                            </div>
-                          )}
-                          {!item.is_read && (
-                            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-primary-500 rounded-full border-2 border-black shadow-[0_0_8px_rgba(220,38,38,0.9)]" />
-                          )}
-                        </div>
-
-                        {/* Content */}
-                        <div className="flex-1 min-w-0 pr-4">
-                          <p className={`text-xs leading-snug ${!item.is_read ? 'text-white font-bold' : 'text-zinc-300 font-medium'}`}>
-                            {item.content}
-                          </p>
-                          <span className="text-[9px] text-zinc-500 font-mono mt-1 block">
-                            {timeAgo}
-                          </span>
-
-                          {item.link?.startsWith('#claim:') && (
-                            <div className="mt-2.5 flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={(e) => handleClaimGift(item, e)}
-                                disabled={claimingId === item.id}
-                                className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-primary-600 to-fuchsia-600 hover:from-primary-500 hover:to-fuchsia-500 text-white font-bold text-[11px] shadow-lg shadow-primary-900/40 flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
-                              >
-                                {claimingId === item.id ? (
-                                  <Loader2 size={12} className="animate-spin" />
-                                ) : (
-                                  <Gift size={13} />
-                                )}
-                                <span>Claim Gift</span>
-                              </button>
-                            </div>
-                          )}
-
-                          {item.link === '#claimed' && (
-                            <div className="mt-2 flex items-center gap-1.5 text-[10px] text-emerald-400 font-mono font-bold">
-                              <Check size={12} /> Claimed
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Delete Single Action */}
-                        <button
-                          onClick={e => removeNotif(item.id, e)}
-                          className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-zinc-500 hover:text-white transition-opacity p-1"
-                          title="Remove notification"
-                        >
-                          <X size={12} />
-                        </button>
-                      </div>
-                    );
-                  })
+      {/* Morphing Notifications Panel: expands straight FROM bell down BELOW Top Nav (clears header completely!) */}
+      <motion.div
+        ref={panelRef}
+        initial={false}
+        animate={
+          isOpen
+            ? {
+                top: 58,
+                right: -panelMetrics.shiftRight,
+                width: panelMetrics.width,
+                height: panelMetrics.height,
+                borderRadius: 28,
+                opacity: 1,
+                scale: 1,
+                pointerEvents: 'auto' as const,
+                backgroundColor: isLight ? 'rgba(255, 255, 255, 0.80)' : 'rgba(20, 20, 25, 0.76)',
+                boxShadow: isLight
+                  ? 'inset 0 1px 0 rgba(255,255,255,0.92), 0 28px 70px rgba(0,0,0,0.2)'
+                  : 'inset 0 1px 0 rgba(255,255,255,0.14), 0 28px 80px rgba(0,0,0,0.72)',
+              }
+            : {
+                top: 0,
+                right: 0,
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                opacity: 0,
+                scale: 0.72,
+                pointerEvents: 'none' as const,
+                backgroundColor: isLight ? 'rgba(255,255,255,0.5)' : 'rgba(20,20,25,0.5)',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0), 0 0 0 rgba(0,0,0,0)',
+              }
+        }
+        transition={morphTransition}
+        className="absolute overflow-hidden text-left"
+        style={{
+          zIndex: isOpen ? 100002 : 10,
+          transformOrigin: 'top right',
+          backdropFilter: 'blur(32px) saturate(1.6)',
+          WebkitBackdropFilter: 'blur(32px) saturate(1.6)',
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Expanded Panel Content */}
+        <motion.div
+          ref={contentRef}
+          initial={false}
+          animate={
+            isOpen
+              ? { opacity: 1, y: 0 }
+              : { opacity: 0, y: -8 }
+          }
+          transition={{ duration: isOpen ? 0.22 : 0.1, delay: isOpen ? 0.08 : 0, ease: [0.32, 0.72, 0, 1] }}
+          className="w-full flex flex-col"
+          style={{ width: panelMetrics.width }}
+        >
+          {/* Header */}
+          <div className="px-4 pt-4 pb-2.5 flex items-center justify-between gap-2 min-h-[44px]">
+            <div className="flex items-baseline gap-2 min-w-0">
+              <h3
+                style={displayFont}
+                className={cn(
+                  "text-[18.5px] font-semibold tracking-tight leading-none truncate",
+                  isLight ? "text-[#09090b]" : "text-white"
                 )}
+              >
+                Notifications
+              </h3>
+              {unreadCount > 0 && (
+                <span
+                  style={bodyFont}
+                  className={cn(
+                    "text-[12px] font-semibold leading-none shrink-0",
+                    isLight ? "text-zinc-500" : "text-zinc-400"
+                  )}
+                >
+                  {unreadCount} new
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-0.5 shrink-0">
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={markAllRead}
+                  className={cn(
+                    "w-8 h-8 rounded-full flex items-center justify-center ios-tap",
+                    isLight ? "text-zinc-600 hover:bg-black/[0.06]" : "text-zinc-300 hover:bg-white/[0.1]"
+                  )}
+                  title="Mark all as read"
+                  aria-label="Mark all as read"
+                >
+                  <KagemiIcon name="check-all" size={18} />
+                </button>
+              )}
+              {allNotifications.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearAll}
+                  className={cn(
+                    "w-8 h-8 rounded-full flex items-center justify-center ios-tap",
+                    isLight ? "text-zinc-500 hover:text-rose-600 hover:bg-rose-500/10" : "text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10"
+                  )}
+                  title="Clear all"
+                  aria-label="Clear all notifications"
+                >
+                  <KagemiIcon name="trash" size={17} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Compact Borderless Filter Pills */}
+          <div className="px-4 pb-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {(['all', 'unread', 'episodes', 'social'] as const).map(tab => {
+              const active = filterTab === tab;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setFilterTab(tab)}
+                  style={displayFont}
+                  className={cn(
+                    "h-8 px-3.5 rounded-full text-[13px] font-medium ios-tap capitalize",
+                    active
+                      ? isLight ? "bg-[#09090b] text-white" : "bg-white text-[#09090b]"
+                      : isLight
+                        ? "bg-black/[0.06] text-zinc-600 hover:bg-black/[0.1]"
+                        : "bg-white/[0.08] text-zinc-300 hover:bg-white/[0.14]"
+                  )}
+                >
+                  {tab}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Clean Notification List (zero borders, zero glowing status dots) */}
+          <div className="max-h-[380px] overflow-y-auto no-scrollbar px-2.5 pb-3 space-y-1">
+            {visibleNotifications.length === 0 ? (
+              <div className="py-10 px-4 text-center flex flex-col items-center justify-center gap-2">
+                <div
+                  className={cn(
+                    "w-12 h-12 rounded-full flex items-center justify-center mb-1",
+                    isLight ? "bg-black/[0.05] text-zinc-400" : "bg-white/[0.07] text-zinc-400"
+                  )}
+                >
+                  <KagemiIcon name="bell" size={23} />
+                </div>
+                <p
+                  style={displayFont}
+                  className={cn("text-[15.5px] font-semibold", isLight ? "text-zinc-800" : "text-zinc-100")}
+                >
+                  {filterTab === 'unread' ? 'All caught up' : 'No notifications'}
+                </p>
+                <span
+                  style={bodyFont}
+                  className={cn("text-[12.5px] font-medium max-w-[220px]", isLight ? "text-zinc-500" : "text-zinc-400")}
+                >
+                  {filterTab === 'unread'
+                    ? 'You have read everything.'
+                    : 'Updates and replies will appear here.'}
+                </span>
               </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+            ) : (
+              visibleNotifications.map(item => {
+                const timeAgo = item.created_at
+                  ? formatDistanceToNow(new Date(item.created_at), { addSuffix: true })
+                  : '';
+
+                return (
+                  <div
+                    key={item.id}
+                    onClick={() => handleNotifClick(item)}
+                    className={cn(
+                      "relative p-2.5 rounded-[20px] flex items-start gap-3 transition-colors cursor-pointer group",
+                      !item.is_read
+                        ? isLight ? "bg-black/[0.05] hover:bg-black/[0.08]" : "bg-white/[0.08] hover:bg-white/[0.12]"
+                        : isLight ? "hover:bg-black/[0.04]" : "hover:bg-white/[0.06]"
+                    )}
+                  >
+                    {/* Thumbnail / Soft Icon Tile */}
+                    <div className="shrink-0 mt-0.5">
+                      {item.image_url ? (
+                        <img
+                          src={item.image_url}
+                          alt=""
+                          className="w-11 h-11 rounded-[14px] object-cover"
+                        />
+                      ) : (
+                        <div
+                          className={cn(
+                            "w-11 h-11 rounded-[14px] flex items-center justify-center",
+                            isLight ? "bg-black/[0.06]" : "bg-white/[0.09]"
+                          )}
+                        >
+                          {getNotifIcon(item.type)}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Content */}
+                    <div className="flex-1 min-w-0 pr-5">
+                      <p
+                        style={bodyFont}
+                        className={cn(
+                          "text-[13.5px] leading-snug",
+                          !item.is_read
+                            ? isLight ? "text-[#09090b] font-bold" : "text-white font-bold"
+                            : isLight ? "text-zinc-600 font-medium" : "text-zinc-300 font-medium"
+                        )}
+                      >
+                        {item.content}
+                      </p>
+                      {timeAgo && (
+                        <span
+                          style={bodyFont}
+                          className={cn(
+                            "text-[11.5px] font-medium mt-1 block",
+                            isLight ? "text-zinc-500" : "text-zinc-400"
+                          )}
+                        >
+                          {timeAgo}
+                        </span>
+                      )}
+
+                      {item.link?.startsWith('#claim:') && (
+                        <button
+                          type="button"
+                          onClick={(e) => handleClaimGift(item, e)}
+                          disabled={claimingId === item.id}
+                          style={displayFont}
+                          className={cn(
+                            "mt-2 h-8 px-4 rounded-full font-medium text-[12.5px] inline-flex items-center gap-1.5 ios-tap cursor-pointer",
+                            isLight ? "bg-[#09090b] text-white" : "bg-white text-[#09090b]"
+                          )}
+                        >
+                          {claimingId === item.id ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <KagemiIcon name="gift" size={14} />
+                          )}
+                          <span>Claim gift</span>
+                        </button>
+                      )}
+
+                      {item.link === '#claimed' && (
+                        <div
+                          style={bodyFont}
+                          className="mt-1.5 inline-flex items-center gap-1 text-[11.5px] text-teal-300 font-semibold"
+                        >
+                          <KagemiIcon name="check" size={13} />
+                          <span>Claimed</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Dismiss single */}
+                    <button
+                      type="button"
+                      onClick={e => removeNotif(item.id, e)}
+                      className={cn(
+                        "absolute top-2.5 right-2.5 w-6 h-6 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity",
+                        isLight ? "text-zinc-500 hover:bg-black/[0.08]" : "text-zinc-400 hover:text-white hover:bg-white/[0.12]"
+                      )}
+                      title="Remove"
+                      aria-label="Remove notification"
+                    >
+                      <KagemiIcon name="close" size={13} />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </motion.div>
+      </motion.div>
     </div>
   );
 }

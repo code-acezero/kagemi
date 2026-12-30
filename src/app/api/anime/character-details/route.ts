@@ -7,9 +7,39 @@ const ANILIST_GRAPHQL_ENDPOINT = 'https://graphql.anilist.co';
 const TMDB_API_KEY = '1cf50e6248dc270629e802686245c2c8';
 const TMDB_BASE = 'https://api.themoviedb.org/3';
 
-// In-memory cache for character & staff dossiers (30 mins TTL)
-const cache = new Map<string, { data: any; expires: number }>();
-const CACHE_TTL_MS = 30 * 60 * 1000;
+// Bounded SWR cache + in-flight coalescing for lightning-fast character & VA dossiers
+interface DossierCacheEntry {
+  data: any;
+  freshUntil: number;
+  staleUntil: number;
+}
+const MAX_DOSSIER_CACHE = 500;
+const cache = new Map<string, DossierCacheEntry>();
+const inFlight = new Map<string, Promise<any>>();
+const FRESH_TTL_MS = 60 * 60 * 1000;
+const STALE_TTL_MS = 6 * 60 * 60 * 1000;
+
+async function fetchJikanCharacterBio(
+  name: string
+): Promise<{ description?: string; favorites?: number; nicknames?: string[] } | null> {
+  try {
+    const res = await fetch(
+      `https://api.jikan.moe/v4/characters?q=${encodeURIComponent(name)}&limit=1`,
+      { signal: AbortSignal.timeout(4500) }
+    );
+    if (!res.ok) return null;
+    const json = await res.json().catch(() => null);
+    const ch = json?.data?.[0];
+    if (!ch) return null;
+    return {
+      description: ch.about || undefined,
+      favorites: typeof ch.favorites === 'number' ? ch.favorites : undefined,
+      nicknames: Array.isArray(ch.nicknames) ? ch.nicknames : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
 
 const CHARACTER_QUERY = `
 query ($id: Int, $search: String) {
@@ -267,81 +297,131 @@ export async function GET(req: NextRequest) {
     const cacheKey = `${characterId || ''}_${characterName || ''}_${staffId || ''}_${staffName || ''}_${mediaType || ''}`;
     const cached = cache.get(cacheKey);
     const now = Date.now();
+    const ccHeader = 'public, s-maxage=3600, stale-while-revalidate=21600';
 
-    if (cached && now < cached.expires) {
+    if (cached && now <= cached.freshUntil) {
       return NextResponse.json(cached.data, {
-        headers: { 'X-Cache': 'HIT' }
+        headers: { 'X-Kagemi-Cache': 'HIT', 'Cache-Control': ccHeader },
       });
     }
 
-    const isLiveAction = mediaType === 'movie' || mediaType === 'drama';
+    const resolveDossier = async () => {
+      const isLiveAction = mediaType === 'movie' || mediaType === 'drama';
+      let charData: any = null;
+      let staffData: any = null;
 
-    let charData: any = null;
-    let staffData: any = null;
+      if (!isLiveAction) {
+        const charIdNum =
+          characterId && !isNaN(Number(characterId)) ? Number(characterId) : undefined;
+        const charVars = charIdNum
+          ? { id: charIdNum }
+          : characterName
+            ? { search: characterName }
+            : null;
 
-    if (!isLiveAction) {
-      const charIdNum = characterId && !isNaN(Number(characterId)) ? Number(characterId) : undefined;
-      const charVars = charIdNum ? { id: charIdNum } : (characterName ? { search: characterName } : null);
+        const staffIdNum = staffId && !isNaN(Number(staffId)) ? Number(staffId) : undefined;
+        const staffVars = staffIdNum
+          ? { id: staffIdNum }
+          : staffName
+            ? { search: staffName }
+            : null;
 
-      const staffIdNum = staffId && !isNaN(Number(staffId)) ? Number(staffId) : undefined;
-      const staffVars = staffIdNum ? { id: staffIdNum } : (staffName ? { search: staffName } : null);
+        const [anilistChar, anilistStaff] = await Promise.all([
+          charVars ? fetchAniListGql(CHARACTER_QUERY, charVars) : Promise.resolve(null),
+          staffVars ? fetchAniListGql(STAFF_QUERY, staffVars) : Promise.resolve(null),
+        ]);
 
-      const [anilistChar, anilistStaff] = await Promise.all([
-        charVars ? fetchAniListGql(CHARACTER_QUERY, charVars) : Promise.resolve(null),
-        staffVars ? fetchAniListGql(STAFF_QUERY, staffVars) : Promise.resolve(null)
-      ]);
+        charData = anilistChar?.Character || null;
+        staffData = anilistStaff?.Staff || null;
 
-      charData = anilistChar?.Character || null;
-      staffData = anilistStaff?.Staff || null;
-    }
-
-    // Fallback to TMDB for movie/drama actors or if AniList returned nothing for staff
-    if (!staffData && (isLiveAction || !charData) && (staffId || staffName)) {
-      const tmdbPerson = await fetchTmdbPerson(staffId || undefined, staffName || undefined);
-      if (tmdbPerson) {
-        staffData = tmdbPerson;
-      }
-    }
-
-    // If character is still null but we have characterName and TMDB staff with credits
-    if (!charData && characterName && staffData?.characters?.edges?.length > 0) {
-      const matchingCredit = staffData.characters.edges.find((e: any) => 
-        e.node?.name?.full?.toLowerCase() === characterName.toLowerCase()
-      ) || staffData.characters.edges[0];
-
-      if (matchingCredit) {
-        const mediaNodes = matchingCredit.media || [];
-        charData = {
-          id: matchingCredit.node.id,
-          name: { full: characterName },
-          image: matchingCredit.node.image,
-          description: `Character portrayed by ${staffData.name.full}.`,
-          media: {
-            edges: mediaNodes.map((m: any) => ({
-              characterRole: matchingCredit.role,
-              node: m
-            }))
+        // If AniList bio is missing/empty, enrich from Jikan/MAL
+        const targetCharName = charData?.name?.full || characterName;
+        if (targetCharName && (!charData?.description || !String(charData.description).trim())) {
+          const jikan = await fetchJikanCharacterBio(targetCharName);
+          if (jikan) {
+            if (!charData) {
+              charData = {
+                id: characterId || targetCharName,
+                name: { full: targetCharName, alternative: jikan.nicknames || [] },
+                image: {},
+                description: jikan.description || null,
+                favourites: jikan.favorites || 0,
+              };
+            } else {
+              if (jikan.description) charData.description = jikan.description;
+              if ((!charData.favourites || charData.favourites === 0) && jikan.favorites) {
+                charData.favourites = jikan.favorites;
+              }
+            }
           }
-        };
-      }
-    }
-
-    const result = {
-      character: charData,
-      voiceArtist: staffData
-    };
-
-    if (result.character || result.voiceArtist) {
-      if (cache.size > 500) {
-        for (const [k, v] of cache.entries()) {
-          if (v.expires < now) cache.delete(k);
         }
       }
-      cache.set(cacheKey, { data: result, expires: now + CACHE_TTL_MS });
+
+      // Fallback to TMDB for movie/drama actors or if AniList returned nothing for staff
+      if (!staffData && (isLiveAction || !charData) && (staffId || staffName)) {
+        const tmdbPerson = await fetchTmdbPerson(staffId || undefined, staffName || undefined);
+        if (tmdbPerson) staffData = tmdbPerson;
+      }
+
+      // If character is still null but we have characterName and TMDB staff with credits
+      if (!charData && characterName && staffData?.characters?.edges?.length > 0) {
+        const matchingCredit =
+          staffData.characters.edges.find(
+            (e: any) => e.node?.name?.full?.toLowerCase() === characterName.toLowerCase()
+          ) || staffData.characters.edges[0];
+
+        if (matchingCredit) {
+          const mediaNodes = matchingCredit.media || [];
+          charData = {
+            id: matchingCredit.node.id,
+            name: { full: characterName },
+            image: matchingCredit.node.image,
+            description: `Character portrayed by ${staffData.name.full}.`,
+            media: {
+              edges: mediaNodes.map((m: any) => ({
+                characterRole: matchingCredit.role,
+                node: m,
+              })),
+            },
+          };
+        }
+      }
+
+      const result = { character: charData, voiceArtist: staffData };
+      if (result.character || result.voiceArtist) {
+        if (cache.size >= MAX_DOSSIER_CACHE) {
+          const oldest = cache.keys().next().value;
+          if (oldest) cache.delete(oldest);
+        }
+        const ts = Date.now();
+        cache.set(cacheKey, {
+          data: result,
+          freshUntil: ts + FRESH_TTL_MS,
+          staleUntil: ts + STALE_TTL_MS,
+        });
+      }
+      return result;
+    };
+
+    if (cached && now <= cached.staleUntil) {
+      if (!inFlight.has(cacheKey)) {
+        const bg = resolveDossier().finally(() => inFlight.delete(cacheKey));
+        inFlight.set(cacheKey, bg);
+      }
+      return NextResponse.json(cached.data, {
+        headers: { 'X-Kagemi-Cache': 'STALE', 'Cache-Control': ccHeader },
+      });
     }
 
+    let pending = inFlight.get(cacheKey);
+    if (!pending) {
+      pending = resolveDossier().finally(() => inFlight.delete(cacheKey));
+      inFlight.set(cacheKey, pending);
+    }
+    const result = await pending;
+
     return NextResponse.json(result, {
-      headers: { 'X-Cache': 'MISS' }
+      headers: { 'X-Kagemi-Cache': 'MISS', 'Cache-Control': ccHeader },
     });
   } catch (error: any) {
     return NextResponse.json(

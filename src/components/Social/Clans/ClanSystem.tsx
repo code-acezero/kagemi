@@ -1,16 +1,20 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { createPortal } from 'react-dom';
-import { Shield, Plus, Users, Lock, Globe, MessageSquare, ChevronRight, X, Compass, List } from 'lucide-react';
+import { Lock, Users } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { toast } from '@/lib/toast';
+import { cn } from '@/lib/utils';
+import { getDisplayName } from '@/lib/identity';
+import { playGummyTap, playGummyPop } from '@/lib/audioManager';
+import KagemiIcon from '@/components/UIx/KagemiIcons';
 import ClanDetails from './ClanDetails';
 import ClanEmblemModal, { getRandomClanEmblem } from './ClanEmblemModal';
-import ClanLevelBadge, { addClanXP } from './ClanLevelBadge';
+import { addClanXP } from './ClanLevelBadge';
 import ClanAvatar from './ClanAvatar';
 
 export interface Clan {
@@ -24,12 +28,11 @@ export interface Clan {
   created_at: string;
   level?: number;
   xp?: number;
-  owner?: { username: string; avatar_url: string };
+  owner?: { username?: string; full_name?: string; avatar_url?: string };
   member_count?: number;
 }
 
 export default function ClanSystem({ onClanOpen }: { onClanOpen?: (isOpen: boolean) => void }) {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const clanParam = searchParams.get('clan');
 
@@ -39,55 +42,69 @@ export default function ClanSystem({ onClanOpen }: { onClanOpen?: (isOpen: boole
   const [loading, setLoading] = useState(true);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'discover' | 'myclans'>('discover');
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedClan, setSelectedClan] = useState<Clan | null>(null);
+
+  // Create form states
+  const [clanName, setClanName] = useState('');
+  const [description, setDescription] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState('');
+  const [emblemModalOpen, setEmblemModalOpen] = useState(false);
+  const [privacy, setPrivacy] = useState<'public' | 'private'>('public');
+  const [isCreating, setIsCreating] = useState(false);
 
   useEffect(() => {
     onClanOpen?.(!!selectedClan);
   }, [selectedClan, onClanOpen]);
 
-  // Form states
-  const [clanName, setClanName] = useState('');
-  const [description, setDescription] = useState('');
-  const [avatarUrl, setAvatarUrl] = useState('');
-  const [emblemModalOpen, setEmblemModalOpen] = useState(false);
-  const [privacy, setPrivacy] = useState('public');
-
   const fetchClans = async () => {
     if (!supabase) return;
     setLoading(true);
     try {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('clans')
-        .select(`*, profiles!clans_owner_id_fkey(username, avatar_url)`)
+        .select('*, profiles!clans_owner_id_fkey(username, full_name, avatar_url)')
         .order('created_at', { ascending: false });
 
+      if (error) {
+        const retry = await supabase
+          .from('clans')
+          .select('*, profiles!clans_owner_id_fkey(username, avatar_url)')
+          .order('created_at', { ascending: false });
+        data = retry.data;
+        error = retry.error;
+      }
+
       if (error) throw error;
-      
-      const mappedData = (data || []).map((clan: any) => ({
+
+      // Batch live member counts from clan_members
+      const clanIds = (data || []).map((c: any) => c.id);
+      const memberCounts = new Map<string, number>();
+      if (clanIds.length > 0) {
+        const { data: allMembers } = await supabase
+          .from('clan_members')
+          .select('clan_id')
+          .in('clan_id', clanIds);
+        (allMembers || []).forEach((m: any) => {
+          memberCounts.set(m.clan_id, (memberCounts.get(m.clan_id) || 0) + 1);
+        });
+      }
+
+      const mappedData: Clan[] = (data || []).map((clan: any) => ({
         ...clan,
-        owner: clan.profiles
+        owner: clan.profiles,
+        member_count: Math.max(1, memberCounts.get(clan.id) || clan.member_count || 1),
       }));
 
-      // SORTING ALGORITHM: Rank Descending -> Tiebreaker: Combined Time & Activity
-      mappedData.sort((a: any, b: any) => {
+      // Rank descending -> Activity tiebreaker -> Recency
+      mappedData.sort((a, b) => {
         const rankA = Number(a.level) || 1;
         const rankB = Number(b.level) || 1;
-
-        if (rankA !== rankB) {
-          return rankB - rankA; // Rank 100 > Rank 10 > Rank 1
-        }
-
-        // Tiebreaker for identical Ranks: Activity (member count & XP) + Creation/Activity Time
+        if (rankA !== rankB) return rankB - rankA;
         const activityA = (Number(a.member_count) || 1) * 1000 + (Number(a.xp) || 0);
         const activityB = (Number(b.member_count) || 1) * 1000 + (Number(b.xp) || 0);
-
-        const timeA = new Date(a.created_at || 0).getTime() / 1000000;
-        const timeB = new Date(b.created_at || 0).getTime() / 1000000;
-
-        const scoreA = activityA + timeA;
-        const scoreB = activityB + timeB;
-
-        return scoreB - scoreA;
+        if (activityA !== activityB) return activityB - activityA;
+        return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
       });
 
       setClans(mappedData);
@@ -100,7 +117,7 @@ export default function ClanSystem({ onClanOpen }: { onClanOpen?: (isOpen: boole
         setUserClanIds((memData || []).map((m: any) => m.clan_id));
       }
     } catch (err) {
-      console.error('Fetch clans error:', JSON.stringify(err));
+      console.error('Fetch clans error:', err);
     } finally {
       setLoading(false);
     }
@@ -108,38 +125,57 @@ export default function ClanSystem({ onClanOpen }: { onClanOpen?: (isOpen: boole
 
   useEffect(() => {
     fetchClans();
-
-    if (supabase) {
-      const channel = supabase
-        .channel('public:clans_and_members')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'clans' }, () => fetchClans())
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'clan_members' }, () => fetchClans())
-        .subscribe();
-
-      return () => {
-        supabase.removeChannel(channel);
-      };
-    }
+    if (!supabase) return;
+    const channel = supabase
+      .channel('public:clans_and_members')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'clans' }, () => fetchClans())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'clan_members' }, () => fetchClans())
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [user]);
+
+  useEffect(() => {
+    if (clans.length > 0) {
+      if (clanParam && !selectedClan) {
+        const clan = clans.find((c) => c.name === clanParam);
+        if (clan) setSelectedClan(clan);
+      } else if (!clanParam && selectedClan) {
+        setSelectedClan(null);
+      }
+    }
+  }, [clanParam, clans, selectedClan]);
+
+  const handleClanSelect = (clan: Clan | null) => {
+    playGummyTap();
+    setSelectedClan(clan);
+    if (clan) {
+      window.history.pushState(null, '', `?tab=clans&clan=${encodeURIComponent(clan.name)}`);
+    } else {
+      window.history.pushState(null, '', `?tab=clans`);
+    }
+  };
 
   const handleCreateClan = async () => {
     if (!user || !supabase) {
-      toast.error('Log in to create a Clan');
+      toast.error('Sign in to create a clan');
       return;
     }
-
     if (!clanName.trim()) {
       toast.error('Clan name is required');
       return;
     }
 
+    setIsCreating(true);
+    playGummyPop(0.35);
     try {
       const finalAvatar = avatarUrl.trim() || getRandomClanEmblem();
       const { data: clan, error } = await supabase
         .from('clans')
         .insert({
-          name: clanName,
-          description,
+          name: clanName.trim(),
+          description: description.trim(),
           avatar_url: finalAvatar,
           owner_id: user.id,
           privacy,
@@ -149,20 +185,15 @@ export default function ClanSystem({ onClanOpen }: { onClanOpen?: (isOpen: boole
 
       if (error) throw error;
 
-      // Add owner as member
       await supabase.from('clan_members').insert({
         clan_id: clan.id,
         user_id: user.id,
         role: 'owner',
       });
 
-      // Auto-create Clan Group Chat
       const { data: conv } = await supabase
         .from('chat_conversations')
-        .insert({
-          type: 'clan',
-          clan_id: clan.id,
-        })
+        .insert({ type: 'clan', clan_id: clan.id })
         .select()
         .single();
 
@@ -173,45 +204,26 @@ export default function ClanSystem({ onClanOpen }: { onClanOpen?: (isOpen: boole
         });
       }
 
-      toast.success(`Clan "${clan.name}" Founded!`);
+      toast.success(`Clan "${clan.name}" created!`);
+      setClanName('');
+      setDescription('');
+      setAvatarUrl('');
+      setPrivacy('public');
       setCreateModalOpen(false);
       fetchClans();
     } catch (err: any) {
-      console.error('Create clan error:', err);
-      toast.error(err.message || 'Failed to create Clan');
+      toast.error(err.message || 'Failed to create clan');
+    } finally {
+      setIsCreating(false);
     }
   };
-
-  useEffect(() => {
-    if (clans.length > 0) {
-      if (clanParam && !selectedClan) {
-        const clan = clans.find(c => c.name === clanParam);
-        if (clan) setSelectedClan(clan);
-      } else if (!clanParam && selectedClan) {
-        setSelectedClan(null);
-      }
-    }
-  }, [clanParam, clans, selectedClan]);
-
-  const handleClanSelect = (clan: Clan | null) => {
-    setSelectedClan(clan);
-    if (clan) {
-      window.history.pushState(null, '', `?clan=${encodeURIComponent(clan.name)}`);
-    } else {
-      window.history.pushState(null, '', `?`);
-    }
-  };
-
-  if (selectedClan) {
-    return <ClanDetails clan={selectedClan} onBack={() => handleClanSelect(null)} onUpdate={fetchClans} />;
-  }
 
   const handleJoinClan = async (clanId: string) => {
     if (!user || !supabase) {
-      toast.error('Log in to join a Clan');
+      toast.error('Sign in to join a clan');
       return;
     }
-
+    playGummyPop(0.3);
     try {
       await supabase.from('clan_members').insert({
         clan_id: clanId,
@@ -219,12 +231,11 @@ export default function ClanSystem({ onClanOpen }: { onClanOpen?: (isOpen: boole
         role: 'member',
       });
 
-      // Auto-add to Clan Chat
       const { data: conv } = await supabase
         .from('chat_conversations')
         .select('id')
         .eq('clan_id', clanId)
-        .single();
+        .maybeSingle();
 
       if (conv) {
         await supabase.from('chat_participants').upsert(
@@ -234,136 +245,236 @@ export default function ClanSystem({ onClanOpen }: { onClanOpen?: (isOpen: boole
       }
 
       await addClanXP(supabase, clanId, 100);
-      toast.success('Joined Clan! +100 CP');
-      setUserClanIds(prev => [...prev, clanId]);
+      toast.success('Joined clan! +100 CP');
+      setUserClanIds((prev) => [...prev, clanId]);
       fetchClans();
-    } catch (err) {
+    } catch {
       toast.error('Could not join clan');
     }
   };
 
+  const visibleClans = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return clans.filter((c) => {
+      const isOwner = Boolean(user && c.owner_id === user.id);
+      if (activeTab === 'myclans' && !isOwner && !userClanIds.includes(c.id)) return false;
+      if (!q) return true;
+      return (
+        c.name.toLowerCase().includes(q) ||
+        (c.description || '').toLowerCase().includes(q) ||
+        getDisplayName(c.owner, '').toLowerCase().includes(q)
+      );
+    });
+  }, [clans, activeTab, userClanIds, searchQuery, user]);
+
+  const myClansCount = useMemo(() => {
+    return clans.filter((c) => (user && c.owner_id === user.id) || userClanIds.includes(c.id)).length;
+  }, [clans, userClanIds, user]);
+
+  if (selectedClan) {
+    return (
+      <ClanDetails
+        clan={selectedClan}
+        onBack={() => handleClanSelect(null)}
+        onUpdate={fetchClans}
+      />
+    );
+  }
+
   return (
-    <div className="space-y-4">
-      {/* Monet Header bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 bg-[#0e0e13] border border-white/[0.08] sm:rounded-2xl gap-3">
-        {/* Title & Subtitle */}
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="w-9 h-9 rounded-xl bg-primary-500/10 border border-primary-500/20 flex items-center justify-center shrink-0">
-            <Shield size={17} className="text-primary-400" />
-          </div>
-          <div>
-            <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-white flex items-center gap-2 leading-none">
-              Guild Clans
+    <div className="space-y-5">
+      {/* Editorial Canvas Header — aligned flush with OtakuVerse & Industry News */}
+      <header className="space-y-4 pt-0 pb-2">
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-[30px] font-semibold leading-[1.05] tracking-[-0.02em] text-white sm:text-[32px]">
+              Clans
             </h2>
-            <p className="text-[10px] text-zinc-400 mt-1 hidden sm:block leading-none">Form alliances, post clan feeds, and chat.</p>
-          </div>
-        </div>
-
-        {/* Action Controls */}
-        <div className="flex items-center justify-between sm:justify-end gap-2.5 w-full sm:w-auto">
-          {/* Segmented Tab Control */}
-          <div className="bg-black/30 p-1 rounded-xl border border-white/[0.08] flex items-center gap-1 shrink-0">
-            <button
-              onClick={() => setActiveTab('discover')}
-              className={`px-3 py-1.5 rounded-lg text-[10px] sm:text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap active:scale-95 ${
-                activeTab === 'discover'
-                  ? 'bg-white/15 text-white border border-white/15'
-                  : 'text-zinc-400 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <Compass size={13} />
-              <span>Discover</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('myclans')}
-              className={`px-3 py-1.5 rounded-lg text-[10px] sm:text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap active:scale-95 ${
-                activeTab === 'myclans'
-                  ? 'bg-white/15 text-white border border-white/15'
-                  : 'text-zinc-400 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <List size={13} />
-              <span>My Clans</span>
-            </button>
+            {!loading && (
+              <p className="text-[13.5px] font-medium text-white/42">
+                {activeTab === 'myclans'
+                  ? `${visibleClans.length} joined`
+                  : `${clans.length} ${clans.length === 1 ? 'clan' : 'clans'}`}
+              </p>
+            )}
           </div>
 
-          {/* Create Clan Button */}
           <button
-            onClick={() => setCreateModalOpen(true)}
-            className="px-3.5 sm:px-4 py-1.5 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-[10px] sm:text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all border border-primary-500/30 active:scale-95 shrink-0 whitespace-nowrap cursor-pointer"
+            type="button"
+            onClick={() => {
+              playGummyTap();
+              setCreateModalOpen(true);
+            }}
+            className="exp-press mb-0.5 flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-[#f3e6cc] px-5 text-[13.5px] font-semibold text-[#161412] transition-transform hover:scale-[1.02] cursor-pointer"
           >
-            <Plus size={14} />
-            <span>Create Clan</span>
+            <KagemiIcon name="plus" size={16} strokeWidth={2.7} />
+            <span>Create</span>
           </button>
         </div>
-      </div>
 
-      {/* Clan Grid */}
+        {/* Clean Unboxed Controls Row */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <nav className="flex items-center gap-5 border-b border-white/[0.06] sm:border-b-0">
+            <button
+              type="button"
+              onClick={() => {
+                playGummyTap();
+                setActiveTab('discover');
+              }}
+              className={cn(
+                'relative pb-2 text-[14px] font-semibold transition-colors cursor-pointer sm:pb-1',
+                activeTab === 'discover' ? 'text-white' : 'text-white/42 hover:text-white/75'
+              )}
+            >
+              Discover
+              {activeTab === 'discover' && (
+                <motion.span
+                  layoutId="clans-tab-indicator"
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-[#f3e6cc]"
+                />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playGummyTap();
+                setActiveTab('myclans');
+              }}
+              className={cn(
+                'relative pb-2 text-[14px] font-semibold transition-colors cursor-pointer sm:pb-1',
+                activeTab === 'myclans' ? 'text-white' : 'text-white/42 hover:text-white/75'
+              )}
+            >
+              My Clans
+              {myClansCount > 0 && (
+                <span className="ml-1.5 text-[12px] text-white/40">{myClansCount}</span>
+              )}
+              {activeTab === 'myclans' && (
+                <motion.span
+                  layoutId="clans-tab-indicator"
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-[#f3e6cc]"
+                />
+              )}
+            </button>
+          </nav>
+
+          <div className="relative w-full sm:w-[230px]">
+            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/38">
+              <KagemiIcon name="search" size={14} />
+            </span>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search clans"
+              className="h-9 w-full rounded-full bg-white/[0.045] pl-9 pr-4 text-[13px] text-white placeholder-white/35 outline-none transition-colors focus:bg-white/[0.08]"
+            />
+          </div>
+        </div>
+      </header>
+
+      {/* Clan Cards List */}
       {loading ? (
-        <div className="flex flex-col gap-2.5">
-          {[1, 2].map(i => (
-            <div key={i} className="h-32 bg-white/5 rounded-2xl animate-pulse border border-white/5" />
+        <div className="space-y-3">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="flex items-center gap-4 rounded-[26px] bg-white/[0.03] p-5">
+              <div className="exp-skeleton h-14 w-14 shrink-0 rounded-[18px]" />
+              <div className="flex-1 space-y-2">
+                <div className="exp-skeleton h-4 w-40 rounded-full" />
+                <div className="exp-skeleton h-3 w-3/4 rounded-full" />
+                <div className="exp-skeleton h-3 w-28 rounded-full" />
+              </div>
+            </div>
           ))}
         </div>
-      ) : clans.length === 0 ? (
-        <div className="p-10 text-center bg-[#0e0e13] border border-white/[0.08] rounded-2xl text-zinc-500 text-xs font-bold">
-          No Clans found. Be the first to found a clan!
+      ) : visibleClans.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-2.5 rounded-[28px] bg-white/[0.028] px-6 py-14 text-center">
+          <KagemiIcon name="shield" size={28} className="text-white/25" />
+          <p className="text-[15px] font-semibold text-white/80">
+            {activeTab === 'myclans' ? "You haven't joined any clans yet" : 'No clans found'}
+          </p>
+          <p className="text-[13px] text-white/45">
+            {searchQuery
+              ? `Nothing matched "${searchQuery}".`
+              : 'Be the first to create a clan and invite your squad.'}
+          </p>
         </div>
       ) : (
-        <div className="flex flex-col gap-2.5">
-          {clans.filter(c => activeTab === 'discover' ? true : userClanIds.includes(c.id)).map(clan => {
-            const isMember = userClanIds.includes(clan.id);
+        <div className="space-y-3">
+          {visibleClans.map((clan) => {
+            const isOwner = Boolean(user && clan.owner_id === user.id);
+            const isMember = isOwner || userClanIds.includes(clan.id);
+            const isPrivate = clan.privacy === 'private';
+
             return (
               <div
                 key={clan.id}
                 onClick={() => handleClanSelect(clan)}
-                className="bg-[#101016] border border-white/[0.08] rounded-2xl p-3.5 sm:p-4 hover:border-white/20 cursor-pointer transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 group active:scale-[0.99]"
+                className="group flex items-center justify-between gap-4 rounded-[26px] bg-white/[0.03] px-4 py-4 transition-colors duration-200 hover:bg-white/[0.052] sm:px-5 cursor-pointer"
               >
-                <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                  <div className="relative shrink-0">
-                    <ClanAvatar clan={clan} className="w-12 h-12 rounded-xl" />
-                  </div>
+                <div className="flex min-w-0 flex-1 items-center gap-4">
+                  {/* Upgraded Slim Monet Rank Frame + Optional Corner Crest */}
+                  <ClanAvatar clan={clan} showBadge className="h-14 w-14 shrink-0" />
 
-                  <div className="min-w-0 flex-1 flex flex-col justify-center">
-                    <div className="flex items-center gap-2 flex-wrap mb-1">
-                      <h3 className="text-xs sm:text-sm font-bold text-white group-hover:text-primary-400 transition-colors truncate">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <h3 className="truncate text-[16.5px] font-semibold leading-tight text-white transition-colors group-hover:text-[#f3e6cc]">
                         {clan.name}
                       </h3>
-                      {clan.privacy === 'private' ? (
-                        <span className="text-[9px] font-bold tracking-wider uppercase text-yellow-400 bg-yellow-500/10 px-2 py-0.5 rounded-md border border-yellow-500/20 flex items-center gap-1">
-                          <Lock size={10} /> Private
+                      <span className="text-[12px] font-medium text-[#f3e6cc]/85">
+                        Lv. {clan.level || 1}
+                      </span>
+                      {isOwner && (
+                        <span className="text-[11.5px] font-medium text-[#5eead4]/90">
+                          Owner
                         </span>
-                      ) : (
-                        <span className="text-[9px] font-bold tracking-wider uppercase text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20 flex items-center gap-1">
-                          <Globe size={10} /> Public
+                      )}
+                      {isPrivate && (
+                        <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-white/45">
+                          <Lock size={10} /> Private
                         </span>
                       )}
                     </div>
 
-                    {/* Metadata line */}
-                    <div className="flex items-center gap-2 mt-1 text-[10px] text-zinc-400 font-medium flex-wrap">
-                      <span className="flex items-center gap-1">
-                        <Users size={12} className="text-primary-400" />
-                        <span className="text-white font-bold">{clan.member_count || 1}</span> members
-                      </span>
-                      <span className="opacity-30">•</span>
-                      <span>Leader: <span className="text-white font-bold">{clan.owner?.username || 'Unknown'}</span></span>
-                    </div>
+                    {clan.description && (
+                      <p className="line-clamp-1 text-[13.5px] leading-snug text-white/55">
+                        {clan.description}
+                      </p>
+                    )}
+
+                    <p className="truncate text-[12px] font-medium text-white/38">
+                      {clan.member_count || 1} {(clan.member_count || 1) === 1 ? 'member' : 'members'}
+                      {' · '}
+                      {isPrivate ? 'Private' : 'Public'}
+                      {' · '}
+                      {getDisplayName(clan.owner, 'Founder')}
+                    </p>
                   </div>
                 </div>
 
-                <div className="shrink-0 flex items-center justify-end">
+                <div className="shrink-0">
                   {isMember ? (
-                    <button 
-                      onClick={(e) => { e.stopPropagation(); handleClanSelect(clan); }}
-                      className="w-full sm:w-[90px] h-8 bg-white/10 hover:bg-white/20 text-white rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all flex justify-center items-center gap-1 border border-white/15 cursor-pointer active:scale-95"
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleClanSelect(clan);
+                      }}
+                      className="flex h-9 items-center justify-center gap-1 rounded-full bg-white/[0.08] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-white/[0.15] cursor-pointer"
                     >
-                      Enter <ChevronRight size={14} className="opacity-80 group-hover:opacity-100 transition-opacity" />
+                      <span>Open</span>
+                      <KagemiIcon name="chevron-right" size={13} />
                     </button>
                   ) : (
                     <button
-                      onClick={(e) => { e.stopPropagation(); handleJoinClan(clan.id); }}
-                      className="w-full sm:w-[100px] h-9 bg-primary-600/90 hover:bg-primary-500 text-white rounded-full text-[10px] font-extrabold uppercase tracking-wider transition-all shadow-[0_4px_15px_rgba(99,102,241,0.35)] backdrop-blur-md border border-primary-500/30 cursor-pointer active:scale-95"
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleJoinClan(clan.id);
+                      }}
+                      className="flex h-9 items-center justify-center rounded-full bg-[#f3e6cc] px-5 text-[13px] font-semibold text-[#161412] transition-transform hover:scale-[1.03] active:scale-95 cursor-pointer"
                     >
                       Join
                     </button>
@@ -375,86 +486,139 @@ export default function ClanSystem({ onClanOpen }: { onClanOpen?: (isOpen: boole
         </div>
       )}
 
-      {/* Create Clan Modal */}
-      {typeof window !== 'undefined' && createModalOpen && createPortal(
-        <AnimatePresence>
-          <div className="fixed inset-0 z-[20000] flex items-end sm:items-center justify-center p-0 sm:p-6 bg-black/85 backdrop-blur-xl">
-            <motion.div
-              initial={{ y: "100%", opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: "100%", opacity: 0 }}
-              transition={{ type: "spring", damping: 25, stiffness: 280 }}
-              style={{ maxHeight: "calc(100dvh - var(--nav-height-top, 64px) - var(--nav-height-bottom, 64px) - 10px)" }}
-              className="w-full bg-[#0c0c10]/95 border-t sm:border border-white/15 rounded-t-[2.5rem] sm:rounded-3xl p-6 shadow-2xl space-y-4 my-0 sm:my-auto overflow-y-auto custom-scrollbar"
-            >
-              {/* iOS Top Drag Indicator Bar */}
-              <div className="w-12 h-1.5 bg-white/25 rounded-full mb-2 shrink-0" />
-
-              <div className="flex items-center justify-between pb-3 border-b border-white/10">
-                <h3 className="text-sm font-black uppercase tracking-widest text-white flex items-center gap-2">
-                  <Shield size={18} className="text-primary-500" /> Found A Clan
-                </h3>
-                <button onClick={() => setCreateModalOpen(false)} className="p-1.5 rounded-full bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white border border-white/10 transition-colors cursor-pointer">
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div className="space-y-3.5">
-                <div>
-                  <label className="text-xs font-bold text-zinc-300 uppercase tracking-wider block mb-1.5">Clan Name</label>
-                  <input
-                    type="text"
-                    value={clanName}
-                    onChange={e => setClanName(e.target.value)}
-                    placeholder="Shadow Legion..."
-                    className="w-full bg-black/50 border border-white/15 rounded-full px-4 py-2.5 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-primary-500 transition-colors"
-                  />
+      {/* Create Clan Modal — Borderless Frosted Nholm Sheet */}
+      {typeof window !== 'undefined' &&
+        createModalOpen &&
+        createPortal(
+          <AnimatePresence>
+            <div className="fixed inset-0 z-[20000] flex items-end justify-center bg-black/70 p-0 backdrop-blur-xl sm:items-center sm:p-6">
+              <div
+                className="absolute inset-0"
+                onClick={() => setCreateModalOpen(false)}
+              />
+              <motion.div
+                initial={{ y: 24, opacity: 0, scale: 0.98 }}
+                animate={{ y: 0, opacity: 1, scale: 1 }}
+                exit={{ y: 24, opacity: 0, scale: 0.98 }}
+                transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
+                className="relative z-10 w-full max-w-md space-y-5 overflow-y-auto rounded-t-[32px] bg-[#101014]/95 p-6 shadow-[0_32px_90px_rgba(0,0,0,0.82)] backdrop-blur-2xl sm:rounded-[32px]"
+                style={{ maxHeight: '88dvh' }}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#f3e6cc]/14 text-[#f3e6cc]">
+                      <KagemiIcon name="shield" size={18} active />
+                    </span>
+                    <h3 className="text-[19px] font-semibold tracking-tight text-white">
+                      Create Clan
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCreateModalOpen(false)}
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-white/60 transition-colors hover:bg-white/[0.14] hover:text-white cursor-pointer"
+                  >
+                    <KagemiIcon name="close" size={15} />
+                  </button>
                 </div>
 
-                <div>
-                  <label className="text-xs font-bold text-zinc-300 uppercase tracking-wider block mb-1.5">Description</label>
-                  <textarea
-                    value={description}
-                    onChange={e => setDescription(e.target.value)}
-                    placeholder="Clan purpose, rules, and realm goals..."
-                    rows={3}
-                    className="w-full bg-black/50 border border-white/15 rounded-3xl p-3.5 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-primary-500 resize-none transition-colors"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-zinc-300 uppercase tracking-wider block mb-1.5">Clan Emblem / Avatar</label>
-                  <div className="flex items-center gap-3 bg-black/50 border border-white/15 p-3 rounded-3xl">
-                    <div className="w-12 h-12 rounded-2xl overflow-hidden bg-zinc-900 border border-white/10 shrink-0">
-                      <img src={avatarUrl || 'https://cdn.myanimelist.net/images/characters/8/422170.jpg'} alt="" className="w-full h-full object-cover" />
+                <div className="space-y-4">
+                  {/* Emblem Row */}
+                  <div className="flex items-center gap-4 rounded-[22px] bg-white/[0.045] p-3.5">
+                    <div className="h-14 w-14 shrink-0 overflow-hidden rounded-[18px] bg-black/40">
+                      <img
+                        src={avatarUrl || 'https://cdn.myanimelist.net/images/characters/8/422170.jpg'}
+                        alt=""
+                        className="h-full w-full object-cover"
+                      />
                     </div>
-                    <div className="flex-1">
-                      <p className="text-[10px] text-zinc-400 mb-1.5">{avatarUrl ? 'Selected emblem' : 'Random anime emblem will be assigned if unselected.'}</p>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <p className="text-[13px] font-medium text-white/80">
+                        {avatarUrl ? 'Selected emblem' : 'Random emblem if left empty'}
+                      </p>
                       <button
                         type="button"
                         onClick={() => setEmblemModalOpen(true)}
-                        className="px-3.5 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-full text-[10px] font-extrabold uppercase tracking-wider transition-all border border-white/15 backdrop-blur-md cursor-pointer"
+                        className="rounded-full bg-white/[0.08] px-3.5 py-1.5 text-[12px] font-medium text-[#f3e6cc] transition-colors hover:bg-white/[0.14] cursor-pointer"
                       >
-                        Choose Emblem
+                        Choose emblem
                       </button>
                     </div>
                   </div>
+
+                  {/* Clan Name */}
+                  <div className="space-y-1.5">
+                    <label className="block pl-1 text-[13px] font-medium text-white/65">
+                      Clan name
+                    </label>
+                    <input
+                      type="text"
+                      value={clanName}
+                      onChange={(e) => setClanName(e.target.value)}
+                      maxLength={40}
+                      placeholder="Shadow Garden..."
+                      className="h-12 w-full rounded-[20px] bg-white/[0.055] px-4 text-[14.5px] text-white placeholder-white/32 outline-none transition-colors focus:bg-white/[0.09]"
+                    />
+                  </div>
+
+                  {/* Description */}
+                  <div className="space-y-1.5">
+                    <label className="block pl-1 text-[13px] font-medium text-white/65">
+                      Description
+                    </label>
+                    <textarea
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      rows={3}
+                      maxLength={240}
+                      placeholder="What is your clan about?"
+                      className="w-full resize-none rounded-[20px] bg-white/[0.055] p-4 text-[14px] text-white placeholder-white/32 outline-none transition-colors focus:bg-white/[0.09]"
+                    />
+                  </div>
+
+                  {/* Privacy Toggle */}
+                  <div className="flex items-center justify-between rounded-[20px] bg-white/[0.045] p-2">
+                    <button
+                      type="button"
+                      onClick={() => setPrivacy('public')}
+                      className={cn(
+                        'flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-[13px] font-medium transition-colors cursor-pointer',
+                        privacy === 'public'
+                          ? 'bg-white text-[#09090b] font-semibold'
+                          : 'text-white/55 hover:text-white'
+                      )}
+                    >
+                      <KagemiIcon name="globe" size={14} /> Public
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPrivacy('private')}
+                      className={cn(
+                        'flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-[13px] font-medium transition-colors cursor-pointer',
+                        privacy === 'private'
+                          ? 'bg-white text-[#09090b] font-semibold'
+                          : 'text-white/55 hover:text-white'
+                      )}
+                    >
+                      <Lock size={13} /> Private
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              <button
-                onClick={handleCreateClan}
-                className="w-full py-3 bg-primary-600/90 hover:bg-primary-500 text-white rounded-full text-xs font-black uppercase tracking-widest shadow-[0_4px_20px_rgba(99,102,241,0.35)] backdrop-blur-md border border-primary-500/30 active:scale-95 transition-all cursor-pointer"
-              >
-                Establish Clan
-              </button>
-            </motion.div>
-          </div>
-        </AnimatePresence>,
-        document.body
-      )}
+                <button
+                  type="button"
+                  disabled={isCreating}
+                  onClick={handleCreateClan}
+                  className="flex h-12 w-full items-center justify-center rounded-full bg-[#f3e6cc] text-[14.5px] font-semibold text-[#161412] transition-all hover:bg-[#faf2e1] active:scale-[0.99] disabled:opacity-45 cursor-pointer"
+                >
+                  {isCreating ? 'Creating...' : 'Create Clan'}
+                </button>
+              </motion.div>
+            </div>
+          </AnimatePresence>,
+          document.body
+        )}
 
-      {/* Emblem Library Modal */}
       <ClanEmblemModal
         isOpen={emblemModalOpen}
         onClose={() => setEmblemModalOpen(false)}

@@ -2,22 +2,9 @@
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  User, Play, Monitor, Shield, Database,
-  Trash2, LogOut, Server, Palette,
-  Bell, Lock, Eye, Download, FileJson,
-  AlertTriangle, Layers, Type, Speaker, Fingerprint,
-  HardDrive, Mail, Key, Crown, RefreshCw,
-  SkipForward, FastForward, ChevronDown, Check, X,
-  Volume2, Settings as SettingsIcon,
-  LayoutTemplate, Brush, Sun, Moon, Sidebar,
-  Mic2, Radio, Menu, ArrowLeft, ChevronRight, Zap,
-  Globe, Pause, PanelLeftClose, PanelLeftOpen, AudioWaveform, Upload, CheckCircle, ShieldCheck,
-  PawPrint, SlidersHorizontal, Sliders, Smartphone, Flame, BadgeCheck, EyeOff,
-  ChevronLeft, Plus, VolumeX, CheckCircle2, Instagram, Twitter, MessageCircle, Youtube, Github, Music2,
-  BookOpen, Film, Tv, BookCheck, FileText, CheckSquare, FileCode, HelpCircle, Search, FileUp, FileDown
-} from 'lucide-react';
+import KagemiIcon, { KagemiIconName } from '@/components/UIx/KagemiIcons';
 import Link from 'next/link';
+import { SHORTS_FILTER_AI_KEY } from '@/lib/shorts/aiFilter';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useSettings } from '@/hooks/useSettings';
 import { useAuth } from '@/context/AuthContext';
@@ -28,8 +15,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
 import { MASCOT_ROSTER, STYLE_OPTIONS, DEFAULT_CONFIG, MascotConfig } from '@/components/Mascot/MascotPerch';
-import PageMascot from '@/components/Mascot/PageMascot';
-import Footer from '@/components/Anime/Footer';
+import PageMascot, { PetFinish } from '@/components/Mascot/PageMascot';
 import { refreshVoiceCache, getVoiceSettings, dispatchTelepathy, getCharacterLine, triggerTelepathy, playVoiceSample, saveAccountVoice, CHARACTER_META, CHARACTER_SCRIPTS } from '@/lib/voice';
 import AvatarSelectorModal, { getRandomAvatar } from '@/components/User/AvatarSelectorModal';
 import ProfileAvatar from '@/components/User/ProfileAvatar';
@@ -38,6 +24,416 @@ import { pullFromAniList, twoWaySync } from '@/lib/anilistSync';
 import { PuffedAnilist, PuffedRefresh, PuffedBookmark, PuffedPlay, PuffedCheck } from '@/components/Watchlist/PuffedIcons';
 import { COLOR_PALETTES, applyColorPalette } from '@/lib/theme';
 import OmniPlayer from '@/components/Player/OmniPlayer';
+import {
+  DEFAULT_UNIFIED_PLAYER_PREFS,
+  SUB_BG_OPTIONS,
+  SUB_COLOR_MAP,
+  SUB_FONT_OPTIONS,
+  SUB_LIFT_OPTIONS,
+  SUB_SIZE_OPTIONS,
+  readPlayerPrefs,
+  subscribePlayerPrefs,
+  writePlayerPrefs,
+  type SubColorKey,
+  type UnifiedPlayerPrefs,
+} from '@/lib/playerPrefs';
+
+interface FrostedSelectOption {
+  value: string;
+  label: string;
+  hint?: string;
+}
+
+function FrostedSelect({
+  value,
+  options,
+  onChange,
+  ariaLabel,
+}: {
+  value: string;
+  options: FrostedSelectOption[];
+  onChange: (next: string) => void;
+  ariaLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const selected = options.find((o) => o.value === value) ?? options[0];
+
+  return (
+    <div ref={rootRef} className="relative w-full">
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className={cn(
+          "w-full h-11 px-4 rounded-full bg-white/[0.065] hover:bg-white/[0.11] text-white flex items-center justify-between gap-2 transition-colors cursor-pointer outline-none",
+          open && "bg-white/[0.12]"
+        )}
+      >
+        <span className="text-[13.5px] font-semibold leading-none whitespace-nowrap truncate settings-display">
+          {selected?.label}
+        </span>
+        <span
+          className={cn(
+            "text-white/55 shrink-0 transition-transform duration-200 inline-flex items-center justify-center",
+            open && "rotate-180 text-white"
+          )}
+        >
+          <KagemiIcon name="chevron-down" size={16} />
+        </span>
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: 6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 4, scale: 0.98 }}
+            transition={{ duration: 0.16, ease: [0.32, 0.72, 0, 1] }}
+            className="absolute left-0 right-0 top-full mt-2 z-[90] rounded-[22px] bg-[#141418]/[0.96] backdrop-blur-2xl shadow-[0_20px_54px_rgba(0,0,0,0.72)] p-1.5 flex flex-col gap-0.5 max-h-[260px] overflow-y-auto custom-scrollbar"
+          >
+            {options.map((opt) => {
+              const active = opt.value === value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                  className={cn(
+                    "w-full px-3.5 py-2.5 rounded-[16px] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer",
+                    active
+                      ? "bg-white text-[#09090b]"
+                      : "text-white/85 hover:bg-white/[0.08] hover:text-white"
+                  )}
+                >
+                  <div className="min-w-0 flex flex-col">
+                    <span className="text-[13.5px] font-semibold leading-tight whitespace-nowrap truncate settings-display">
+                      {opt.label}
+                    </span>
+                    {opt.hint && (
+                      <span className={cn("text-[11px] font-medium leading-tight mt-0.5", active ? "text-zinc-600" : "text-white/45")}>
+                        {opt.hint}
+                      </span>
+                    )}
+                  </div>
+                  {active && (
+                    <span className="shrink-0 inline-flex items-center justify-center">
+                      <KagemiIcon name="check" size={15} active cutoutColor="#ffffff" />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function CaptionCustomizationPanel({
+  onSyncSettings,
+}: {
+  onSyncSettings: (prefs: UnifiedPlayerPrefs) => void;
+}) {
+  const [prefs, setPrefs] = useState<UnifiedPlayerPrefs>(DEFAULT_UNIFIED_PLAYER_PREFS);
+
+  useEffect(() => {
+    setPrefs(readPlayerPrefs());
+    return subscribePlayerPrefs((next) => setPrefs(next));
+  }, []);
+
+  const updateSub = (patch: Partial<UnifiedPlayerPrefs['subStyle']>) => {
+    const next = writePlayerPrefs({ subStyle: patch });
+    setPrefs(next);
+    onSyncSettings(next);
+  };
+
+  const { subStyle } = prefs;
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        {/* Text Size */}
+        <div className="space-y-2.5">
+          <label className="text-[12px] font-semibold text-white/60 pl-1 block settings-display">
+            Text Size
+          </label>
+          <div className="flex items-center gap-1 p-1 rounded-full bg-white/[0.055]">
+            {SUB_SIZE_OPTIONS.map((sz) => {
+              const active = subStyle.size === sz;
+              const short = sz === 'Small' ? 'S' : sz === 'Medium' ? 'M' : sz === 'Large' ? 'L' : 'XL';
+              return (
+                <button
+                  key={sz}
+                  type="button"
+                  title={sz}
+                  onClick={() => updateSub({ size: sz })}
+                  className={cn(
+                    "flex-1 h-9 rounded-full text-[12.5px] font-semibold transition-all cursor-pointer settings-display",
+                    active
+                      ? "bg-white text-[#09090b] shadow-sm"
+                      : "text-white/65 hover:text-white hover:bg-white/[0.08]"
+                  )}
+                >
+                  {short}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Position */}
+        <div className="space-y-2.5">
+          <label className="text-[12px] font-semibold text-white/60 pl-1 block settings-display">
+            Position
+          </label>
+          <div className="flex items-center gap-1 p-1 rounded-full bg-white/[0.055]">
+            {SUB_LIFT_OPTIONS.map((pos) => {
+              const active = subStyle.lift === pos;
+              return (
+                <button
+                  key={pos}
+                  type="button"
+                  onClick={() => updateSub({ lift: pos })}
+                  className={cn(
+                    "flex-1 h-9 rounded-full text-[12px] font-semibold transition-all cursor-pointer settings-display",
+                    active
+                      ? "bg-white text-[#09090b] shadow-sm"
+                      : "text-white/65 hover:text-white hover:bg-white/[0.08]"
+                  )}
+                >
+                  {pos}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Background Style */}
+        <div className="space-y-2.5">
+          <label className="text-[12px] font-semibold text-white/60 pl-1 block settings-display">
+            Background
+          </label>
+          <FrostedSelect
+            ariaLabel="Subtitle background style"
+            value={subStyle.bg}
+            options={SUB_BG_OPTIONS.map((o) => ({ value: o.id, label: o.label, hint: o.hint }))}
+            onChange={(val) => updateSub({ bg: val as UnifiedPlayerPrefs['subStyle']['bg'] })}
+          />
+        </div>
+
+        {/* Subtitle Font */}
+        <div className="space-y-2.5">
+          <label className="text-[12px] font-semibold text-white/60 pl-1 block settings-display">
+            Font
+          </label>
+          <FrostedSelect
+            ariaLabel="Subtitle font"
+            value={subStyle.font}
+            options={SUB_FONT_OPTIONS.map((o) => ({ value: o.id, label: o.label, hint: o.hint }))}
+            onChange={(val) => updateSub({ font: val as UnifiedPlayerPrefs['subStyle']['font'] })}
+          />
+        </div>
+      </div>
+
+      {/* Text Color + Opacity */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 items-center">
+        <div className="space-y-2.5">
+          <label className="text-[12px] font-semibold text-white/60 pl-1 block settings-display">
+            Text Color
+          </label>
+          <div className="flex flex-wrap items-center gap-2.5 pl-0.5">
+            {(Object.keys(SUB_COLOR_MAP) as SubColorKey[]).map((key) => {
+              const hex = SUB_COLOR_MAP[key];
+              const active = subStyle.color === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  title={key}
+                  onClick={() => updateSub({ color: key })}
+                  className={cn(
+                    "w-8 h-8 rounded-full transition-transform cursor-pointer",
+                    active
+                      ? "scale-110 ring-2 ring-[#f3e6cc] ring-offset-2 ring-offset-[#0e0e11]"
+                      : "opacity-75 hover:opacity-100 hover:scale-105",
+                    key === 'Black' && "ring-1 ring-white/25"
+                  )}
+                  style={{ backgroundColor: hex }}
+                />
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between text-[12px] font-semibold pl-1 pr-0.5 settings-display">
+            <span className="text-white/60">Background Opacity</span>
+            <span className="tabular-nums text-white/90">{subStyle.opacity}%</span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={subStyle.opacity}
+            onChange={(e) => updateSub({ opacity: parseInt(e.target.value, 10) })}
+            className="w-full h-1.5 accent-white bg-white/[0.15] rounded-full cursor-pointer"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const CALIBRATION_PRESETS = [
+  {
+    id: 'hls-demo',
+    label: 'HLS Demo + CC',
+    url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+    isM3U8: true,
+    subtitles: [
+      { url: '/videos/preview.vtt', lang: 'en', label: 'English (Calibration)', default: true },
+    ],
+    intro: { start: 5, end: 22 },
+    outro: { start: 580, end: 620 },
+  },
+  {
+    id: 'local-demo',
+    label: 'Local MP4 + CC',
+    url: '/videos/demo.mp4',
+    isM3U8: false,
+    subtitles: [
+      { url: '/videos/demo.vtt', lang: 'en', label: 'English (Demo)', default: true },
+    ],
+    intro: { start: 2, end: 6 },
+    outro: { start: 15, end: 19 },
+  },
+] as const;
+
+function CalibrationStudioPreview({
+  autoSkipOpEd,
+  autoSkipOutro,
+}: {
+  autoSkipOpEd?: boolean;
+  autoSkipOutro?: boolean;
+}) {
+  const [presetId, setPresetId] = useState<'hls-demo' | 'local-demo' | 'custom'>('hls-demo');
+  const [customInput, setCustomInput] = useState('');
+  const [customUrl, setCustomUrl] = useState('');
+
+  const activePreset = CALIBRATION_PRESETS.find((p) => p.id === presetId) ?? CALIBRATION_PRESETS[0];
+  const streamUrl = presetId === 'custom' && customUrl ? customUrl : activePreset.url;
+  const isHls = presetId === 'custom' ? /\.m3u8(\?|$)/i.test(streamUrl) : activePreset.isM3U8;
+  const activeSubs = presetId === 'custom'
+    ? [{ url: '/videos/preview.vtt', lang: 'en', label: 'English (Preview)', default: true }]
+    : [...activePreset.subtitles];
+
+  const handleLoadCustom = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = customInput.trim();
+    if (!trimmed) return;
+    setCustomUrl(trimmed);
+    setPresetId('custom');
+  };
+
+  return (
+    <div className="space-y-3 max-w-2xl">
+      <div className="flex flex-wrap items-center gap-2">
+        {CALIBRATION_PRESETS.map((p) => {
+          const active = presetId === p.id;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setPresetId(p.id)}
+              className={cn(
+                "px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer",
+                active
+                  ? "bg-white text-[#09090b] shadow-sm"
+                  : "bg-white/[0.07] text-white/75 hover:bg-white/[0.12] hover:text-white"
+              )}
+            >
+              {p.label}
+            </button>
+          );
+        })}
+        {presetId === 'custom' && customUrl && (
+          <button
+            type="button"
+            onClick={() => { setCustomUrl(''); setCustomInput(''); setPresetId('hls-demo'); }}
+            className="px-3 py-1.5 rounded-full text-xs font-semibold bg-white/[0.06] text-white/60 hover:text-white cursor-pointer"
+          >
+            Reset
+          </button>
+        )}
+      </div>
+
+      <form onSubmit={handleLoadCustom} className="flex items-center gap-2">
+        <input
+          type="url"
+          value={customInput}
+          onChange={(e) => setCustomInput(e.target.value)}
+          placeholder="Paste demo .m3u8 or .mp4 link to test streaming..."
+          className="flex-1 h-9 px-3.5 rounded-full bg-white/[0.06] text-xs text-white placeholder:text-white/35 outline-none focus:bg-white/[0.1] transition-colors"
+        />
+        <button
+          type="submit"
+          disabled={!customInput.trim()}
+          className="h-9 px-4 rounded-full bg-white text-[#09090b] text-xs font-semibold disabled:opacity-35 hover:bg-white/90 transition-all cursor-pointer shrink-0"
+        >
+          Load
+        </button>
+      </form>
+
+      <div className="w-full aspect-video rounded-2xl overflow-hidden shadow-2xl bg-black relative">
+        <OmniPlayer
+          key={streamUrl}
+          url={streamUrl}
+          title={presetId === 'custom' ? 'Custom Stream Test' : `Omni Calibration • ${activePreset.label}`}
+          isM3U8={isHls}
+          subtitles={activeSubs}
+          intro={presetId === 'custom' ? undefined : activePreset.intro}
+          outro={presetId === 'custom' ? undefined : activePreset.outro}
+          autoPlay={false}
+          autoSkip={autoSkipOpEd}
+          autoSkipOutro={autoSkipOutro}
+        />
+      </div>
+    </div>
+  );
+}
+import {
+  getUsernameCooldownStatus,
+  normalizeUsername,
+  validateDisplayName,
+  validateUsername,
+  UsernameCooldownStatus,
+} from '@/lib/identity';
 
 // --- SOCIAL PROFILE LINK TYPES ---
 export type SocialPlatform = 'instagram' | 'twitter' | 'discord' | 'youtube' | 'tiktok' | 'github' | 'website';
@@ -75,106 +471,94 @@ interface MenuItem {
   id: string;
   label: string;
   desc: string;
-  icon: any;
+  icon: KagemiIconName;
   group: 'identity' | 'media' | 'companion' | 'system';
-  gradient: string;
 }
 
 const MENU_GROUPS = [
   { id: 'identity', title: 'Account' },
   { id: 'media', title: 'Playback & Media' },
-  { id: 'companion', title: 'Telepathy & Companions' },
-  { id: 'system', title: 'System & Archive' },
+  { id: 'companion', title: 'Voice & Companion' },
+  { id: 'system', title: 'System & Storage' },
 ];
 
 const MENU_ITEMS: MenuItem[] = [
   {
     id: 'general',
-    label: 'Adventurer Card',
-    desc: 'Profile identity, username, socials & vault credentials',
-    icon: Fingerprint,
+    label: 'Account',
+    desc: 'Profile identity, username, appearance & privacy',
+    icon: 'fingerprint',
     group: 'identity',
-    gradient: 'from-blue-500 to-indigo-600',
   },
   {
     id: 'player',
-    label: 'Omni Player',
-    desc: 'Live video preview, title language & automations',
-    icon: Play,
+    label: 'Player',
+    desc: 'Live preview, title language & captions',
+    icon: 'play',
     group: 'media',
-    gradient: 'from-violet-600 to-purple-600',
   },
   {
     id: 'media',
-    label: 'Media Configs',
-    desc: 'Manga reader modes, cinema, and Donghua preferences',
-    icon: Layers,
+    label: 'Media',
+    desc: 'Anime, Donghua, Flixverse & Manga preferences',
+    icon: 'layers',
     group: 'media',
-    gradient: 'from-purple-500 to-indigo-600',
   },
   {
     id: 'shorts',
-    label: 'Shorts & Reels',
-    desc: 'Auto-advance, default sound, aspect fill, tap gestures & captions',
-    icon: Smartphone,
+    label: 'Shorts',
+    desc: 'Auto-advance, audio, aspect fill & gestures',
+    icon: 'smartphone',
     group: 'media',
-    gradient: 'from-pink-600 to-rose-600',
   },
   {
     id: 'sound',
     label: 'Sound & Haptics',
-    desc: '6 interactive UI audio profiles & vibrations',
-    icon: Volume2,
+    desc: 'Tactile UI audio profiles & vibrations',
+    icon: 'volume',
     group: 'media',
-    gradient: 'from-emerald-500 to-teal-600',
   },
   {
     id: 'whisper',
-    label: 'Telepathy & Voice',
-    desc: 'Companion voice packs & sound frequency',
-    icon: Mic2,
+    label: 'Voice',
+    desc: 'Companion voice packs & frequency',
+    icon: 'mic',
     group: 'companion',
-    gradient: 'from-cyan-500 to-sky-600',
   },
   {
     id: 'mascot',
     label: 'Pet Companion',
-    desc: 'Perch behavior, persona & reactions',
-    icon: PawPrint,
+    desc: 'Choose your companion, finish & reactions',
+    icon: 'paw',
     group: 'companion',
-    gradient: 'from-amber-500 to-orange-600',
   },
   {
     id: 'notifications',
-    label: 'Missives & Alerts',
-    desc: 'Push notifications & episode releases',
-    icon: Bell,
+    label: 'Notifications',
+    desc: 'Push alerts & episode releases',
+    icon: 'bell',
     group: 'system',
-    gradient: 'from-pink-500 to-rose-600',
   },
   {
     id: 'integrations',
-    label: 'AniList & Sync',
-    desc: 'Cloud binding & two-way progress mirroring',
-    icon: Globe,
+    label: 'AniList Sync',
+    desc: 'Cloud link & two-way progress sync',
+    icon: 'globe',
     group: 'system',
-    gradient: 'from-indigo-500 to-blue-600',
   },
   {
     id: 'data',
-    label: 'Archive & Storage',
-    desc: 'Android-style XML backup & restore, history & cache',
-    icon: HardDrive,
+    label: 'Backup & Storage',
+    desc: 'Portable XML backup, restore & cache',
+    icon: 'storage',
     group: 'system',
-    gradient: 'from-zinc-500 to-slate-600',
   },
   {
     id: 'guide',
-    label: 'User Guide',
-    desc: 'Full documentation guide for every setting & option',
-    icon: BookCheck,
+    label: 'Guide',
+    desc: 'Quick reference for every option',
+    icon: 'guide',
     group: 'system',
-    gradient: 'from-teal-500 to-cyan-600',
   },
 ];
 
@@ -452,6 +836,7 @@ export default function Settings() {
   const router = useRouter();
 
   const [activeTab, setActiveTab] = useState('general');
+  const [mediaRealm, setMediaRealm] = useState<'anime' | 'cinema' | 'manga'>('anime');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -459,9 +844,13 @@ export default function Settings() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('shadow_settings_sidebar_collapsed');
+      const collapsed = saved === 'true';
       if (saved !== null) {
-        setIsSidebarCollapsed(saved === 'true');
+        setIsSidebarCollapsed(collapsed);
       }
+      window.dispatchEvent(
+        new CustomEvent('kagemi-settings-sidebar-changed', { detail: { collapsed } })
+      );
     }
   }, []);
 
@@ -471,13 +860,20 @@ export default function Settings() {
       const next = !prev;
       if (typeof window !== 'undefined') {
         localStorage.setItem('shadow_settings_sidebar_collapsed', String(next));
+        window.dispatchEvent(
+          new CustomEvent('kagemi-settings-sidebar-changed', { detail: { collapsed: next } })
+        );
       }
       return next;
     });
   };
 
   // Profile Identity States
+  const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
+  const [usernameCooldown, setUsernameCooldown] = useState<UsernameCooldownStatus>(() =>
+    getUsernameCooldownStatus(null)
+  );
   const [bio, setBio] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
   const [gender, setGender] = useState('male');
@@ -637,6 +1033,9 @@ export default function Settings() {
       const targetTab = tabParam || savedTab;
       if (targetTab && MENU_ITEMS.some(m => m.id === targetTab)) {
         setActiveTab(targetTab);
+      } else if (targetTab === 'donghua' || targetTab === 'mangvels' || targetTab === 'flixverse') {
+        setActiveTab('media');
+        setMediaRealm(targetTab === 'mangvels' ? 'manga' : targetTab === 'flixverse' ? 'cinema' : 'anime');
       }
       try {
         const savedMascot = localStorage.getItem('shadow_mascot_config');
@@ -662,7 +1061,9 @@ export default function Settings() {
 
   useEffect(() => {
     if (profile) {
+      setFullName(profile.full_name || '');
       setUsername(profile.username || '');
+      setUsernameCooldown(getUsernameCooldownStatus(profile.username_changed_at));
       setBio(profile.bio || '');
       setAvatarUrl(profile.avatar_url || '');
       setGender(profile.gender || 'male');
@@ -672,6 +1073,32 @@ export default function Settings() {
       }
     }
   }, [profile]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !supabase) return;
+    let cancelled = false;
+    supabase.auth.getSession().then(({ data: { session } }: any) => {
+      if (cancelled || !session?.access_token) return;
+      fetch('/api/profile/identity', {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (cancelled || !data) return;
+          if (data.cooldown) setUsernameCooldown(data.cooldown);
+          if (typeof data.full_name === 'string' && data.full_name) {
+            setFullName(data.full_name);
+          }
+          if (typeof data.username === 'string' && data.username) {
+            setUsername(data.username);
+          }
+        })
+        .catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -693,6 +1120,10 @@ export default function Settings() {
     playSquishyJelly(0.35);
     if (typeof window !== 'undefined') {
       localStorage.setItem('shadow_settings_tab', id);
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+      window.dispatchEvent(new Event('kagemi-reset-scroll'));
     }
   };
 
@@ -770,24 +1201,68 @@ export default function Settings() {
 
     setIsSavingProfile(true);
     try {
+      const nameCheck = validateDisplayName(fullName || profile?.username || '');
+      if (!nameCheck.ok) {
+        toast.error(nameCheck.error || 'Invalid display name');
+        return;
+      }
+
+      const normIncoming = normalizeUsername(username);
+      const normCurrent = normalizeUsername(profile?.username);
+      if (normIncoming !== normCurrent) {
+        if (!usernameCooldown.canChange) {
+          toast.error(`Username locked: ${usernameCooldown.label}`);
+          return;
+        }
+        const uCheck = validateUsername(normIncoming, normCurrent);
+        if (!uCheck.ok) {
+          toast.error(uCheck.error || 'Invalid username');
+          return;
+        }
+      }
+
       const validSocialLinks = socialLinks.filter(l => l.url && l.url.trim().length > 0);
       const serializedWebsite = validSocialLinks.length > 0 ? JSON.stringify(validSocialLinks) : '';
 
-      const { error } = await supabase.from('profiles').update({
-        username,
-        bio,
-        avatar_url: avatarUrl,
-        gender,
-        website: serializedWebsite,
-        updated_at: new Date().toISOString()
-      }).eq('id', profile.id);
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) throw new Error('Please sign in again to save profile changes.');
 
-      if (error) throw error;
+      const res = await fetch('/api/profile/identity', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          full_name: nameCheck.value,
+          username: normIncoming,
+          bio,
+          avatar_url: avatarUrl,
+          gender,
+          website: serializedWebsite,
+        }),
+      });
+
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (payload?.cooldown) setUsernameCooldown(payload.cooldown);
+        throw new Error(payload?.error || 'Failed to update profile');
+      }
+
+      if (payload?.cooldown) setUsernameCooldown(payload.cooldown);
+      setFullName(nameCheck.value);
+      setUsername(normIncoming);
+
       await refreshSession();
-      toast.success("Adventurer Card updated successfully!");
-      notifyWhisper("Profile record synchronized with the Vault.", "success");
+      toast.success(
+        payload?.usernameChanged
+          ? 'Profile & username updated! Username is now locked for 6 months.'
+          : 'Profile updated successfully!'
+      );
+      notifyWhisper('Profile record synchronized.', 'success');
     } catch (err: any) {
-      toast.error(err.message || "Failed to update profile");
+      toast.error(err.message || 'Failed to update profile');
     } finally {
       setIsSavingProfile(false);
     }
@@ -1284,98 +1759,158 @@ export default function Settings() {
   const renderSectionContent = () => (
     <div className="w-full min-w-0">
           {activeTab === 'general' && (
-            <SectionBlock title="Adventurer Card" desc="Manage your explorer identity, username, and vault credentials.">
-              {/* Profile Identity Row */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start pb-8 border-b border-white/[0.06]">
-                <div className="flex flex-col items-center text-center gap-3">
-                  <div className="relative group cursor-pointer" onClick={() => setAvatarModalOpen(true)}>
-                    <ProfileAvatar
-                      profile={isAuthenticated ? (profile ? { ...profile, avatar_url: avatarUrl || profile.avatar_url } : { avatar_url: avatarUrl }) : null}
-                      travellerAvatar={travellerAvatar || undefined}
-                      className="w-24 h-24"
-                      showLevel={profile?.show_level !== false}
-                      animate="always"
-                    />
-                    <div className="absolute inset-0 rounded-full bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white text-[10px] font-bold uppercase tracking-wider z-40 pointer-events-none">
-                      Change
+            <SectionBlock title="Account" desc="Manage your avatar, display name, and preferences.">
+              {/* Symmetrical Borderless Profile Identity Card */}
+              <div className="rounded-[32px] p-6 sm:p-8 space-y-7" style={{ backgroundColor: 'rgba(255, 255, 255, 0.042)' }}>
+                {/* Balanced Avatar + Info + Matching Pill Actions */}
+                <div className="flex flex-col sm:flex-row items-center gap-6 sm:gap-8">
+                  <div className="shrink-0 pb-4">
+                    <div
+                      className="relative group cursor-pointer"
+                      onClick={() => setAvatarModalOpen(true)}
+                    >
+                      <ProfileAvatar
+                        profile={isAuthenticated ? (profile ? { ...profile, avatar_url: avatarUrl || profile.avatar_url } : { avatar_url: avatarUrl }) : null}
+                        travellerAvatar={travellerAvatar || undefined}
+                        className="w-24 h-24 sm:w-[108px] sm:h-[108px]"
+                        showLevel={profile?.show_level !== false}
+                        animate="always"
+                      />
+                      <div className="absolute inset-0 rounded-full bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white text-[12px] font-semibold z-40 pointer-events-none settings-display">
+                        Change
+                      </div>
                     </div>
                   </div>
-                  <div className="flex gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setAvatarModalOpen(true)}
-                      className="h-7 text-[10px] rounded-full border-white/10 hover:bg-white/10 font-bold"
-                    >
-                      Browse 170+
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        const rand = getRandomAvatar();
-                        if (isAuthenticated) setAvatarUrl(rand);
-                        else setTravellerAvatar(rand);
-                        toast.success("Random avatar selected!");
-                      }}
-                      className="h-7 text-[10px] rounded-full text-zinc-400 hover:text-white"
-                    >
-                      Random
-                    </Button>
+
+                  <div className="flex-1 min-w-0 flex flex-col items-center sm:items-start text-center sm:text-left gap-3.5">
+                    <div className="space-y-1 min-w-0 max-w-full">
+                      <h3 className="text-[22px] sm:text-[26px] font-semibold text-white leading-tight truncate settings-display">
+                        {isAuthenticated ? (username || profile?.username || 'Member') : (travellerName || 'Guest Traveller')}
+                      </h3>
+                      <p className="text-[13.5px] sm:text-[14.5px] text-zinc-400 font-medium leading-snug max-w-md">
+                        {isAuthenticated
+                          ? 'Signed in · Synced across your devices'
+                          : 'Guest mode · Saved locally in this browser'}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSquishyJelly(0.22);
+                          setAvatarModalOpen(true);
+                        }}
+                        className="h-10 px-5 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-white text-[13.5px] font-semibold transition-colors cursor-pointer settings-display ios-tap"
+                      >
+                        Browse 170+
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSquishyJelly(0.22);
+                          const rand = getRandomAvatar();
+                          if (isAuthenticated) setAvatarUrl(rand);
+                          else setTravellerAvatar(rand);
+                          toast.success("Random avatar selected!");
+                        }}
+                        className="h-10 px-5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 hover:text-white text-[13.5px] font-semibold transition-colors cursor-pointer settings-display ios-tap"
+                      >
+                        Random
+                      </button>
+                    </div>
                   </div>
                 </div>
 
-                <div className="md:col-span-2 space-y-4">
+                {/* Full-Width Aligned Form Fields */}
+                <div className="space-y-5 pt-2">
                   {isAuthenticated ? (
                     <>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                          <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1">
-                            Username
-                          </label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between px-1">
+                            <label className="text-[13.5px] font-semibold text-zinc-300">
+                              Display Name
+                            </label>
+                            <span className="text-[11px] font-medium text-[#5eead4]/85">
+                              Change anytime
+                            </span>
+                          </div>
                           <input
                             type="text"
-                            value={username}
-                            onChange={(e) => setUsername(e.target.value)}
-                            className="w-full h-10 px-3 rounded-xl bg-white/[0.04] border border-white/10 text-white text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all"
-                            placeholder="Username"
+                            value={fullName}
+                            maxLength={40}
+                            onChange={(e) => setFullName(e.target.value)}
+                            className="w-full h-12 px-4 rounded-[20px] bg-white/[0.05] text-white text-[15px] outline-none transition-all focus:bg-white/[0.08]"
+                            placeholder="Your name shown everywhere"
                           />
                         </div>
-                        <div>
-                          <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1">
-                            Gender Identity
-                          </label>
-                          <select
-                            value={gender}
-                            onChange={(e) => setGender(e.target.value)}
-                            className="w-full h-10 px-3 rounded-xl bg-white/[0.04] border border-white/10 text-white text-sm focus:border-primary outline-none cursor-pointer"
-                          >
-                            <option value="male" className="bg-zinc-900">Male</option>
-                            <option value="female" className="bg-zinc-900">Female</option>
-                            <option value="rather_not_say" className="bg-zinc-900">Rather not say</option>
-                            <option value="none" className="bg-zinc-900">None</option>
-                          </select>
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2 px-1">
+                            <label className="text-[13.5px] font-semibold text-zinc-300">
+                              Username
+                            </label>
+                            <span
+                              className={cn(
+                                'text-[11px] font-medium truncate',
+                                usernameCooldown.canChange ? 'text-white/45' : 'text-[#f3e6cc]'
+                              )}
+                            >
+                              {usernameCooldown.canChange ? 'Once every 6 months' : usernameCooldown.label}
+                            </span>
+                          </div>
+                          <div className="relative flex items-center">
+                            <span className="pointer-events-none absolute left-4 text-[15px] text-white/40">@</span>
+                            <input
+                              type="text"
+                              value={username}
+                              maxLength={24}
+                              disabled={!usernameCooldown.canChange}
+                              onChange={(e) => setUsername(normalizeUsername(e.target.value))}
+                              className={cn(
+                                'w-full h-12 pl-8 pr-4 rounded-[20px] bg-white/[0.05] text-white text-[15px] outline-none transition-all focus:bg-white/[0.08]',
+                                !usernameCooldown.canChange && 'opacity-55 cursor-not-allowed'
+                              )}
+                              placeholder="username"
+                            />
+                          </div>
                         </div>
                       </div>
 
-                      <div>
-                        <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1">
-                          Adventurer Bio
+                      <div className="space-y-2">
+                        <label className="text-[13.5px] font-semibold text-zinc-300 block pl-1">
+                          Gender
+                        </label>
+                        <select
+                          value={gender}
+                          onChange={(e) => setGender(e.target.value)}
+                          className="w-full sm:w-1/2 h-12 px-4 rounded-[20px] bg-white/[0.05] text-white text-[15px] outline-none cursor-pointer"
+                        >
+                          <option value="male" className="bg-zinc-900">Male</option>
+                          <option value="female" className="bg-zinc-900">Female</option>
+                          <option value="rather_not_say" className="bg-zinc-900">Rather not say</option>
+                          <option value="none" className="bg-zinc-900">None</option>
+                        </select>
+                      </div>
+
+                      <div className="space-y-2">
+                        <label className="text-[13.5px] font-semibold text-zinc-300 block pl-1">
+                          Bio
                         </label>
                         <textarea
                           value={bio}
                           onChange={(e) => setBio(e.target.value)}
                           rows={2}
-                          className="w-full p-3 rounded-xl bg-white/[0.04] border border-white/10 text-white text-sm focus:border-primary outline-none transition-all resize-none"
-                          placeholder="Lurking in the dark, watching the abyss..."
+                          className="w-full p-4 rounded-[22px] text-white text-[15px] outline-none transition-all resize-none"
+                          placeholder="Tell people what you're watching..."
                         />
                       </div>
 
-                      {/* Social & Guild Links (Unified with Profile Page) */}
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between">
-                          <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                            Social & Guild Connections
+                      {/* Social & Guild Links */}
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between px-1">
+                          <label className="text-[13.5px] font-semibold text-zinc-300">
+                            Social Links
                           </label>
                           {socialLinks.length < 6 && (
                             <motion.button
@@ -1386,16 +1921,16 @@ export default function Settings() {
                                 playSquishyJelly(0.2);
                                 setSocialLinks([...socialLinks, { platform: 'instagram', url: '' }]);
                               }}
-                              className="text-[11px] font-bold text-primary hover:text-primary/80 flex items-center gap-1 transition-colors cursor-pointer"
+                              className="h-8 px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-[13px] font-semibold text-zinc-100 flex items-center gap-1.5 transition-colors cursor-pointer settings-display"
                             >
-                              <Plus size={12} strokeWidth={2.5} /> Add Link
+                              <KagemiIcon name="plus" size={16} strokeWidth={2.7} /> Add Link
                             </motion.button>
                           )}
                         </div>
 
                         {socialLinks.length === 0 ? (
-                          <div className="py-4 px-3 rounded-xl bg-white/[0.02] border border-white/[0.06] text-center flex flex-col items-center justify-center gap-1">
-                            <p className="text-xs text-zinc-400">No social links connected to your card yet.</p>
+                          <div className="py-5 px-4 rounded-[22px] bg-white/[0.03] text-center flex flex-col items-center justify-center gap-1.5">
+                            <p className="text-[14px] text-zinc-400">No social links added yet.</p>
                             <motion.button
                               type="button"
                               whileTap={{ scale: 0.94 }}
@@ -1404,16 +1939,16 @@ export default function Settings() {
                                 playSquishyJelly(0.2);
                                 setSocialLinks([{ platform: 'instagram', url: '' }]);
                               }}
-                              className="text-xs font-bold text-primary hover:text-primary/80 flex items-center gap-1 cursor-pointer mt-0.5"
+                              className="text-[13.5px] font-semibold text-[#f3e6cc] hover:text-[#faf3e5] flex items-center gap-1.5 cursor-pointer mt-0.5 settings-display"
                             >
-                              <Plus size={12} strokeWidth={2.5} /> Add your first link
+                              <KagemiIcon name="plus" size={16} strokeWidth={2.7} /> Add your first link
                             </motion.button>
                           </div>
                         ) : (
-                          <div className="space-y-2">
+                          <div className="space-y-2.5">
                             {socialLinks.map((link, idx) => (
-                              <div key={idx} className="flex items-center gap-2 p-1.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
-                                <div className="w-28 sm:w-32 shrink-0">
+                              <div key={idx} className="flex items-center gap-2.5 p-2 rounded-[22px] bg-white/[0.04]">
+                                <div className="w-32 sm:w-36 shrink-0">
                                   <select
                                     value={link.platform}
                                     onChange={(e) => {
@@ -1422,7 +1957,7 @@ export default function Settings() {
                                       updated[idx].platform = e.target.value as SocialPlatform;
                                       setSocialLinks(updated);
                                     }}
-                                    className="w-full h-8 px-2 rounded-lg bg-white/[0.04] border border-white/10 text-white text-xs outline-none cursor-pointer"
+                                    className="w-full h-10 px-3 rounded-[16px] text-white text-[14px] outline-none cursor-pointer"
                                   >
                                     <option value="instagram" className="bg-zinc-900">Instagram</option>
                                     <option value="twitter" className="bg-zinc-900">X / Twitter</option>
@@ -1452,7 +1987,7 @@ export default function Settings() {
                                       link.platform === 'tiktok' ? '@handle' :
                                       'https://...'
                                     }
-                                    className="w-full h-8 px-2.5 rounded-lg bg-transparent text-white text-xs placeholder:text-zinc-500 outline-none border border-transparent focus:border-white/20"
+                                    className="w-full h-10 px-3 rounded-[16px] text-white text-[14px] placeholder:text-zinc-500 outline-none"
                                   />
                                 </div>
 
@@ -1464,10 +1999,10 @@ export default function Settings() {
                                     playGummyTap();
                                     setSocialLinks(socialLinks.filter((_, i) => i !== idx));
                                   }}
-                                  className="w-7 h-7 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 active:scale-95 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                                  className="w-9 h-9 rounded-full text-zinc-400 hover:text-rose-400 hover:bg-rose-500/12 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                                   title="Remove link"
                                 >
-                                  <Trash2 size={13} />
+                                  <KagemiIcon name="trash" size={19} />
                                 </motion.button>
                               </div>
                             ))}
@@ -1476,49 +2011,60 @@ export default function Settings() {
                       </div>
                     </>
                   ) : (
-                    <div className="space-y-4">
-                      <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs leading-relaxed">
-                        You are currently in <strong>Traveller Guest Mode</strong>. Your data is stored locally in this browser. Create an account to sync progress across all your devices.
-                      </div>
-                      <div>
-                        <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-4 items-end">
+                      <div className="space-y-2">
+                        <label className="text-[14px] font-semibold text-zinc-300 block pl-1">
                           Traveller Name
                         </label>
                         <input
                           type="text"
                           value={travellerName}
                           onChange={(e) => setTravellerName(e.target.value)}
-                          className="w-full h-10 px-3 rounded-xl bg-white/[0.04] border border-white/10 text-white text-sm focus:border-primary outline-none"
+                          className="w-full h-12 px-4 rounded-full text-white text-[15.5px] outline-none"
                           placeholder="Shadow Walker"
                         />
                       </div>
+
+                      <motion.button
+                        whileTap={{ scale: 0.95 }}
+                        transition={{ type: "spring", stiffness: 450, damping: 20 }}
+                        onClick={() => {
+                          playSquishyJelly(0.35);
+                          handleSaveProfile();
+                        }}
+                        disabled={isSavingProfile || isSavingTraveller}
+                        className="h-12 px-8 rounded-full bg-white hover:bg-zinc-200 text-[#09090b] text-[15px] font-semibold disabled:opacity-50 transition-colors shrink-0 cursor-pointer settings-display ios-tap"
+                      >
+                        {(isSavingProfile || isSavingTraveller) ? "Saving..." : "Save Changes"}
+                      </motion.button>
                     </div>
                   )}
 
-                  {/* Centered Save Card Action Button */}
-                  <div className="pt-3 flex justify-center">
-                    <motion.button
-                      whileTap={{ scale: 0.94 }}
-                      whileHover={{ scale: 1.02 }}
-                      transition={{ type: "spring", stiffness: 450, damping: 18 }}
-                      onClick={() => {
-                        playSquishyJelly(0.35);
-                        handleSaveProfile();
-                      }}
-                      disabled={isSavingProfile || isSavingTraveller}
-                      className="h-10 px-8 rounded-full bg-primary hover:bg-primary/90 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50 transition-colors"
-                    >
-                      {(isSavingProfile || isSavingTraveller) ? "Saving..." : "Save Card"}
-                    </motion.button>
-                  </div>
+                  {/* Signed-in Save Action Row (cleanly right-aligned to form edge) */}
+                  {isAuthenticated && (
+                    <div className="pt-2 flex justify-end">
+                      <motion.button
+                        whileTap={{ scale: 0.95 }}
+                        transition={{ type: "spring", stiffness: 450, damping: 20 }}
+                        onClick={() => {
+                          playSquishyJelly(0.35);
+                          handleSaveProfile();
+                        }}
+                        disabled={isSavingProfile || isSavingTraveller}
+                        className="h-12 px-8 rounded-full bg-white hover:bg-zinc-200 text-[#09090b] text-[15px] font-semibold disabled:opacity-50 transition-colors cursor-pointer settings-display ios-tap"
+                      >
+                        {(isSavingProfile || isSavingTraveller) ? "Saving..." : "Save Changes"}
+                      </motion.button>
+                    </div>
+                  )}
                 </div>
               </div>
 
               {/* Theme Appearance (Dark / Light Mode) */}
               <div className="pt-8 pb-8 border-b border-white/[0.06] space-y-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-black uppercase tracking-wider text-zinc-400 flex items-center gap-2">
-                    <Sun size={14} className="text-primary" /> Device Appearance & Mode
+                  <h4 className="flex items-center gap-2">
+                    <KagemiIcon name="sun" size={22} className="text-[#f3e6cc] shrink-0" /> <span>Appearance</span>
                   </h4>
                   <span className="text-[10px] font-mono text-zinc-500 uppercase">
                     {(settings.themeMode || 'dark') === 'light' ? 'Light Ethereal' : 'Dark Cosmos'}
@@ -1545,18 +2091,18 @@ export default function Settings() {
                     <div className="flex items-center gap-3">
                       <div className={cn(
                         "w-9 h-9 rounded-xl flex items-center justify-center transition-colors",
-                        (settings.themeMode || 'dark') === 'dark' ? "bg-primary text-white" : "bg-white/5 text-zinc-400"
+                        (settings.themeMode || 'dark') === 'dark' ? "bg-white text-[#09090b]" : "bg-white/[0.06] text-zinc-400"
                       )}>
-                        <Moon size={18} />
+                        <KagemiIcon name="moon" size={19} active={(settings.themeMode || 'dark') === 'dark'} />
                       </div>
                       <div>
-                        <div className="text-xs font-bold text-white">Dark Cosmos</div>
-                        <div className="text-[10px] text-zinc-400">Deep obsidian & glowing accents</div>
+                        <div className="text-[13.5px] font-semibold text-white settings-display">Dark Cosmos</div>
+                        <div className="text-[11.5px] text-zinc-400">Carbon monochrome & mint glow</div>
                       </div>
                     </div>
                     {(settings.themeMode || 'dark') === 'dark' && (
-                      <div className="w-5 h-5 rounded-full bg-primary flex items-center justify-center text-white shrink-0">
-                        <Check size={12} strokeWidth={3} />
+                      <div className="w-6 h-6 rounded-full bg-white flex items-center justify-center text-[#09090b] shrink-0">
+                        <KagemiIcon name="check" size={13} strokeWidth={3.2} />
                       </div>
                     )}
                   </motion.div>
@@ -1573,25 +2119,25 @@ export default function Settings() {
                     className={cn(
                       "p-4 rounded-2xl border cursor-pointer transition-all flex items-center justify-between",
                       settings.themeMode === 'light'
-                        ? "bg-white/[0.08] border-amber-500/50 shadow-md"
-                        : "bg-white/[0.02] border-white/5 hover:border-white/15 hover:bg-white/[0.04]"
+                        ? "bg-white text-[#09090b] shadow-md"
+                        : "bg-white/[0.04] hover:bg-white/[0.08]"
                     )}
                   >
                     <div className="flex items-center gap-3">
                       <div className={cn(
-                        "w-9 h-9 rounded-xl flex items-center justify-center transition-colors",
-                        settings.themeMode === 'light' ? "bg-amber-500 text-black" : "bg-white/5 text-zinc-400"
+                        "w-9 h-9 rounded-full flex items-center justify-center transition-colors",
+                        settings.themeMode === 'light' ? "bg-[#09090b] text-white" : "bg-white/[0.06] text-zinc-400"
                       )}>
-                        <Sun size={18} />
+                        <KagemiIcon name="sun" size={19} active={settings.themeMode === 'light'} />
                       </div>
                       <div>
-                        <div className="text-xs font-bold text-white">Light Ethereal</div>
-                        <div className="text-[10px] text-zinc-400">Crisp high-contrast surfaces</div>
+                        <div className={cn("text-[13.5px] font-semibold settings-display", settings.themeMode === 'light' ? "text-[#09090b]" : "text-white")}>Light Ethereal</div>
+                        <div className={cn("text-[11.5px]", settings.themeMode === 'light' ? "text-zinc-600" : "text-zinc-400")}>Crisp high-contrast surfaces</div>
                       </div>
                     </div>
                     {settings.themeMode === 'light' && (
-                      <div className="w-5 h-5 rounded-full bg-amber-500 flex items-center justify-center text-black shrink-0">
-                        <Check size={12} strokeWidth={3} />
+                      <div className="w-6 h-6 rounded-full bg-[#09090b] flex items-center justify-center text-white shrink-0">
+                        <KagemiIcon name="check" size={13} strokeWidth={3.2} />
                       </div>
                     )}
                   </motion.div>
@@ -1600,8 +2146,8 @@ export default function Settings() {
 
               {/* Security & Access Section */}
               <div className="pt-8 pb-8 border-b border-white/[0.06] space-y-4">
-                <h4 className="text-xs font-black uppercase tracking-wider text-zinc-400 flex items-center gap-2">
-                  <ShieldCheck size={14} className="text-primary" /> Security & Privacy
+                <h4 className="flex items-center gap-2">
+                  <KagemiIcon name="shield" size={22} className="text-[#f3e6cc] shrink-0" /> <span>Security & Privacy</span>
                 </h4>
                 <div className="divide-y divide-white/[0.04]">
                   <ToggleItem
@@ -1634,8 +2180,8 @@ export default function Settings() {
               {/* Password Update (if authenticated) */}
               {isAuthenticated && (
                 <div className="pt-8 pb-8 border-b border-white/[0.06] space-y-4">
-                  <h4 className="text-xs font-black uppercase tracking-wider text-zinc-400 flex items-center gap-2">
-                    <Key size={14} className="text-primary" /> Update Security Key
+                  <h4 className="flex items-center gap-2">
+                    <KagemiIcon name="key" size={22} className="text-[#f3e6cc] shrink-0" /> <span>Update Password</span>
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl">
                     <input
@@ -1665,8 +2211,8 @@ export default function Settings() {
 
               {/* Sign Out / Danger Zone */}
               <div className="pt-8 space-y-3">
-                <h4 className="text-xs font-black uppercase tracking-wider text-red-400 flex items-center gap-2">
-                  <AlertTriangle size={14} /> Danger Zone
+                <h4 className="text-rose-300 flex items-center gap-2">
+                  <KagemiIcon name="alert" size={22} className="text-rose-400 shrink-0" /> <span>Danger Zone</span>
                 </h4>
                 <div className="flex flex-wrap items-center gap-3">
                   {isAuthenticated ? (
@@ -1675,9 +2221,9 @@ export default function Settings() {
                         variant="outline"
                         size="sm"
                         onClick={() => signOut && signOut()}
-                        className="h-9 rounded-full border-red-500/20 text-red-400 hover:bg-red-500/10 font-bold text-xs"
+                        className="h-9 px-4 rounded-full border-0 bg-white/[0.07] text-rose-300 hover:bg-rose-500/15 font-semibold text-xs inline-flex items-center gap-1.5"
                       >
-                        <LogOut size={13} className="mr-1.5" /> Sign Out
+                        <KagemiIcon name="log-out" size={18} /> Sign Out
                       </Button>
                       <Button
                         variant="outline"
@@ -1687,9 +2233,9 @@ export default function Settings() {
                           setIsDeleteModalOpen(true);
                           setDeleteConfirmText('');
                         }}
-                        className="h-9 rounded-full border-red-600/40 text-red-500 hover:bg-red-600/15 font-bold text-xs"
+                        className="h-9 px-4 rounded-full border-0 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 font-semibold text-xs inline-flex items-center gap-1.5"
                       >
-                        <Trash2 size={13} className="mr-1.5" /> Delete Account
+                        <KagemiIcon name="trash" size={18} /> Delete Account
                       </Button>
                     </>
                   ) : (
@@ -1778,7 +2324,7 @@ export default function Settings() {
                           </span>
                           <span className={cn(
                             "text-[9px] font-black px-1.5 py-0.5 rounded uppercase font-mono",
-                            isSelected ? "bg-primary text-white" : "bg-white/10 text-zinc-400"
+                            isSelected ? "bg-white text-[#09090b]" : "bg-white/10 text-zinc-400"
                           )}>
                             {option.badge}
                           </span>
@@ -1808,111 +2354,26 @@ export default function Settings() {
                   </p>
                 </div>
 
-                <div className="w-full max-w-2xl aspect-video rounded-2xl overflow-hidden border border-white/10 shadow-2xl bg-black relative">
-                  <OmniPlayer
-                    url="/videos/demo.mp4"
-                    title="Omni Calibration Studio"
-                    isM3U8={false}
-                    autoPlay={false}
-                    autoSkip={settings.autoSkipOpEd}
-                    autoSkipOutro={settings.autoSkipOutro}
-                  />
-                </div>
+                <CalibrationStudioPreview
+                  autoSkipOpEd={settings.autoSkipOpEd}
+                  autoSkipOutro={settings.autoSkipOutro}
+                />
               </div>
 
-              {/* Subtitle Customization Controls */}
-              <div className="pt-8 pb-8 border-b border-white/[0.06] space-y-6">
-                <h4 className="text-xs font-black uppercase tracking-wider text-zinc-300">
-                  Caption Customization
-                </h4>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-                  {/* Caption Size */}
-                  <div>
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1.5">
-                      Text Size
-                    </label>
-                    <div className="flex gap-1.5">
-                      {(['small', 'medium', 'large', 'x-large'] as const).map(sz => {
-                        const cur = settings.playerPrefs?.captionSize || 'medium';
-                        return (
-                          <button
-                            key={sz}
-                            onClick={() => updateSetting('playerPrefs', { ...settings.playerPrefs, captionSize: sz })}
-                            className={cn(
-                              "flex-1 py-1.5 rounded-lg text-[10px] font-bold uppercase transition-all",
-                              cur === sz ? "bg-primary text-white" : "bg-white/[0.05] text-zinc-400 hover:text-white"
-                            )}
-                          >
-                            {sz === 'x-large' ? 'XL' : sz[0].toUpperCase()}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Caption Color */}
-                  <div>
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1.5">
-                      Text Color
-                    </label>
-                    <div className="flex gap-1.5">
-                      {[
-                        { label: 'White', color: '#ffffff' },
-                        { label: 'Gold', color: '#fbbf24' },
-                        { label: 'Cyan', color: '#22d3ee' },
-                        { label: 'Green', color: '#4ade80' }
-                      ].map(c => {
-                        const cur = settings.playerPrefs?.captionColor || '#ffffff';
-                        return (
-                          <button
-                            key={c.color}
-                            onClick={() => updateSetting('playerPrefs', { ...settings.playerPrefs, captionColor: c.color })}
-                            className={cn(
-                              "w-7 h-7 rounded-full border transition-transform",
-                              cur === c.color ? "scale-110 border-white ring-2 ring-primary" : "border-white/20 hover:scale-105"
-                            )}
-                            style={{ backgroundColor: c.color }}
-                            title={c.label}
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Caption Background */}
-                  <div>
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1.5">
-                      Background Style
-                    </label>
-                    <select
-                      value={settings.playerPrefs?.captionBg || 'semi-black'}
-                      onChange={(e) => updateSetting('playerPrefs', { ...settings.playerPrefs, captionBg: e.target.value })}
-                      className="w-full h-8 px-2 rounded-lg bg-white/[0.05] border border-white/10 text-white text-xs outline-none cursor-pointer"
-                    >
-                      <option value="transparent" className="bg-zinc-900">None (Outline Only)</option>
-                      <option value="semi-black" className="bg-zinc-900">Semi-Black Box</option>
-                      <option value="solid-black" className="bg-zinc-900">Solid Black Box</option>
-                      <option value="blur" className="bg-zinc-900">Frosted Glass Blur</option>
-                    </select>
-                  </div>
-
-                  {/* Caption Font */}
-                  <div>
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1.5">
-                      Subtitle Font
-                    </label>
-                    <select
-                      value={settings.playerPrefs?.captionFont || 'sans'}
-                      onChange={(e) => updateSetting('playerPrefs', { ...settings.playerPrefs, captionFont: e.target.value })}
-                      className="w-full h-8 px-2 rounded-lg bg-white/[0.05] border border-white/10 text-white text-xs outline-none cursor-pointer"
-                    >
-                      <option value="sans" className="bg-zinc-900">Sans-Serif (Modern)</option>
-                      <option value="serif" className="bg-zinc-900">Serif (Literary)</option>
-                      <option value="mono" className="bg-zinc-900">Monospace (Terminal)</option>
-                    </select>
-                  </div>
+              {/* Subtitle Customization Controls (Synced live two-way with OmniPlayer) */}
+              <div className="pt-8 pb-8 border-b border-white/[0.06] space-y-5">
+                <div>
+                  <h4 className="text-[15px] font-semibold text-white settings-display">
+                    Caption Customization
+                  </h4>
+                  <p className="text-[12.5px] text-white/45 mt-0.5">
+                    Synced live with the watch page — changes apply instantly in both directions.
+                  </p>
                 </div>
+
+                <CaptionCustomizationPanel
+                  onSyncSettings={(next) => updateSetting('playerPrefs', next)}
+                />
               </div>
 
               {/* Playback Automations */}
@@ -2022,148 +2483,133 @@ export default function Settings() {
           )}
 
           {(activeTab === 'media' || activeTab === 'mangvels' || activeTab === 'flixverse' || activeTab === 'donghua') && (
-            <SectionBlock 
-              title="Media Configs" 
-              desc="Configure stream, audio, and reading preferences across Anime, Donghua, Cinema, and Manga."
+            <SectionBlock
+              title="Media"
+              desc="Customize streaming, audio, subtitles, and reading for each realm."
             >
-              {/* Quick Jump Anchor Pills */}
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-3 border-b border-white/[0.06] sticky top-0 z-20 bg-[#070b14]/90 backdrop-blur-xl -mx-1 px-1">
-                {[
-                  { id: 'media-sec-anime', label: 'Anime', icon: Tv },
-                  { id: 'media-sec-donghua', label: 'Donghua', icon: Flame },
-                  { id: 'media-sec-cinema', label: 'Movies & Cinema', icon: Film },
-                  { id: 'media-sec-manga', label: 'Manga & Novels', icon: BookOpen },
-                ].map((item) => {
-                  const Icon = item.icon;
+              {/* Clean Borderless 4-Realm Segmented Switcher */}
+              <div
+                className="inline-flex flex-wrap items-center gap-1.5 p-1.5 rounded-full"
+                style={{ backgroundColor: 'rgba(255, 255, 255, 0.055)' }}
+              >
+                {([
+                  { id: 'anime', label: 'Anime', icon: 'tv' },
+                  { id: 'cinema', label: 'Cinema', icon: 'cinema' },
+                  { id: 'manga', label: 'Manga', icon: 'manga' },
+                ] as const).map((item) => {
+                  const active = mediaRealm === item.id;
                   return (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => {
-                        playSquishyJelly(0.2);
-                        document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        playSquishyJelly(0.24);
+                        setMediaRealm(item.id);
+                        if (typeof window !== 'undefined') {
+                          window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+                          window.dispatchEvent(new Event('kagemi-reset-scroll'));
+                        }
                       }}
-                      className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold text-zinc-300 hover:text-white bg-white/[0.05] hover:bg-white/[0.1] transition-all cursor-pointer select-none border-0 ring-0 shrink-0"
+                      className={cn(
+                        "h-11 px-5 rounded-full inline-flex items-center gap-2 text-[15px] font-semibold transition-all cursor-pointer select-none settings-display ios-tap",
+                        active
+                          ? "bg-white text-[#09090b] shadow-sm"
+                          : "text-zinc-300 hover:text-white hover:bg-white/[0.07]"
+                      )}
                     >
-                      <Icon size={12} className="text-primary-400" />
+                      <KagemiIcon
+                        name={item.icon}
+                        size={19}
+                        active={active}
+                        cutoutColor={active ? '#ffffff' : '#18181d'}
+                      />
                       <span>{item.label}</span>
                     </button>
                   );
                 })}
               </div>
 
-              <div className="space-y-12 pt-4">
-                {/* ── 1. ANIME PLAYBACK ── */}
-                <div id="media-sec-anime" className="space-y-8 scroll-mt-20">
-                  <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/[0.08]">
-                    <div className="p-1.5 rounded-xl bg-primary-500/15 text-primary-400">
-                      <Tv size={16} />
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-black uppercase tracking-wider text-white">Anime Stream & Titles</h3>
-                      <p className="text-[11px] text-zinc-400">Title naming language, primary stream servers, and automation rules.</p>
-                    </div>
-                  </div>
-
-                  {/* Global Anime Title Display Language */}
-                  <div className="space-y-4 pb-8 border-b border-white/[0.06]">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h4 className="text-xs font-black uppercase tracking-wider text-zinc-200">
-                          Global Anime Title Language
-                        </h4>
-                        <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-primary/20 text-primary uppercase tracking-wider">
-                          Anime Only
-                        </span>
+              {/* Focused Single-Realm Stage (Smooth iOS Glide Between Realms) */}
+              <AnimatePresence mode="wait">
+                {mediaRealm === 'anime' && (
+                  <motion.div
+                    key="realm-anime"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+                    className="space-y-8"
+                  >
+                    {/* Title Language */}
+                    <div className="space-y-4">
+                      <div>
+                        <h4>Title Language</h4>
+                        <p className="text-[14px] text-zinc-400">
+                          Choose how anime titles display across cards, search, and playback.
+                        </p>
                       </div>
-                      <p className="text-[11px] text-zinc-400 mt-1">
-                        Select your preferred title naming language for anime across all cards, streams, and browsing directories.
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      {[
-                        {
-                          id: 'en',
-                          label: 'English',
-                          sub: 'Official Localized Title',
-                          example: 'Attack on Titan',
-                          badge: 'EN'
-                        },
-                        {
-                          id: 'romaji',
-                          label: 'Romaji',
-                          sub: 'Romanized Japanese Title',
-                          example: 'Shingeki no Kyojin',
-                          badge: 'RO'
-                        },
-                        {
-                          id: 'jp',
-                          label: 'Japanese',
-                          sub: 'Original Kanji / Kana',
-                          example: '進撃の巨人',
-                          badge: 'JP'
-                        }
-                      ].map((option) => {
-                        const isSelected = (settings.animeTitleLanguage || 'en') === option.id;
-                        return (
-                          <button
-                            key={option.id}
-                            type="button"
-                            onClick={() => {
-                              playSquishyJelly(0.35);
-                              updateSetting('animeTitleLanguage', option.id as any);
-                              localStorage.setItem('shadow_anime_title_language', option.id);
-                              if (typeof window !== 'undefined') {
-                                window.dispatchEvent(new Event('shadow_settings_changed'));
-                              }
-                            }}
-                            className={cn(
-                              "p-3.5 rounded-2xl text-left transition-all flex flex-col justify-between gap-3 cursor-pointer select-none border-0 ring-0",
-                              isSelected
-                                ? "bg-[#7c3aed] text-white shadow-none"
-                                : "bg-white/[0.03] hover:bg-white/[0.06] text-zinc-400 hover:text-white"
-                            )}
-                          >
-                            <div className="flex items-center justify-between w-full">
-                              <span className="text-xs font-black uppercase tracking-wider">
-                                {option.label}
-                              </span>
-                              <span className={cn(
-                                "text-[9px] font-black px-1.5 py-0.5 rounded uppercase font-mono",
-                                isSelected ? "bg-white/20 text-white" : "bg-white/10 text-zinc-400"
-                              )}>
-                                {option.badge}
-                              </span>
-                            </div>
-                            <div className="space-y-0.5">
-                              <p className={cn("text-[10px] font-medium", isSelected ? "text-purple-100" : "text-zinc-500")}>
-                                {option.sub}
-                              </p>
-                              <p className={cn("text-xs font-semibold", isSelected ? "text-white" : "text-zinc-200")}>
-                                {option.example}
-                              </p>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Primary Anime Server & Target Resolution */}
-                  <div className="space-y-4 pb-8 border-b border-white/[0.06]">
-                    <h4 className="text-xs font-black uppercase tracking-wider text-zinc-300">
-                      Primary Stream Server & Quality
-                    </h4>
-                    
-                    <div className="space-y-2">
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block">
-                        Default Server Route
-                      </label>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         {[
-                          { id: 'hd-1', label: 'MegaCloud', sub: 'HD-1 Primary' },
-                          { id: 'hd-2', label: 'Vidcloud', sub: 'HD-2 Mirror' },
+                          { id: 'en', label: 'English', sub: 'Localized', example: 'Attack on Titan', badge: 'EN' },
+                          { id: 'romaji', label: 'Romaji', sub: 'Romanized', example: 'Shingeki no Kyojin', badge: 'RO' },
+                          { id: 'jp', label: 'Japanese', sub: 'Original', example: '進撃の巨人', badge: 'JP' },
+                        ].map((option) => {
+                          const isSelected = (settings.animeTitleLanguage || 'en') === option.id;
+                          return (
+                            <button
+                              key={option.id}
+                              type="button"
+                              onClick={() => {
+                                playSquishyJelly(0.32);
+                                updateSetting('animeTitleLanguage', option.id as any);
+                                localStorage.setItem('shadow_anime_title_language', option.id);
+                                if (typeof window !== 'undefined') {
+                                  window.dispatchEvent(new Event('shadow_settings_changed'));
+                                }
+                              }}
+                              className={cn(
+                                "p-5 rounded-[26px] text-left transition-all flex flex-col justify-between gap-4 cursor-pointer select-none ios-tap",
+                                isSelected
+                                  ? "bg-white text-[#09090b]"
+                                  : "bg-white/[0.045] hover:bg-white/[0.09] text-zinc-200"
+                              )}
+                            >
+                              <div className="flex items-center justify-between w-full">
+                                <span className="text-[17px] font-semibold settings-display">{option.label}</span>
+                                <span
+                                  className={cn(
+                                    "text-[12px] font-semibold px-2.5 py-0.5 rounded-full",
+                                    isSelected ? "bg-[#09090b]/10 text-[#09090b]" : "bg-white/10 text-zinc-300"
+                                  )}
+                                >
+                                  {option.badge}
+                                </span>
+                              </div>
+                              <div>
+                                <div className={cn("text-[12.5px] font-medium", isSelected ? "text-zinc-600" : "text-zinc-400")}>
+                                  {option.sub}
+                                </div>
+                                <div className={cn("text-[15px] font-semibold mt-0.5", isSelected ? "text-[#09090b]" : "text-white")}>
+                                  {option.example}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Server & Video Quality */}
+                    <div className="rounded-[30px] p-6 sm:p-7 space-y-6" style={{ backgroundColor: 'rgba(255, 255, 255, 0.038)' }}>
+                      <div>
+                        <h4>Stream & Quality</h4>
+                        <p className="text-[14px] text-zinc-400">Pick your default server route, audio track, and resolution.</p>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        {[
+                          { id: 'hd-1', label: 'MegaCloud', sub: 'HD-1' },
+                          { id: 'hd-2', label: 'Vidcloud', sub: 'HD-2' },
                           { id: 'mirror-1', label: 'StreamSB', sub: 'Mirror 1' },
                           { id: 'mirror-2', label: 'StreamTape', sub: 'Mirror 2' },
                         ].map((srv) => {
@@ -2177,460 +2623,334 @@ export default function Settings() {
                                 updateSetting('defaultServer', srv.id as any);
                               }}
                               className={cn(
-                                "p-3 rounded-xl text-left transition-all flex flex-col justify-between gap-1 cursor-pointer select-none border-0 ring-0",
+                                "p-4 rounded-[22px] text-left transition-all flex flex-col gap-0.5 cursor-pointer select-none ios-tap",
                                 isSelected
-                                  ? "bg-[#7c3aed] text-white shadow-none"
-                                  : "bg-white/[0.03] hover:bg-white/[0.06] text-zinc-400 hover:text-white"
+                                  ? "bg-white text-[#09090b]"
+                                  : "bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200"
                               )}
                             >
-                              <span className="text-xs font-bold">{srv.label}</span>
-                              <span className={cn("text-[10px]", isSelected ? "text-purple-100" : "text-zinc-500")}>{srv.sub}</span>
+                              <span className="text-[15px] font-semibold settings-display">{srv.label}</span>
+                              <span className={cn("text-[12.5px] font-medium", isSelected ? "text-zinc-600" : "text-zinc-400")}>
+                                {srv.sub}
+                              </span>
                             </button>
                           );
                         })}
                       </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                        <div className="space-y-2">
+                          <label className="pl-1 block text-zinc-300 text-[12.5px] font-semibold settings-display">
+                            Default Audio (Anime · Donghua · Hindi)
+                          </label>
+                          <FrostedSelect
+                            ariaLabel="Default audio language"
+                            value={settings.defaultAudio || 'jp'}
+                            options={[
+                              { value: 'jp', label: 'Japanese (Sub)', hint: 'Original anime audio' },
+                              { value: 'en', label: 'English (Dub)', hint: 'English localized track' },
+                              { value: 'hi', label: 'Hindi (Dub)', hint: 'Blakite & AnimeSalt' },
+                              { value: 'cn', label: 'Mandarin (Donghua)', hint: 'Original Chinese audio' },
+                            ]}
+                            onChange={(val) => {
+                              updateSetting('defaultAudio', val as any);
+                              updateSetting('audio', val);
+                              updateSetting('preferredAudio', val as any);
+                              updateMediaPref(
+                                'donghua',
+                                'audioPriority',
+                                val === 'hi' ? 'hindi' : val === 'en' ? 'english' : 'mandarin'
+                              );
+                            }}
+                          />
+                        </div>
+
+                        <div className="space-y-2">
+                          <label className="pl-1 block text-zinc-300 text-[12.5px] font-semibold settings-display">
+                            Resolution
+                          </label>
+                          <FrostedSelect
+                            ariaLabel="Default resolution"
+                            value={settings.defaultQuality || '1080p'}
+                            options={[
+                              { value: '1080p', label: '1080p Full HD', hint: 'Crispest quality' },
+                              { value: '720p', label: '720p HD', hint: 'Balanced bandwidth' },
+                              { value: '480p', label: '480p SD', hint: 'Data saver' },
+                              { value: 'Auto', label: 'Auto (Adaptive)', hint: 'Matches connection' },
+                            ]}
+                            onChange={(val) => updateSetting('defaultQuality', val as any)}
+                          />
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                    {/* Subtitles & Captions (Unified & Synced Live Two-Way) */}
+                    <div className="rounded-[30px] p-6 sm:p-7 space-y-5" style={{ backgroundColor: 'rgba(255, 255, 255, 0.038)' }}>
                       <div>
-                        <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1.5">
-                          Preferred Audio Language
-                        </label>
+                        <h4>Subtitles & Captions</h4>
+                        <p className="text-[14px] text-zinc-400">
+                          Unified across Anime, Donghua & Hindi — updates live with the watch page.
+                        </p>
+                      </div>
+
+                      <CaptionCustomizationPanel
+                        onSyncSettings={(next) => updateSetting('playerPrefs', next)}
+                      />
+                    </div>
+
+                    {/* Playback Automations */}
+                    <div className="space-y-3">
+                      <h4 className="pl-1">Automations</h4>
+                      <div className="divide-y divide-white/[0.04]">
+                        <ToggleItem
+                          title="Auto-Skip Intro"
+                          desc="Skip opening sequences automatically when markers are detected."
+                          checked={settings.autoSkipOpEd ?? true}
+                          onChange={(v) => updateSetting('autoSkipOpEd', v)}
+                        />
+                        <ToggleItem
+                          title="Auto-Skip Outro"
+                          desc="Jump past ending credits directly to the next episode."
+                          checked={settings.autoSkipOutro ?? true}
+                          onChange={(v) => updateSetting('autoSkipOutro', v)}
+                        />
+                        <ToggleItem
+                          title="Auto-Play Next"
+                          desc="Start the next episode automatically when playback ends."
+                          checked={settings.autoNext ?? true}
+                          onChange={(v) => updateSetting('autoNext', v)}
+                        />
+                        <ToggleItem
+                          title="Resume Playback"
+                          desc="Remember your exact timestamp across episodes."
+                          checked={settings.resumePlayback ?? true}
+                          onChange={(v) => updateSetting('resumePlayback', v)}
+                        />
+                        <ToggleItem
+                          title="Theater Dim"
+                          desc="Dim surrounding page surfaces while watching."
+                          checked={settings.dimMode ?? false}
+                          onChange={(v) => updateSetting('dimMode', v)}
+                        />
+                        <ToggleItem
+                          title="Center Tap Play / Pause"
+                          desc="Tap the middle of the video player to toggle playback."
+                          checked={settings.tapPlayPauseWithControls ?? true}
+                          onChange={(v) => updateSetting('tapPlayPauseWithControls', v)}
+                        />
+                        <ToggleItem
+                          title="Ambient Theater Lighting"
+                          desc="Cast a soft adaptive glow around the player stage."
+                          checked={mediaPrefs.flixverse.ambientTheaterMode}
+                          onChange={(v) => updateMediaPref('flixverse', 'ambientTheaterMode', v)}
+                        />
+                        <ToggleItem
+                          title="Auto-Track Watchlist"
+                          desc="Update series status automatically as you watch episodes."
+                          checked={settings.autoWatchlistTracking ?? true}
+                          onChange={(v) => updateSetting('autoWatchlistTracking', v)}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Live Studio CTA Row */}
+                    <div className="rounded-[28px] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4" style={{ backgroundColor: 'rgba(255, 255, 255, 0.04)' }}>
+                      <div>
+                        <h5 className="text-white">Omni Player Studio</h5>
+                        <p className="text-[13.5px] text-zinc-400 mt-0.5">
+                          Test live skip controls and subtitle styling on the calibration player.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSquishyJelly(0.25);
+                          setActiveTab('player');
+                        }}
+                        className="h-11 px-6 rounded-full bg-white hover:bg-zinc-200 text-[#09090b] font-semibold text-[14.5px] shrink-0 inline-flex items-center justify-center gap-2 cursor-pointer ios-tap settings-display"
+                      >
+                        <KagemiIcon name="play" size={18} active />
+                        <span>Open Studio</span>
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+
+                {mediaRealm === 'cinema' && (
+                  <motion.div
+                    key="realm-cinema"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+                    className="space-y-8"
+                  >
+                    <div className="rounded-[30px] p-6 sm:p-7 grid grid-cols-1 sm:grid-cols-2 gap-6" style={{ backgroundColor: 'rgba(255, 255, 255, 0.038)' }}>
+                      <div className="space-y-2.5">
+                        <label className="pl-1 block text-zinc-200">Default Audio Track</label>
                         <select
-                          value={settings.defaultAudio || 'jp'}
-                          onChange={(e) => updateSetting('defaultAudio', e.target.value as any)}
-                          className="w-full h-9 px-3 rounded-xl bg-white/[0.04] text-white text-xs outline-none cursor-pointer border-0"
+                          value={mediaPrefs.flixverse.audioTrackLanguage}
+                          onChange={(e) => updateMediaPref('flixverse', 'audioTrackLanguage', e.target.value)}
+                          className="w-full h-12 px-4 rounded-[20px] outline-none cursor-pointer"
                         >
-                          <option value="jp" className="bg-zinc-900">Japanese (Original Sub - Recommended)</option>
-                          <option value="en" className="bg-zinc-900">English (Dubbed)</option>
-                          <option value="hi" className="bg-zinc-900">Hindi (Official Dub)</option>
+                          <option value="en" className="bg-zinc-900">English (Original / Dub)</option>
+                          <option value="hi" className="bg-zinc-900">Hindi</option>
+                          <option value="es" className="bg-zinc-900">Spanish</option>
+                          <option value="fr" className="bg-zinc-900">French</option>
+                          <option value="multi" className="bg-zinc-900">Multi-Audio</option>
                         </select>
                       </div>
 
-                      <div>
-                        <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1.5">
-                          Target Video Resolution
-                        </label>
-                        <select
-                          value={settings.defaultQuality || '1080p'}
-                          onChange={(e) => updateSetting('defaultQuality', e.target.value as any)}
-                          className="w-full h-9 px-3 rounded-xl bg-white/[0.04] text-white text-xs outline-none cursor-pointer border-0"
-                        >
-                          <option value="1080p" className="bg-zinc-900">1080p Full HD</option>
-                          <option value="720p" className="bg-zinc-900">720p HD</option>
-                          <option value="480p" className="bg-zinc-900">480p SD</option>
-                          <option value="Auto" className="bg-zinc-900">Adaptive (Auto)</option>
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Playback Automations */}
-                  <div className="space-y-4 pb-8 border-b border-white/[0.06]">
-                    <h4 className="text-xs font-black uppercase tracking-wider text-zinc-300">
-                      Anime Playback Automations
-                    </h4>
-                    <div className="divide-y divide-white/[0.04]">
-                      <ToggleItem
-                        title="Auto-Skip Intro (OP)"
-                        desc="Automatically skip opening sequence and theme music when markers are detected."
-                        checked={settings.autoSkipOpEd ?? true}
-                        onChange={(v) => updateSetting('autoSkipOpEd', v)}
-                      />
-                      <ToggleItem
-                        title="Auto-Skip Outro (ED)"
-                        desc="Automatically jump past ending credits straight to the next episode preview."
-                        checked={settings.autoSkipOutro ?? true}
-                        onChange={(v) => updateSetting('autoSkipOutro', v)}
-                      />
-                      <ToggleItem
-                        title="Auto-Play Next Episode"
-                        desc="Automatically advance to the next anime episode when the current one concludes."
-                        checked={settings.autoNext ?? true}
-                        onChange={(v) => updateSetting('autoNext', v)}
-                      />
-                      <ToggleItem
-                        title="Resume Playback"
-                        desc="Save and remember your exact watched timestamp across all anime episodes."
-                        checked={settings.resumePlayback ?? true}
-                        onChange={(v) => updateSetting('resumePlayback', v)}
-                      />
-                      <ToggleItem
-                        title="Theater Dim Mode"
-                        desc="Dim surrounding page lights when anime player is active."
-                        checked={settings.dimMode ?? false}
-                        onChange={(v) => updateSetting('dimMode', v)}
-                      />
-                      <ToggleItem
-                        title="Center Tap Play / Pause"
-                        desc="Tapping the center of the anime player toggles playback."
-                        checked={settings.tapPlayPauseWithControls ?? true}
-                        onChange={(v) => updateSetting('tapPlayPauseWithControls', v)}
-                      />
-                      <ToggleItem
-                        title="Auto-Track Watchlist"
-                        desc="Automatically update your watchlist: mark series as Watching when you finish an episode, and mark as Completed only after finishing the final episode of an aired series."
-                        checked={settings.autoWatchlistTracking ?? true}
-                        onChange={(v) => updateSetting('autoWatchlistTracking', v)}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Captions & Subtitles Customization */}
-                  <div className="space-y-4 pb-8 border-b border-white/[0.06]">
-                    <h4 className="text-xs font-black uppercase tracking-wider text-zinc-300">
-                      Subtitles & Captions
-                    </h4>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-                      <div>
-                        <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1.5">
-                          Text Size
-                        </label>
-                        <div className="flex gap-1.5">
-                          {(['small', 'medium', 'large', 'x-large'] as const).map(sz => {
-                            const cur = settings.playerPrefs?.captionSize || 'medium';
+                      <div className="space-y-2.5">
+                        <label className="pl-1 block text-zinc-200">Aspect Ratio</label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {[
+                            { id: '16:9', label: '16:9' },
+                            { id: '21:9', label: '21:9' },
+                            { id: 'fill', label: 'Fill' },
+                          ].map((ar) => {
+                            const isSelected = mediaPrefs.flixverse.aspectRatio === ar.id;
                             return (
                               <button
-                                key={sz}
+                                key={ar.id}
                                 type="button"
-                                onClick={() => updateSetting('playerPrefs', { ...settings.playerPrefs, captionSize: sz })}
+                                onClick={() => {
+                                  playSquishyJelly(0.2);
+                                  updateMediaPref('flixverse', 'aspectRatio', ar.id as any);
+                                }}
                                 className={cn(
-                                  "flex-1 py-1.5 rounded-lg text-[10px] font-bold uppercase transition-all border-0",
-                                  cur === sz ? "bg-[#7c3aed] text-white" : "bg-white/[0.05] text-zinc-400 hover:text-white"
+                                  "flex-1 h-12 px-4 rounded-full text-[14.5px] font-semibold transition-all cursor-pointer select-none ios-tap",
+                                  isSelected ? "bg-white text-[#09090b]" : "bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12] hover:text-white"
                                 )}
                               >
-                                {sz === 'x-large' ? 'XL' : sz[0].toUpperCase()}
+                                {ar.label}
                               </button>
                             );
                           })}
                         </div>
                       </div>
+                    </div>
 
-                      <div>
-                        <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1.5">
-                          Text Color
-                        </label>
-                        <div className="flex gap-1.5 items-center">
-                          {[
-                            { label: 'White', color: '#ffffff' },
-                            { label: 'Gold', color: '#fbbf24' },
-                            { label: 'Cyan', color: '#22d3ee' },
-                            { label: 'Green', color: '#4ade80' }
-                          ].map(c => {
-                            const cur = settings.playerPrefs?.captionColor || '#ffffff';
-                            return (
-                              <button
-                                key={c.color}
-                                type="button"
-                                onClick={() => updateSetting('playerPrefs', { ...settings.playerPrefs, captionColor: c.color })}
-                                className={cn(
-                                  "w-7 h-7 rounded-full transition-transform border-0",
-                                  cur === c.color ? "scale-110 ring-2 ring-purple-400 shadow-md" : "hover:scale-105 opacity-70 hover:opacity-100"
-                                )}
-                                style={{ backgroundColor: c.color }}
-                                title={c.label}
-                              />
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1.5">
-                          Background Style
-                        </label>
-                        <select
-                          value={settings.playerPrefs?.captionBg || 'semi-black'}
-                          onChange={(e) => updateSetting('playerPrefs', { ...settings.playerPrefs, captionBg: e.target.value })}
-                          className="w-full h-8 px-2 rounded-lg bg-white/[0.05] text-white text-xs outline-none cursor-pointer border-0"
-                        >
-                          <option value="transparent" className="bg-zinc-900">None (Outline Only)</option>
-                          <option value="semi-black" className="bg-zinc-900">Semi-Black Box</option>
-                          <option value="solid-black" className="bg-zinc-900">Solid Black Box</option>
-                          <option value="blur" className="bg-zinc-900">Frosted Glass Blur</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1.5">
-                          Subtitle Font
-                        </label>
-                        <select
-                          value={settings.playerPrefs?.captionFont || 'sans'}
-                          onChange={(e) => updateSetting('playerPrefs', { ...settings.playerPrefs, captionFont: e.target.value })}
-                          className="w-full h-8 px-2 rounded-lg bg-white/[0.05] text-white text-xs outline-none cursor-pointer border-0"
-                        >
-                          <option value="sans" className="bg-zinc-900">Sans-Serif (Modern)</option>
-                          <option value="serif" className="bg-zinc-900">Serif (Literary)</option>
-                          <option value="mono" className="bg-zinc-900">Monospace (Terminal)</option>
-                        </select>
+                    <div className="space-y-3">
+                      <h4 className="pl-1">Playback</h4>
+                      <div className="divide-y divide-white/[0.04]">
+                        <ToggleItem
+                          title="Ambient Theater Lighting"
+                          desc="Project a reactive glow behind movies and dramas."
+                          checked={mediaPrefs.flixverse.ambientTheaterMode}
+                          onChange={(v) => updateMediaPref('flixverse', 'ambientTheaterMode', v)}
+                        />
+                        <ToggleItem
+                          title="Auto-Next Episode"
+                          desc="Advance smoothly to the next drama or series episode."
+                          checked={settings.autoNext ?? true}
+                          onChange={(v) => updateSetting('autoNext', v)}
+                        />
+                        <ToggleItem
+                          title="Resume Playback"
+                          desc="Save watch progress across movies and series."
+                          checked={settings.resumePlayback ?? true}
+                          onChange={(v) => updateSetting('resumePlayback', v)}
+                        />
                       </div>
                     </div>
-                  </div>
+                  </motion.div>
+                )}
 
-                  {/* Interactive Omni Studio Link Banner */}
-                  <div className="pt-2 flex items-center justify-between gap-4 p-4 rounded-2xl bg-white/[0.02]">
-                    <div>
-                      <h5 className="text-xs font-bold text-white uppercase tracking-wider">
-                        Omni Player Studio
-                      </h5>
-                      <p className="text-[11px] text-zinc-400 mt-0.5">
-                        Test live skip detection, responsive aspect ratios, and subtitle typography on the calibration stage.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playSquishyJelly(0.25);
-                        setActiveTab('player');
-                      }}
-                      className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs uppercase tracking-wider shrink-0 transition-all border-0 ring-0 flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Play size={12} fill="currentColor" />
-                      <span>Open Live Studio</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* ── 2. DONGHUA ── */}
-                <div id="media-sec-donghua" className="space-y-6 pt-8 border-t border-white/[0.08] scroll-mt-20">
-                  <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/[0.08]">
-                    <div className="p-1.5 rounded-xl bg-emerald-500/15 text-emerald-400">
-                      <Flame size={16} />
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-black uppercase tracking-wider text-white">Donghua Cultivation</h3>
-                      <p className="text-[11px] text-zinc-400">Voice priorities, multi-CDN routes, and theater ambient lighting.</p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block">
-                      Preferred Voice Priority
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {[
-                        { id: 'mandarin', label: 'Mandarin (Original)', desc: 'Authentic Chinese cultivation & wuxia voice acting' },
-                        { id: 'english', label: 'English Dub Priority', desc: 'English localized voice track when released by studio' },
-                        { id: 'hindi', label: 'Hindi Dub Priority', desc: 'Hindi localized voice track when released by studio' },
-                      ].map((track) => {
-                        const isSelected = mediaPrefs.donghua.audioPriority === track.id;
-                        return (
-                          <button
-                            key={track.id}
-                            type="button"
-                            onClick={() => updateMediaPref('donghua', 'audioPriority', track.id as any)}
-                            className={cn(
-                              "p-3 rounded-xl text-left transition-all flex flex-col justify-between gap-1.5 cursor-pointer select-none border-0 ring-0",
-                              isSelected
-                                ? "bg-[#7c3aed] text-white shadow-none"
-                                : "bg-white/[0.03] hover:bg-white/[0.06] text-zinc-400 hover:text-white"
-                            )}
-                          >
-                            <span className="text-xs font-bold">{track.label}</span>
-                            <p className={cn("text-[10px] leading-relaxed", isSelected ? "text-purple-100" : "text-zinc-500")}>{track.desc}</p>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="pt-2 divide-y divide-white/[0.04]">
-                    <ToggleItem
-                      title="Auto-Next Episode"
-                      desc="Automatically load the next Donghua episode upon concluding current episode."
-                      checked={settings.autoNext ?? true}
-                      onChange={(v) => updateSetting('autoNext', v)}
-                    />
-                    <ToggleItem
-                      title="Resume Playback"
-                      desc="Preserve timestamp memory for continue watching on Donghua series."
-                      checked={settings.resumePlayback ?? true}
-                      onChange={(v) => updateSetting('resumePlayback', v)}
-                    />
-                    <ToggleItem
-                      title="Ambient Theater Lighting"
-                      desc="Project soft luminous background around the Donghua player."
-                      checked={mediaPrefs.flixverse.ambientTheaterMode}
-                      onChange={(v) => updateMediaPref('flixverse', 'ambientTheaterMode', v)}
-                    />
-                  </div>
-
-                  <p className="text-[11px] text-zinc-500 leading-relaxed pt-2">
-                    Note: Donghua streams utilize direct multi-source CDN pipes. Audio tracks and embedded subtitles are automatically streamed according to availability.
-                  </p>
-                </div>
-
-                {/* ── 3. CINEMA & FLIXVERSE ── */}
-                <div id="media-sec-cinema" className="space-y-6 pt-8 border-t border-white/[0.08] scroll-mt-20">
-                  <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/[0.08]">
-                    <div className="p-1.5 rounded-xl bg-indigo-500/15 text-indigo-400">
-                      <Film size={16} />
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-black uppercase tracking-wider text-white">Cinema & Hollywood</h3>
-                      <p className="text-[11px] text-zinc-400">Default audio tracks, ultrawide aspect ratios, and theater aura.</p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1.5">
-                        Default Audio Track
-                      </label>
-                      <select
-                        value={mediaPrefs.flixverse.audioTrackLanguage}
-                        onChange={(e) => updateMediaPref('flixverse', 'audioTrackLanguage', e.target.value)}
-                        className="w-full h-9 px-3 rounded-xl bg-white/[0.04] text-white text-xs outline-none cursor-pointer border-0"
-                      >
-                        <option value="en" className="bg-zinc-900">English (Original / Dub)</option>
-                        <option value="hi" className="bg-zinc-900">Hindi (Cinematic Dub)</option>
-                        <option value="es" className="bg-zinc-900">Spanish (Español)</option>
-                        <option value="fr" className="bg-zinc-900">French (Français)</option>
-                        <option value="multi" className="bg-zinc-900">Multi-Audio (Prompt per Film)</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1.5">
-                        Display Aspect Ratio
-                      </label>
-                      <div className="flex flex-wrap items-center gap-1.5">
+                {mediaRealm === 'manga' && (
+                  <motion.div
+                    key="realm-manga"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+                    className="space-y-8"
+                  >
+                    <div className="space-y-4">
+                      <div>
+                        <h4>Reading Mode</h4>
+                        <p className="text-[14px] text-zinc-400">Pick how pages flow across manga, manhwa, and comics.</p>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         {[
-                          { id: '16:9', label: '16:9 Standard' },
-                          { id: '21:9', label: '21:9 Ultrawide' },
-                          { id: 'fill', label: 'Fill Screen' },
-                        ].map((ar) => {
-                          const isSelected = mediaPrefs.flixverse.aspectRatio === ar.id;
+                          { id: 'webtoon', label: 'Webtoon', sub: 'Continuous vertical scroll' },
+                          { id: 'rtl', label: 'Right-to-Left', sub: 'Classic Japanese manga' },
+                          { id: 'ltr', label: 'Left-to-Right', sub: 'Standard comic flow' },
+                        ].map((mode) => {
+                          const isSelected = mediaPrefs.mangvels.readingDirection === mode.id;
                           return (
                             <button
-                              key={ar.id}
+                              key={mode.id}
                               type="button"
-                              onClick={() => updateMediaPref('flixverse', 'aspectRatio', ar.id as any)}
+                              onClick={() => {
+                                playSquishyJelly(0.25);
+                                updateMediaPref('mangvels', 'readingDirection', mode.id as any);
+                              }}
                               className={cn(
-                                "px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer select-none border-0 ring-0",
-                                isSelected ? "bg-[#7c3aed] text-white shadow-none" : "bg-white/[0.03] text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                                "p-5 rounded-[26px] text-left transition-all flex flex-col gap-1.5 cursor-pointer select-none ios-tap",
+                                isSelected
+                                  ? "bg-white text-[#09090b]"
+                                  : "bg-white/[0.045] hover:bg-white/[0.09] text-zinc-200"
                               )}
                             >
-                              {ar.label}
+                              <span className="text-[17px] font-semibold settings-display">{mode.label}</span>
+                              <span className={cn("text-[13px] font-medium", isSelected ? "text-zinc-600" : "text-zinc-400")}>
+                                {mode.sub}
+                              </span>
                             </button>
                           );
                         })}
                       </div>
                     </div>
-                  </div>
 
-                  <div className="pt-2 divide-y divide-white/[0.04]">
-                    <ToggleItem
-                      title="Ambient Theater Lighting"
-                      desc="Project soft reactive luminous aura around the cinema stage."
-                      checked={mediaPrefs.flixverse.ambientTheaterMode}
-                      onChange={(v) => updateMediaPref('flixverse', 'ambientTheaterMode', v)}
-                    />
-                    <ToggleItem
-                      title="Auto-Next Episode"
-                      desc="Automatically advance to the next drama or series episode."
-                      checked={settings.autoNext ?? true}
-                      onChange={(v) => updateSetting('autoNext', v)}
-                    />
-                    <ToggleItem
-                      title="Resume Playback"
-                      desc="Remember your watched timestamp across all cinema and drama titles."
-                      checked={settings.resumePlayback ?? true}
-                      onChange={(v) => updateSetting('resumePlayback', v)}
-                    />
-                  </div>
-
-                  <p className="text-[11px] text-zinc-500 leading-relaxed pt-2">
-                    Note: Cinema and Hollywood productions stream via high-speed external multi-CDN providers.
-                  </p>
-                </div>
-
-                {/* ── 4. MANGA & NOVELS READER ── */}
-                <div id="media-sec-manga" className="space-y-6 pt-8 border-t border-white/[0.08] scroll-mt-20">
-                  <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/[0.08]">
-                    <div className="p-1.5 rounded-xl bg-purple-500/15 text-purple-400">
-                      <BookOpen size={16} />
+                    <div className="space-y-4">
+                      <div>
+                        <h4>Reader Palette</h4>
+                        <p className="text-[14px] text-zinc-400">Choose your background comfort tone for long sessions.</p>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                        {[
+                          { id: 'oled-black', label: 'OLED Black', bg: '#000000', text: '#ffffff' },
+                          { id: 'dark-slate', label: 'Deep Slate', bg: '#0f172a', text: '#cbd5e1' },
+                          { id: 'sepia', label: 'Warm Sepia', bg: '#fbf0d9', text: '#5f4b32' },
+                          { id: 'paper', label: 'Soft Paper', bg: '#f4f4f0', text: '#18181b' },
+                        ].map((theme) => {
+                          const isSelected = mediaPrefs.mangvels.readerTheme === theme.id;
+                          return (
+                            <button
+                              key={theme.id}
+                              type="button"
+                              onClick={() => {
+                                playSquishyJelly(0.2);
+                                updateMediaPref('mangvels', 'readerTheme', theme.id as any);
+                              }}
+                              className={cn(
+                                "h-14 px-4 rounded-[22px] flex items-center gap-3 transition-all cursor-pointer select-none ios-tap",
+                                isSelected ? "ring-2 ring-[#f3e6cc] scale-[1.02]" : "hover:scale-[1.02]"
+                              )}
+                              style={{ backgroundColor: theme.bg }}
+                            >
+                              <span className="w-3.5 h-3.5 rounded-full shrink-0" style={{ backgroundColor: theme.text }} />
+                              <span className="text-[14px] font-semibold truncate" style={{ color: theme.text }}>
+                                {theme.label}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div>
-                      <h3 className="text-sm font-black uppercase tracking-wider text-white">Manga & Novels</h3>
-                      <p className="text-[11px] text-zinc-400">Reading orientations (Webtoon, RTL, LTR), reading themes, and volume button turn.</p>
-                    </div>
-                  </div>
 
-                  <div className="space-y-3">
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block">
-                      Reading Mode & Orientation
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {[
-                        { id: 'webtoon', label: 'Vertical Webtoon', desc: 'Continuous vertical scroll for Manhwa & Webtoons' },
-                        { id: 'rtl', label: 'Right-to-Left (RTL)', desc: 'Standard manga format, flips right to left' },
-                        { id: 'ltr', label: 'Left-to-Right (LTR)', desc: 'Western comic book orientation, flips left to right' },
-                      ].map((mode) => {
-                        const isSelected = mediaPrefs.mangvels.readingDirection === mode.id;
-                        return (
-                          <button
-                            key={mode.id}
-                            type="button"
-                            onClick={() => updateMediaPref('mangvels', 'readingDirection', mode.id as any)}
-                            className={cn(
-                              "p-3 rounded-xl text-left transition-all flex flex-col justify-between gap-1.5 cursor-pointer select-none border-0 ring-0",
-                              isSelected
-                                ? "bg-[#7c3aed] text-white shadow-none"
-                                : "bg-white/[0.03] hover:bg-white/[0.06] text-zinc-400 hover:text-white"
-                            )}
-                          >
-                            <span className="text-xs font-bold">{mode.label}</span>
-                            <p className={cn("text-[10px] leading-relaxed", isSelected ? "text-purple-100" : "text-zinc-500")}>{mode.desc}</p>
-                          </button>
-                        );
-                      })}
+                    <div className="divide-y divide-white/[0.04]">
+                      <ToggleItem
+                        title="Volume Button Page Turn"
+                        desc="Use device volume buttons to flip chapters and pages on mobile."
+                        checked={mediaPrefs.mangvels.volumePageTurn}
+                        onChange={(v) => updateMediaPref('mangvels', 'volumePageTurn', v)}
+                      />
                     </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block">
-                      Reader Palette
-                    </label>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {[
-                        { id: 'oled-black', label: 'OLED Pure Black', bg: '#000000', text: '#ffffff' },
-                        { id: 'dark-slate', label: 'Deep Slate', bg: '#0f172a', text: '#cbd5e1' },
-                        { id: 'sepia', label: 'Warm Sepia', bg: '#fbf0d9', text: '#5f4b32' },
-                        { id: 'paper', label: 'Soft Paper', bg: '#f4f4f0', text: '#18181b' },
-                      ].map((theme) => {
-                        const isSelected = mediaPrefs.mangvels.readerTheme === theme.id;
-                        return (
-                          <button
-                            key={theme.id}
-                            type="button"
-                            onClick={() => updateMediaPref('mangvels', 'readerTheme', theme.id as any)}
-                            className={cn(
-                              "p-2.5 rounded-xl flex items-center gap-2 transition-all cursor-pointer select-none border-0 ring-0",
-                              isSelected ? "bg-[#7c3aed] text-white shadow-none" : "hover:bg-white/[0.06]"
-                            )}
-                            style={{ backgroundColor: isSelected ? undefined : theme.bg }}
-                          >
-                            <div className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: isSelected ? '#ffffff' : theme.text }} />
-                            <span className="text-xs font-bold truncate" style={{ color: isSelected ? '#ffffff' : theme.text }}>{theme.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="pt-2 divide-y divide-white/[0.04]">
-                    <ToggleItem
-                      title="Volume Rocker Page Turn"
-                      desc="Use device physical volume buttons to turn manga pages on mobile and tablet."
-                      checked={mediaPrefs.mangvels.volumePageTurn}
-                      onChange={(v) => updateMediaPref('mangvels', 'volumePageTurn', v)}
-                    />
-                  </div>
-                </div>
-              </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </SectionBlock>
           )}
 
@@ -2694,7 +3014,7 @@ export default function Settings() {
                           onClick={() => updateSetting('shortsAspectFit', mode.id)}
                           className={cn(
                             "px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer select-none",
-                            isSelected ? "bg-purple-600 text-white shadow-none" : "bg-white/[0.03] text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                            isSelected ? "bg-white text-[#09090b] font-semibold shadow-none" : "bg-white/[0.06] text-zinc-300 hover:text-white hover:bg-white/[0.12]"
                           )}
                         >
                           {mode.label}
@@ -2702,6 +3022,32 @@ export default function Settings() {
                       );
                     })}
                   </div>
+                </div>
+              </div>
+
+              {/* Content Filter */}
+              <div className="pt-8 pb-8 border-b border-white/[0.06] space-y-4">
+                <h4 className="text-xs font-black uppercase tracking-wider text-zinc-300">
+                  Content Filter
+                </h4>
+                <div className="divide-y divide-white/[0.04]">
+                  <ToggleItem
+                    title="Filter AI Drama"
+                    desc="Hide AI-generated shorts and dramas across the entire shorts feed, browsing, search, and watch pages."
+                    checked={Boolean(
+                      typeof window !== 'undefined'
+                        ? (settings as any).shortsFilterAi ?? localStorage.getItem(SHORTS_FILTER_AI_KEY) === '1'
+                        : (settings as any).shortsFilterAi ?? false
+                    )}
+                    onChange={(v) => {
+                      updateSetting('shortsFilterAi' as any, v);
+                      try {
+                        localStorage.setItem(SHORTS_FILTER_AI_KEY, v ? '1' : '0');
+                        document.cookie = `${SHORTS_FILTER_AI_KEY}=${v ? '1' : '0'}; path=/; max-age=31536000; SameSite=Lax`;
+                        window.dispatchEvent(new Event('kagemi-shorts-filter-ai-changed'));
+                      } catch {}
+                    }}
+                  />
                 </div>
               </div>
 
@@ -2722,9 +3068,9 @@ export default function Settings() {
                 <div className="pt-3">
                   <Link
                     href="/shorts"
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs uppercase tracking-wider transition-all select-none"
+                    className="inline-flex items-center gap-2 h-10 px-5 rounded-full bg-white hover:bg-zinc-200 text-[#09090b] font-semibold text-[13.5px] transition-all select-none ios-tap settings-display"
                   >
-                    <Smartphone size={13} />
+                    <KagemiIcon name="smartphone" size={19} />
                     <span>Open Shorts Feed</span>
                   </Link>
                 </div>
@@ -2779,8 +3125,8 @@ export default function Settings() {
                     <button
                       onClick={() => setVoiceLanguageTab('en')}
                       className={cn(
-                        "px-3 py-1 rounded-full text-xs font-bold transition-all",
-                        voiceLanguageTab === 'en' ? "bg-primary text-white" : "text-zinc-400 hover:text-white"
+                        "px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ios-tap",
+                        voiceLanguageTab === 'en' ? "bg-white text-[#09090b]" : "text-zinc-400 hover:text-white"
                       )}
                     >
                       English
@@ -2788,8 +3134,8 @@ export default function Settings() {
                     <button
                       onClick={() => setVoiceLanguageTab('jp')}
                       className={cn(
-                        "px-3 py-1 rounded-full text-xs font-bold transition-all",
-                        voiceLanguageTab === 'jp' ? "bg-primary text-white" : "text-zinc-400 hover:text-white"
+                        "px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ios-tap",
+                        voiceLanguageTab === 'jp' ? "bg-white text-[#09090b]" : "text-zinc-400 hover:text-white"
                       )}
                     >
                       Japanese
@@ -2828,7 +3174,7 @@ export default function Settings() {
                             }}
                             className={cn(
                               "flex-1 h-7 text-[10px] rounded-lg font-bold uppercase transition-all shadow-none",
-                              isSelected ? "bg-primary text-white" : "bg-white/[0.05] text-zinc-300 hover:bg-white/10"
+                              isSelected ? "bg-white text-[#09090b]" : "bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]"
                             )}
                           >
                             {isSelected ? "Active" : "Select"}
@@ -2852,81 +3198,147 @@ export default function Settings() {
             </SectionBlock>
           )}
 
-          {activeTab === 'mascot' && (
-            <SectionBlock title="Pet Companion" desc="Configure your interactive pet on the Whisper Island, customize its reactions and appearance.">
-              <div className="pb-8 border-b border-white/[0.06] space-y-4">
-                <div className="divide-y divide-white/[0.04]">
+          {activeTab === 'mascot' && (() => {
+            const activeChar = MASCOT_ROSTER.find(m => m.id === mascotConfig.characterId) || MASCOT_ROSTER[0];
+            const activeStyleMeta = STYLE_OPTIONS.find(s => s.id === mascotConfig.styleId) || STYLE_OPTIONS[0];
+            const previewFinish: PetFinish = activeStyleMeta.finish || 'noir';
+            const getSpritePrefix = (c: typeof activeChar) => {
+              if (c.supportedStyles && c.supportedStyles.includes(mascotConfig.styleId) && activeStyleMeta.suffix) {
+                return `${c.id}${activeStyleMeta.suffix}`;
+              }
+              return c.id;
+            };
+
+            return (
+              <SectionBlock title="Pet Companion" desc="Customize your interactive companion on the Top Nav island. Tap the preview to test reactions.">
+                {/* Live Borderless Preview Hero */}
+                <div
+                  className="mb-8 p-5 rounded-[28px] flex items-center gap-5"
+                  style={{
+                    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+                    fontFamily: 'var(--font-m3-display), var(--font-poppins), ui-rounded, sans-serif',
+                  }}
+                >
+                  <div
+                    className="w-20 h-20 rounded-[24px] flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: 'rgba(255, 255, 255, 0.06)' }}
+                  >
+                    <PageMascot
+                      directions={`/mascots/${getSpritePrefix(activeChar)}-directions.webp`}
+                      reactions={`/mascots/${getSpritePrefix(activeChar)}-reactions.webp`}
+                      finish={previewFinish}
+                      size={60}
+                      label={activeChar.name}
+                      enableSound={mascotConfig.soundEnabled}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[20px] font-semibold text-white leading-tight">{activeChar.name}</div>
+                    <div
+                      className="text-[13px] font-medium text-zinc-400 mt-0.5"
+                      style={{ fontFamily: 'var(--font-m3-body), var(--font-poppins), ui-rounded, sans-serif' }}
+                    >
+                      {activeChar.title} · {activeStyleMeta.label}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pb-6 border-b border-white/[0.06] space-y-2">
                   <ToggleItem
-                    title="Perch on Search Bar"
-                    desc="Allow your mascot companion to sit atop the search bar island."
+                    title="Show in Top Nav Island"
+                    desc="Let your companion sit inside the search & notification pill."
                     checked={!mascotConfig.hidden}
                     onChange={(v) => updateMascot({ hidden: !v })}
                   />
                   <ToggleItem
                     title="Tap Sound Effects"
-                    desc="Play cute reactions and voices when the mascot is clicked or tapped."
+                    desc="Play soft audio feedback when tapped."
                     checked={mascotConfig.soundEnabled}
                     onChange={(v) => updateMascot({ soundEnabled: v })}
                   />
                 </div>
-              </div>
 
-              {/* Character Selection */}
-              <div className="pt-8 pb-8 border-b border-white/[0.06] space-y-4">
-                <h4 className="text-xs font-black uppercase tracking-wider text-zinc-300">
-                  Select Mascot Character
-                </h4>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-                  {MASCOT_ROSTER.map((char) => {
-                    const isSelected = mascotConfig.characterId === char.id;
-                    return (
-                      <button
-                        key={char.id}
-                        onClick={() => updateMascot({ characterId: char.id })}
-                        className={cn(
-                          "p-3 rounded-2xl text-center border transition-all flex flex-col items-center gap-2",
-                          isSelected
-                            ? "bg-white/[0.08] border-primary shadow-md ring-1 ring-primary"
-                            : "bg-white/[0.03] border-white/[0.06] hover:bg-white/[0.06]"
-                        )}
-                      >
-                        <div className="w-12 h-12 rounded-full border border-white/10 flex items-center justify-center bg-black/40 text-2xl">
-                          {char.icon}
-                        </div>
-                        <span className="text-xs font-bold text-white truncate w-full">{char.name}</span>
-                      </button>
-                    );
-                  })}
+                {/* Character Selection (Live Thumbnails, Zero Emojis, Borderless Tonal Cards) */}
+                <div className="pt-7 pb-7 border-b border-white/[0.06] space-y-4">
+                  <h4
+                    className="text-[14px] font-semibold text-zinc-200 tracking-tight"
+                    style={{ fontFamily: 'var(--font-m3-display), var(--font-poppins), ui-rounded, sans-serif' }}
+                  >
+                    Companion
+                  </h4>
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5">
+                    {MASCOT_ROSTER.map((char) => {
+                      const isSelected = mascotConfig.characterId === char.id;
+                      const prefix = getSpritePrefix(char);
+                      return (
+                        <button
+                          key={char.id}
+                          type="button"
+                          onClick={() => updateMascot({ characterId: char.id })}
+                          style={{ fontFamily: 'var(--font-m3-display), var(--font-poppins), ui-rounded, sans-serif' }}
+                          className={cn(
+                            "p-3 rounded-[22px] text-center transition-all flex flex-col items-center gap-2 ios-tap",
+                            isSelected
+                              ? "bg-white text-[#09090b]"
+                              : "bg-white/[0.05] text-zinc-200 hover:bg-white/[0.1]"
+                          )}
+                        >
+                          <div
+                            className={cn(
+                              "w-12 h-12 rounded-full flex items-center justify-center overflow-hidden pointer-events-none",
+                              isSelected ? "bg-[#09090b]/10" : "bg-white/[0.06]"
+                            )}
+                          >
+                            <PageMascot
+                              directions={`/mascots/${prefix}-directions.webp`}
+                              reactions={`/mascots/${prefix}-reactions.webp`}
+                              finish={previewFinish}
+                              size={40}
+                              label={char.name}
+                              enableSound={false}
+                              staticPreview
+                            />
+                          </div>
+                          <span className="text-[12.5px] font-semibold truncate w-full">{char.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
 
-              {/* Art Style */}
-              <div className="pt-8 space-y-4">
-                <h4 className="text-xs font-black uppercase tracking-wider text-zinc-300">
-                  Visual Art Style
-                </h4>
-                <div className="flex flex-wrap gap-2">
-                  {STYLE_OPTIONS.map((style) => {
-                    const isSelected = mascotConfig.styleId === style.id;
-                    return (
-                      <button
-                        key={style.id}
-                        onClick={() => updateMascot({ styleId: style.id })}
-                        className={cn(
-                          "px-4 py-2 rounded-xl text-xs font-bold transition-all border",
-                          isSelected
-                            ? "bg-primary text-white border-primary shadow-sm"
-                            : "bg-white/[0.04] border-white/10 text-zinc-400 hover:text-white"
-                        )}
-                      >
-                        {style.label}
-                      </button>
-                    );
-                  })}
+                {/* Color Finish & Style */}
+                <div className="pt-7 space-y-4">
+                  <h4
+                    className="text-[14px] font-semibold text-zinc-200 tracking-tight"
+                    style={{ fontFamily: 'var(--font-m3-display), var(--font-poppins), ui-rounded, sans-serif' }}
+                  >
+                    Finish
+                  </h4>
+                  <div className="flex flex-wrap gap-2">
+                    {STYLE_OPTIONS.map((style) => {
+                      const isSelected = mascotConfig.styleId === style.id;
+                      return (
+                        <button
+                          key={style.id}
+                          type="button"
+                          onClick={() => updateMascot({ styleId: style.id })}
+                          style={{ fontFamily: 'var(--font-m3-display), var(--font-poppins), ui-rounded, sans-serif' }}
+                          className={cn(
+                            "h-9 px-4 rounded-full text-[13px] font-medium transition-all ios-tap",
+                            isSelected
+                              ? "bg-white text-[#09090b]"
+                              : "bg-white/[0.07] text-zinc-300 hover:bg-white/[0.13] hover:text-white"
+                          )}
+                        >
+                          {style.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            </SectionBlock>
-          )}
+              </SectionBlock>
+            );
+          })()}
 
           {activeTab === 'sound' && (
             <SectionBlock title="Sound & Haptics" desc="Choose tactile sound effects for clicks, sliders, and navigation taps.">
@@ -2935,19 +3347,19 @@ export default function Settings() {
                 <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.06] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className={cn(
-                      "w-9 h-9 rounded-xl flex items-center justify-center shrink-0",
+                      "w-10 h-10 rounded-full flex items-center justify-center shrink-0",
                       audioPermission === 'granted'
-                        ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/20"
-                        : "bg-amber-500/15 text-amber-400 border border-amber-500/20"
+                        ? "bg-[#f3e6cc]/15 text-[#f3e6cc]"
+                        : "bg-white/[0.08] text-zinc-200"
                     )}>
-                      {audioPermission === 'granted' ? <Volume2 size={16} /> : <VolumeX size={16} />}
+                      {audioPermission === 'granted' ? <KagemiIcon name="volume" size={18} /> : <KagemiIcon name="volume-off" size={18} />}
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
-                        <h5 className="text-xs font-bold text-white">Browser Sound Permission</h5>
+                        <h5 className="text-[14px] font-semibold text-white">Browser Sound Permission</h5>
                         <span className={cn(
-                          "text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider",
-                          audioPermission === 'granted' ? "bg-emerald-500/15 text-emerald-400" : "bg-amber-500/15 text-amber-400"
+                          "text-[11px] font-semibold px-2.5 py-0.5 rounded-full",
+                          audioPermission === 'granted' ? "bg-[#f3e6cc]/15 text-[#f3e6cc]" : "bg-white/[0.09] text-zinc-300"
                         )}>
                           {audioPermission === 'granted' ? 'Allowed' : 'Awaiting Interaction'}
                         </span>
@@ -3039,7 +3451,7 @@ export default function Settings() {
                       >
                         <div className="flex items-center justify-between w-full">
                           <span className="text-xs font-bold text-white">{preset.label}</span>
-                          <Volume2 size={14} className={isSelected ? "text-primary" : "text-zinc-500 group-hover:text-white"} />
+                          <KagemiIcon name="volume" size={20} className={isSelected ? "text-[#f3e6cc]" : "text-zinc-500 group-hover:text-white"} />
                         </div>
                         <p className="text-[10px] text-zinc-400">{preset.desc}</p>
                       </motion.button>
@@ -3115,7 +3527,7 @@ export default function Settings() {
 
                   <div>
                     {hasAnilistToken ? (
-                      <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                      <span className="text-[12px] font-semibold px-3 py-1 rounded-full bg-[#f3e6cc]/15 text-[#f3e6cc]">
                         Connected
                       </span>
                     ) : (
@@ -3152,7 +3564,7 @@ export default function Settings() {
 
                 {syncStatusMsg && (
                   <div className="p-3 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-zinc-300 flex items-center gap-2">
-                    <RefreshCw size={14} className="animate-spin text-primary" />
+                    <KagemiIcon name="refresh" size={19} className="animate-spin text-[#f3e6cc]" />
                     <span>{syncStatusMsg}</span>
                   </div>
                 )}
@@ -3169,7 +3581,7 @@ export default function Settings() {
                       size="sm"
                       disabled={!!syncActionType}
                       onClick={handleTwoWaySync}
-                      className="w-full h-8 rounded-lg bg-primary text-white text-xs font-bold"
+                      className="w-full h-9 rounded-full bg-white hover:bg-zinc-200 text-[#09090b] text-xs font-semibold border-0"
                     >
                       {syncActionType === 'two-way' ? 'Syncing...' : 'Run 2-Way Sync'}
                     </Button>
@@ -3261,13 +3673,13 @@ export default function Settings() {
                       playSquishyJelly(0.25);
                       setIsBackupModalOpen(true);
                     }}
-                    className="h-10 px-5 rounded-full bg-primary hover:bg-primary/90 text-white text-xs font-bold transition-all shadow-md"
+                    className="h-10 px-5 rounded-full bg-white hover:bg-zinc-200 text-[#09090b] text-xs font-semibold transition-all border-0"
                   >
-                    <FileDown size={14} className="mr-2" /> Create XML Backup
+                    <KagemiIcon name="download" size={19} className="mr-2" /> Create XML Backup
                   </Button>
 
-                  <label className="h-10 px-5 rounded-full bg-white/[0.06] hover:bg-white/10 text-white border border-white/10 text-xs font-bold inline-flex items-center cursor-pointer transition-colors">
-                    <FileUp size={14} className="mr-2" /> Restore from XML
+                  <label className="h-10 px-5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-white text-xs font-semibold inline-flex items-center cursor-pointer transition-colors">
+                    <KagemiIcon name="upload" size={19} className="mr-2" /> Restore from XML
                     <input
                       type="file"
                       accept=".xml"
@@ -3288,8 +3700,8 @@ export default function Settings() {
 
               {/* Reset Zone */}
               <div className="pt-8 space-y-4">
-                <h4 className="text-xs font-black uppercase tracking-wider text-red-400 flex items-center gap-2">
-                  <AlertTriangle size={14} /> Clear Zone
+                <h4 className="text-rose-300 flex items-center gap-2">
+                  <KagemiIcon name="alert" size={22} className="text-rose-400 shrink-0" /> <span>Clear Zone</span>
                 </h4>
                 <div className="space-y-3">
                   <div className="flex items-center justify-between p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06]">
@@ -3335,20 +3747,20 @@ export default function Settings() {
               {/* Search & Category Filter Toolbar */}
               <div className="pb-6 border-b border-white/[0.06] space-y-3">
                 <div className="relative">
-                  <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+                  <KagemiIcon name="search" size={19} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
                   <input
                     type="text"
                     value={guideQuery}
                     onChange={(e) => setGuideQuery(e.target.value)}
-                    placeholder="Search options, skip markers, telepathy, audio profiles..."
-                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-white/[0.04] border border-white/10 text-white text-xs placeholder:text-zinc-500 outline-none focus:border-primary transition-all"
+                    placeholder="Search options, skip markers, voice, audio profiles..."
+                    className="w-full h-11 pl-10 pr-10 rounded-full text-white text-[13.5px] placeholder:text-zinc-500 outline-none transition-all"
                   />
                   {guideQuery && (
                     <button
                       onClick={() => setGuideQuery('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white"
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
                     >
-                      <X size={13} />
+                      <KagemiIcon name="close" size={18} />
                     </button>
                   )}
                 </div>
@@ -3372,8 +3784,8 @@ export default function Settings() {
                       className={cn(
                         "px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer",
                         guideCategory === cat.id
-                          ? "bg-primary text-white"
-                          : "bg-white/[0.04] text-zinc-400 hover:text-white hover:bg-white/10"
+                          ? "bg-white text-[#09090b]"
+                          : "bg-white/[0.06] text-zinc-300 hover:text-white hover:bg-white/[0.12]"
                       )}
                     >
                       {cat.label}
@@ -3428,157 +3840,217 @@ export default function Settings() {
     return (
       <div className="w-full min-h-[60vh] flex items-center justify-center">
         <div className="flex flex-col items-center gap-3 text-zinc-500">
-          <RefreshCw size={24} className="animate-spin text-primary" />
-          <span className="text-xs font-mono uppercase tracking-widest">Initializing Core...</span>
+          <KagemiIcon name="refresh" size={26} className="animate-spin text-[#f3e6cc]" />
+          <span className="text-[13px] font-medium text-zinc-400 settings-display">Loading settings…</span>
         </div>
       </div>
     );
   }
 
   const currentMenuItem = MENU_ITEMS.find(m => m.id === activeTab) || MENU_ITEMS[0];
-  const CurrentIcon = currentMenuItem.icon;
+
+  const handleGoBack = () => {
+    playSquishyJelly(0.22);
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      router.back();
+    } else {
+      router.push('/home');
+    }
+  };
 
   return (
-    <div className="w-full px-2 sm:px-4 md:px-6 pt-1 pb-3 md:pt-1.5 md:pb-4 text-white min-h-screen">
-      {/* ── MOBILE EXPERIENCE (< md): Permanent Top-Left Menu & Section Navigation ── */}
-      <div className="block md:hidden w-full mb-3">
-        {/* Sticky Compact Top-Left Toolbar Bar (2D Monet UI, Unboxed) */}
-        <div className="sticky top-14 z-30 -mx-2 px-3 py-1.5 bg-[#070b14]/95 backdrop-blur-xl border-b border-white/[0.06] flex items-center justify-between gap-2 mb-2">
-          <motion.button
-            whileTap={{ scale: 0.94 }}
-            transition={{ type: "spring", stiffness: 450, damping: 18 }}
-            onClick={() => {
-              playSquishyJelly(0.3);
-              setIsMobileMenuOpen(true);
-            }}
-            className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-white/90 hover:text-white transition-colors cursor-pointer"
-            aria-label="Open Settings Menu"
-          >
-            <Menu size={16} className="text-primary shrink-0" />
-            <span className="font-lemon text-[11px] tracking-wide">Sections</span>
-          </motion.button>
+    <div className="kagemi-settings w-full px-3 sm:px-5 pt-2 pb-2 min-h-0">
+      {/* ── MOBILE EXPERIENCE (< md): Airy Rounded Pill Bar with iOS Back Button ── */}
+      <div className="block md:hidden w-full mb-5">
+        <div
+          className="sticky top-[68px] z-30 mb-4 px-2.5 py-2 rounded-full flex items-center justify-between gap-2"
+          style={{
+            backgroundColor: 'rgba(20, 20, 25, 0.74)',
+            backdropFilter: 'blur(26px) saturate(1.5)',
+            WebkitBackdropFilter: 'blur(26px) saturate(1.5)',
+            boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.12), 0 14px 36px -10px rgba(0,0,0,0.6)',
+          }}
+        >
+          <div className="flex items-center gap-1.5">
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.9 }}
+              transition={{ type: "spring", stiffness: 480, damping: 20 }}
+              onClick={handleGoBack}
+              className="w-10 h-10 rounded-full bg-white/[0.09] hover:bg-white/[0.16] flex items-center justify-center text-white transition-colors cursor-pointer shrink-0 ios-tap"
+              aria-label="Go back"
+              title="Back"
+            >
+              <KagemiIcon name="chevron-left" size={20} strokeWidth={3} className="-ml-0.5" />
+            </motion.button>
 
-          <div className="flex items-center gap-1.5 pr-1 min-w-0">
-            <CurrentIcon size={12} className="text-zinc-400 shrink-0" />
-            <span className="text-[11px] font-bold text-white/90 truncate max-w-[170px]">
+            <motion.button
+              whileTap={{ scale: 0.94 }}
+              transition={{ type: "spring", stiffness: 450, damping: 18 }}
+              onClick={() => {
+                playSquishyJelly(0.3);
+                setIsMobileMenuOpen(true);
+              }}
+              className="h-10 px-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] flex items-center gap-2 text-[14.5px] font-semibold text-white transition-colors cursor-pointer settings-display"
+              aria-label="Open Settings Menu"
+            >
+              <KagemiIcon name="menu" size={19} className="text-zinc-100 shrink-0" />
+              <span>Menu</span>
+            </motion.button>
+          </div>
+
+          <div className="flex items-center gap-2 pr-2 min-w-0">
+            <KagemiIcon name={currentMenuItem.icon} size={20} active className="text-zinc-100 shrink-0" cutoutColor="#141419" />
+            <span className="text-[15px] font-semibold text-white truncate max-w-[180px] settings-display">
               {currentMenuItem.label}
             </span>
           </div>
         </div>
 
         {/* Mobile Direct Section Content */}
-        <div className="w-full">
+        <div className="settings-mobile-content kagemi-settings-surface w-full rounded-[34px] p-6">
           {renderSectionContent()}
         </div>
       </div>
 
-      {/* ── TABLET & DESKTOP EXPERIENCE (>= md): Master-Detail Split View (Locked Position & Collapsible) ── */}
-      <div className="hidden md:flex w-full gap-6 lg:gap-8 items-start">
-        {/* Navigation Sidebar (Individually Scrollable, Locked Position, Fluid Spring Collapse/Expand) */}
+      {/* ── TABLET & DESKTOP EXPERIENCE (>= md): Expressive Borderless Master-Detail ── */}
+      <div className="hidden md:flex w-full gap-7 lg:gap-10 items-start">
+        {/* Frosted Ultra-Rounded Navigation Sidebar (Pinned Header + Feathered Scroll List) */}
         <motion.aside
-          layout
           initial={false}
-          animate={{ width: isSidebarCollapsed ? 76 : 288 }}
-          transition={{ type: "spring", stiffness: 360, damping: 28, mass: 0.8 }}
-          className={cn(
-            "shrink-0 sticky top-16 max-h-[calc(100vh-theme(spacing.20))] overflow-y-auto overscroll-contain no-scrollbar rounded-2xl bg-[#090d16]/85 border border-white/[0.08] p-3 backdrop-blur-md space-y-3 select-none",
-            isSidebarCollapsed && "px-2 py-3"
-          )}
+          animate={{
+            width: isSidebarCollapsed ? 80 : 300,
+            paddingLeft: isSidebarCollapsed ? 12 : 16,
+            paddingRight: isSidebarCollapsed ? 12 : 16,
+          }}
+          transition={{ duration: 0.34, ease: [0.32, 0.72, 0, 1] }}
+          className="kagemi-settings-surface shrink-0 sticky top-[78px] max-h-[calc(100vh-118px)] flex flex-col overflow-hidden rounded-[34px] pt-4 pb-3 select-none will-change-[width]"
         >
-          {/* Settings Header: Interactive toggle that collapses & expands sidebar without door icons */}
-          <motion.div 
-            whileTap={{ scale: 0.95 }}
-            onClick={toggleSidebarCollapsed}
-            className={cn(
-              "pb-3 border-b border-white/[0.06] flex items-center cursor-pointer group select-none overflow-hidden rounded-xl hover:bg-white/[0.03] transition-colors",
-              isSidebarCollapsed ? "justify-center p-1.5" : "justify-between px-2 py-1.5"
-            )}
-            title={isSidebarCollapsed ? "Click Settings icon to expand sidebar" : "Click Settings to collapse sidebar"}
-            aria-label={isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-white/[0.04] group-hover:bg-primary/20 flex items-center justify-center shrink-0 transition-colors">
-                <SlidersHorizontal size={17} className="text-primary group-hover:scale-110 transition-transform" />
-              </div>
-              <motion.div 
-                initial={false}
-                animate={{ 
-                  opacity: isSidebarCollapsed ? 0 : 1, 
-                  width: isSidebarCollapsed ? 0 : "auto" 
-                }}
-                transition={{ duration: 0.2 }}
-                className="flex items-center gap-2 overflow-hidden whitespace-nowrap min-w-0"
-              >
-                <span className="text-sm font-black uppercase tracking-wider text-white font-lemon truncate">Settings</span>
-                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-md bg-white/[0.06] text-zinc-400 uppercase">v2.4</span>
-              </motion.div>
-            </div>
-          </motion.div>
+          {/* Pinned Non-Scrolling Header: iOS Back Button + Settings / Collapse Toggle */}
+          <div className={cn("shrink-0 flex flex-col gap-2 pb-1 z-10", isSidebarCollapsed && "items-center")}>
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.94 }}
+              transition={{ type: "spring", stiffness: 460, damping: 22 }}
+              onClick={handleGoBack}
+              title="Back"
+              aria-label="Go back"
+              className={cn(
+                "flex items-center rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-zinc-100 hover:text-white transition-colors cursor-pointer settings-display ios-tap",
+                isSidebarCollapsed ? "w-12 h-12 justify-center p-0" : "h-10 pl-2.5 pr-4 gap-1.5 w-fit"
+              )}
+            >
+              <KagemiIcon name="chevron-left" size={20} strokeWidth={3} className="-ml-0.5 shrink-0" />
+              {!isSidebarCollapsed && (
+                <span className="text-[14.5px] font-semibold leading-none">Back</span>
+              )}
+            </motion.button>
 
-          {/* Grouped Sidebar Items */}
-          <div className="space-y-3.5">
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              onClick={toggleSidebarCollapsed}
+              className={cn(
+                "flex items-center cursor-pointer group select-none overflow-hidden rounded-full transition-colors",
+                isSidebarCollapsed
+                  ? "w-12 h-12 justify-center p-0 bg-white/[0.07] hover:bg-white/[0.14]"
+                  : "w-full justify-between px-3.5 py-2.5 hover:bg-white/[0.06]"
+              )}
+              title={isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-label={isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            >
+              {isSidebarCollapsed ? (
+                <KagemiIcon name="sidebar-open" size={21} cutoutColor="#18181d" className="text-zinc-100" />
+              ) : (
+                <>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-full bg-white/[0.08] group-hover:bg-white/[0.14] flex items-center justify-center shrink-0 transition-colors">
+                      <KagemiIcon name="sliders" size={22} cutoutColor="#18181d" className="text-zinc-100" />
+                    </div>
+                    <span className="text-[23px] font-semibold tracking-tight text-white settings-display overflow-hidden whitespace-nowrap">
+                      Settings
+                    </span>
+                  </div>
+                  <KagemiIcon name="sidebar-close" size={20} cutoutColor="#18181d" className="text-zinc-400 group-hover:text-white shrink-0 transition-colors" />
+                </>
+              )}
+            </motion.button>
+          </div>
+
+          {/* Scrollable Grouped Sidebar Items with Top & Bottom Feather Edge Blend */}
+          <div
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain no-scrollbar pt-4 pb-6 space-y-5"
+            style={{
+              maskImage: 'linear-gradient(to bottom, transparent 0px, black 24px, black calc(100% - 28px), transparent 100%)',
+              WebkitMaskImage: 'linear-gradient(to bottom, transparent 0px, black 24px, black calc(100% - 28px), transparent 100%)',
+            }}
+          >
             {MENU_GROUPS.map((group) => {
               const groupItems = MENU_ITEMS.filter((item) => item.group === group.id);
               return (
-                <div key={group.id} className="space-y-1">
+                <div key={group.id} className="space-y-1.5">
                   <motion.div
                     initial={false}
-                    animate={{ 
+                    animate={{
                       opacity: isSidebarCollapsed ? 0 : 1,
                       height: isSidebarCollapsed ? 0 : "auto"
                     }}
                     transition={{ duration: 0.18 }}
                     className="overflow-hidden"
                   >
-                    <div className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-zinc-500 whitespace-nowrap">
+                    <div className="px-4 pb-1 text-[12.5px] font-semibold text-zinc-500 whitespace-nowrap settings-display">
                       {group.title}
                     </div>
                   </motion.div>
-                  {isSidebarCollapsed && (
-                    <div className="w-6 h-px bg-white/[0.06] mx-auto my-2" />
-                  )}
-                  <nav className="flex flex-col gap-0.5">
+                  <nav className={cn("flex flex-col gap-1.5", isSidebarCollapsed && "items-center")}>
                     {groupItems.map((item) => {
-                      const Icon = item.icon;
                       const isActive = activeTab === item.id;
-                      const valueSnippet = getItemValueSnippet(item.id);
                       return (
                         <motion.button
                           key={item.id}
-                          whileTap={{ scale: 0.92 }}
-                          whileHover={{ scale: 1.02 }}
-                          transition={{ type: "spring", stiffness: 450, damping: 18 }}
+                          whileTap={{ scale: 0.96 }}
+                          transition={{ type: "spring", stiffness: 450, damping: 22 }}
                           onClick={() => changeTab(item.id)}
-                          title={isSidebarCollapsed ? `${item.label} (${group.title})` : undefined}
+                          title={isSidebarCollapsed ? item.label : undefined}
                           className={cn(
-                            "flex items-center rounded-xl text-left text-xs font-semibold group relative cursor-pointer overflow-hidden",
-                            isSidebarCollapsed 
-                              ? "w-10 h-10 mx-auto justify-center p-0" 
-                              : "w-full justify-between px-2.5 py-2",
+                            "flex items-center rounded-full text-left text-[15.5px] font-medium group relative cursor-pointer overflow-hidden transition-colors settings-display",
+                            isSidebarCollapsed
+                              ? "w-12 h-12 justify-center p-0"
+                              : "w-full px-3 py-2.5",
                             isActive
-                              ? "bg-primary text-white shadow-lg shadow-primary/20"
-                              : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
+                              ? "bg-white text-[#09090b] font-semibold shadow-sm"
+                              : isSidebarCollapsed
+                                ? "bg-white/[0.04] text-zinc-300 hover:text-white hover:bg-white/[0.12]"
+                                : "text-zinc-300 hover:text-white hover:bg-white/[0.06]"
                           )}
                         >
-                          <div className={cn("flex items-center min-w-0", isSidebarCollapsed ? "justify-center" : "gap-2.5")}>
-                            <div className={cn(
-                              "w-6 h-6 rounded-[7px] flex items-center justify-center shrink-0 transition-transform group-hover:scale-105",
-                              isActive ? "bg-white/20 text-white" : cn("bg-gradient-to-br text-white", item.gradient)
-                            )}>
-                              <Icon size={13} />
+                          {isSidebarCollapsed ? (
+                            <KagemiIcon
+                              name={item.icon}
+                              size={21}
+                              active={isActive}
+                              cutoutColor={isActive ? '#ffffff' : '#18181d'}
+                            />
+                          ) : (
+                            <div className="flex items-center min-w-0 gap-3.5">
+                              <div className={cn(
+                                "w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors",
+                                isActive
+                                  ? "bg-black/[0.08] text-[#09090b]"
+                                  : "bg-white/[0.06] text-zinc-200 group-hover:text-white"
+                              )}>
+                                <KagemiIcon
+                                  name={item.icon}
+                                  size={22}
+                                  active={isActive}
+                                  cutoutColor={isActive ? '#ffffff' : '#18181d'}
+                                />
+                              </div>
+                              <span className="truncate overflow-hidden whitespace-nowrap">
+                                {item.label}
+                              </span>
                             </div>
-                            <motion.span 
-                              initial={false}
-                              animate={{ 
-                                opacity: isSidebarCollapsed ? 0 : 1, 
-                                width: isSidebarCollapsed ? 0 : "auto" 
-                              }}
-                              transition={{ duration: 0.18 }}
-                              className="truncate overflow-hidden whitespace-nowrap"
-                            >
-                              {item.label}
-                            </motion.span>
-                          </div>
+                          )}
                         </motion.button>
                       );
                     })}
@@ -3589,29 +4061,55 @@ export default function Settings() {
           </div>
         </motion.aside>
 
-        {/* Master-Detail Active Section Content */}
-        <main className="flex-1 w-full min-w-0">
-          {renderSectionContent()}
+        {/* Borderless Master-Detail Active Content Stage */}
+        <main className="flex-1 w-full min-w-0 kagemi-settings-surface rounded-[38px] p-7 lg:p-11">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.24, ease: [0.32, 0.72, 0, 1] }}
+            >
+              {renderSectionContent()}
+            </motion.div>
+          </AnimatePresence>
         </main>
       </div>
 
-      {/* ── UNIFIED FULL-WIDTH FOOTER ── */}
-      <footer className="w-full mt-6 pt-3 border-t border-white/[0.06] flex flex-col sm:flex-row items-center justify-between gap-3 text-zinc-500 text-xs select-none">
-        <div className="flex items-center gap-2">
-          <span className="font-lemon text-xs font-black tracking-wider text-zinc-300 uppercase">KAGEMI</span>
-          <span className="text-zinc-600">•</span>
-          <span className="font-mono text-xs text-zinc-400 font-bold">v4.0</span>
+      {/* Compact Minimal Settings Footer */}
+      <footer className="w-full mt-6 pb-4 px-1 flex flex-col sm:flex-row items-center justify-between gap-3 text-[13.5px] text-zinc-500 select-none">
+        <div className="flex items-center gap-2.5">
+          <span className="settings-display font-semibold text-zinc-200 text-[15px]">Kagemi</span>
+          <span className="text-zinc-600">·</span>
+          <span>Changes save automatically</span>
         </div>
-        <div className="text-[11px] text-zinc-500 font-medium">
-          All preferences saved
-        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            playSquishyJelly(0.2);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          className="h-9 px-4 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 hover:text-white inline-flex items-center gap-1.5 text-[13px] font-medium transition-colors settings-display ios-tap cursor-pointer"
+        >
+          <span>Top</span>
+          <KagemiIcon name="chevron-up" size={17} strokeWidth={2.7} />
+        </button>
       </footer>
 
-      {/* Mobile OtakuVerse-Style Slide-Out Drawer Menu (2D Monet UI) */}
+      {/* Mobile Frosted Slide-Out Drawer Menu */}
       {mounted && typeof window !== 'undefined' && createPortal(
         <AnimatePresence>
           {isMobileMenuOpen && (
-            <div className="fixed inset-0 z-[20000] flex bg-black/85 backdrop-blur-xl md:hidden">
+            <div
+              className="fixed inset-0 z-[100020] flex md:hidden"
+              style={{
+                backgroundColor: 'rgba(6, 6, 9, 0.56)',
+                backdropFilter: 'blur(16px)',
+                WebkitBackdropFilter: 'blur(16px)',
+              }}
+            >
               {/* Backdrop dismiss */}
               <motion.div
                 initial={{ opacity: 0 }}
@@ -3621,27 +4119,33 @@ export default function Settings() {
                 onClick={() => setIsMobileMenuOpen(false)}
               />
 
-              {/* Side Panel Drawer */}
+              {/* Borderless Frosted Drawer */}
               <motion.div
-                initial={{ x: '-100%', opacity: 0 }}
+                initial={{ x: '-100%', opacity: 0.4 }}
                 animate={{ x: 0, opacity: 1 }}
-                exit={{ x: '-100%', opacity: 0 }}
-                transition={{ type: 'spring', damping: 25, stiffness: 280 }}
-                className="w-80 max-w-[85vw] bg-[#0c101c] border-r border-white/15 h-full p-5 flex flex-col justify-between relative z-10 rounded-r-[2rem] overflow-y-auto custom-scrollbar"
+                exit={{ x: '-100%', opacity: 0.4 }}
+                transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
+                className="w-80 max-w-[84vw] h-full p-5 flex flex-col relative z-10 rounded-r-[32px] overflow-y-auto no-scrollbar"
+                style={{
+                  backgroundColor: 'rgba(18, 18, 22, 0.9)',
+                  backdropFilter: 'blur(32px) saturate(1.5)',
+                  WebkitBackdropFilter: 'blur(32px) saturate(1.5)',
+                  boxShadow: '20px 0 60px rgba(0,0,0,0.72)',
+                }}
               >
-                <div className="space-y-4">
+                <div className="space-y-5">
                   {/* Drawer Header */}
-                  <div className="flex items-center justify-between border-b border-white/10 pb-3.5">
+                  <div className="flex items-center justify-between pb-2">
                     <div className="flex items-center gap-2.5">
-                      <div className="p-2 bg-primary/20 border border-primary/30 rounded-xl text-primary">
-                        <SlidersHorizontal size={18} />
+                      <div className="w-9 h-9 rounded-full bg-white/[0.08] flex items-center justify-center text-white">
+                        <KagemiIcon name="sliders" size={18} cutoutColor="#141419" />
                       </div>
-                      <div>
-                        <span className="font-black text-sm text-white uppercase tracking-wider block font-lemon leading-tight">
-                          Settings
-                        </span>
-                        
-                      </div>
+                      <span
+                        className="font-semibold text-[20px] text-white tracking-tight"
+                        style={{ fontFamily: 'var(--font-m3-display), var(--font-poppins), ui-rounded, sans-serif' }}
+                      >
+                        Settings
+                      </span>
                     </div>
                     <motion.button
                       whileTap={{ scale: 0.9 }}
@@ -3649,51 +4153,56 @@ export default function Settings() {
                         playSquishyJelly(0.25);
                         setIsMobileMenuOpen(false);
                       }}
-                      className="p-2 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white transition-colors"
+                      className="w-9 h-9 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-zinc-300 hover:text-white flex items-center justify-center transition-colors"
                       aria-label="Close Menu"
                     >
-                      <X size={18} />
+                      <KagemiIcon name="close" size={18} strokeWidth={2.6} />
                     </motion.button>
                   </div>
 
                   {/* Categorized Menu Groups */}
-                  <div className="space-y-4 pt-1">
+                  <div className="space-y-4">
                     {MENU_GROUPS.map((group) => {
                       const groupItems = MENU_ITEMS.filter((item) => item.group === group.id);
                       return (
                         <div key={group.id} className="space-y-1">
-                          <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                          <div
+                            className="px-3 text-[11px] font-semibold text-zinc-500"
+                            style={{ fontFamily: 'var(--font-m3-display), var(--font-poppins), ui-rounded, sans-serif' }}
+                          >
                             {group.title}
                           </div>
                           <div className="space-y-0.5">
                             {groupItems.map((item) => {
-                              const Icon = item.icon;
                               const isActive = activeTab === item.id;
-                              const valueSnippet = getItemValueSnippet(item.id);
                               return (
                                 <motion.button
                                   key={item.id}
-                                  whileTap={{ scale: 0.95 }}
-                                  whileHover={{ scale: 1.02 }}
-                                  transition={{ type: "spring", stiffness: 450, damping: 18 }}
+                                  whileTap={{ scale: 0.96 }}
                                   onClick={() => {
                                     playSquishyJelly(0.3);
                                     changeTab(item.id);
                                     setIsMobileMenuOpen(false);
                                   }}
+                                  style={{ fontFamily: 'var(--font-m3-display), var(--font-poppins), ui-rounded, sans-serif' }}
                                   className={cn(
-                                    "w-full flex items-center justify-between p-2.5 rounded-xl text-left text-xs font-semibold transition-all",
+                                    "w-full flex items-center justify-between px-3.5 py-3 rounded-full text-left text-[15.5px] font-medium transition-all",
                                     isActive
-                                      ? "bg-primary text-white"
-                                      : "text-zinc-300 hover:text-white hover:bg-white/[0.06]"
+                                      ? "bg-white text-[#09090b] font-semibold"
+                                      : "text-zinc-300 hover:text-white hover:bg-white/[0.07]"
                                   )}
                                 >
-                                  <div className="flex items-center gap-2.5 min-w-0">
+                                  <div className="flex items-center gap-3.5 min-w-0">
                                     <div className={cn(
-                                      "w-6 h-6 rounded-[7px] flex items-center justify-center shrink-0",
-                                      isActive ? "bg-white/20 text-white" : cn("bg-gradient-to-br text-white", item.gradient)
+                                      "w-9 h-9 rounded-full flex items-center justify-center shrink-0",
+                                      isActive ? "bg-black/[0.08] text-[#09090b]" : "bg-white/[0.06] text-zinc-300"
                                     )}>
-                                      <Icon size={13} />
+                                      <KagemiIcon
+                                        name={item.icon}
+                                        size={21}
+                                        active={isActive}
+                                        cutoutColor={isActive ? '#ffffff' : '#18181d'}
+                                      />
                                     </div>
                                     <span className="truncate">{item.label}</span>
                                   </div>
@@ -3706,8 +4215,6 @@ export default function Settings() {
                     })}
                   </div>
                 </div>
-
-
               </motion.div>
             </div>
           )}
@@ -3724,11 +4231,17 @@ export default function Settings() {
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               transition={{ type: "spring", stiffness: 450, damping: 25 }}
-              className="w-full max-w-md max-h-full overflow-y-auto custom-scrollbar rounded-2xl bg-[#0d111d] border border-red-500/30 p-6 space-y-5 text-white"
+              className="w-full max-w-md max-h-full overflow-y-auto no-scrollbar rounded-[28px] p-6 space-y-5 text-white"
+              style={{
+                backgroundColor: 'rgba(20, 20, 25, 0.92)',
+                backdropFilter: 'blur(32px) saturate(1.5)',
+                WebkitBackdropFilter: 'blur(32px) saturate(1.5)',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.1), 0 30px 90px rgba(0,0,0,0.8)',
+              }}
             >
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-red-500/15 border border-red-500/30 flex items-center justify-center text-red-400 shrink-0">
-                  <AlertTriangle size={20} />
+                <div className="w-10 h-10 rounded-full bg-rose-500/15 flex items-center justify-center text-rose-400 shrink-0">
+                  <KagemiIcon name="alert" size={20} active cutoutColor="#1f1115" />
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-white">Delete Operative Account</h3>
@@ -3787,23 +4300,29 @@ export default function Settings() {
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               transition={{ type: "spring", stiffness: 450, damping: 25 }}
-              className="w-full max-w-lg max-h-full overflow-y-auto custom-scrollbar rounded-2xl bg-[#0d111d] border border-white/10 p-6 space-y-5 text-white"
+              className="w-full max-w-lg max-h-full overflow-y-auto no-scrollbar rounded-[28px] p-6 space-y-5 text-white"
+              style={{
+                backgroundColor: 'rgba(20, 20, 25, 0.92)',
+                backdropFilter: 'blur(32px) saturate(1.5)',
+                WebkitBackdropFilter: 'blur(32px) saturate(1.5)',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.1), 0 30px 90px rgba(0,0,0,0.8)',
+              }}
             >
               <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-primary/15 border border-primary/30 flex items-center justify-center text-primary shrink-0">
-                    <FileDown size={18} />
+                  <div className="w-9 h-9 rounded-full bg-white/[0.09] flex items-center justify-center text-white shrink-0">
+                    <KagemiIcon name="download" size={18} />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-white">Create Portable XML Backup</h3>
-                    <p className="text-[11px] text-zinc-400">Android-style granular archive</p>
+                    <h3 className="text-[15.5px] font-semibold text-white">Create XML Backup</h3>
+                    <p className="text-[12px] text-zinc-400">Portable granular archive</p>
                   </div>
                 </div>
                 <button
                   onClick={() => setIsBackupModalOpen(false)}
-                  className="p-1.5 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white"
+                  className="w-8 h-8 rounded-full hover:bg-white/[0.1] text-zinc-400 hover:text-white flex items-center justify-center transition-colors"
                 >
-                  <X size={16} />
+                  <KagemiIcon name="close" size={19} strokeWidth={2.6} />
                 </button>
               </div>
 
@@ -3895,17 +4414,23 @@ export default function Settings() {
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               transition={{ type: "spring", stiffness: 450, damping: 25 }}
-              className="w-full max-w-lg max-h-full overflow-y-auto custom-scrollbar rounded-2xl bg-[#0d111d] border border-white/10 p-6 space-y-5 text-white"
+              className="w-full max-w-lg max-h-full overflow-y-auto no-scrollbar rounded-[28px] p-6 space-y-5 text-white"
+              style={{
+                backgroundColor: 'rgba(20, 20, 25, 0.92)',
+                backdropFilter: 'blur(32px) saturate(1.5)',
+                WebkitBackdropFilter: 'blur(32px) saturate(1.5)',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.1), 0 30px 90px rgba(0,0,0,0.8)',
+              }}
             >
               <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-                    <FileUp size={18} />
+                  <div className="w-9 h-9 rounded-full bg-[#f3e6cc]/15 flex items-center justify-center text-[#f3e6cc] shrink-0">
+                    <KagemiIcon name="upload" size={18} />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-white">Restore from XML Archive</h3>
-                    <p className="text-[11px] text-zinc-400">
-                      From operative @{parsedBackupData.metadata.sourceUser || 'Unknown'}
+                    <h3 className="text-[15.5px] font-semibold text-white">Restore from XML Archive</h3>
+                    <p className="text-[12px] text-zinc-400">
+                      From @{parsedBackupData.metadata.sourceUser || 'Unknown'}
                     </p>
                   </div>
                 </div>
@@ -3914,13 +4439,13 @@ export default function Settings() {
                     setIsRestoreModalOpen(false);
                     setParsedBackupData(null);
                   }}
-                  className="p-1.5 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white"
+                  className="w-8 h-8 rounded-full hover:bg-white/[0.1] text-zinc-400 hover:text-white flex items-center justify-center transition-colors"
                 >
-                  <X size={16} />
+                  <KagemiIcon name="close" size={19} strokeWidth={2.6} />
                 </button>
               </div>
 
-              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs leading-relaxed">
+              <div className="p-4 rounded-[22px] bg-[#f3e6cc]/10 text-[#f3e6cc] text-[13.5px] leading-relaxed">
                 Account Protection: Your current username (<strong>@{username || travellerName || 'user'}</strong>) will remain untouched during this restoration.
               </div>
 
@@ -4039,7 +4564,7 @@ export default function Settings() {
                   type="button"
                   onClick={handleExecuteRestore}
                   disabled={isRestoring}
-                  className="h-9 px-6 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md"
+                  className="h-10 px-6 rounded-full bg-[#f3e6cc] hover:bg-[#faf3e5] text-[#161412] text-[13.5px] font-semibold"
                 >
                   {isRestoring ? "Restoring..." : "Execute Restore"}
                 </Button>
@@ -4066,14 +4591,22 @@ export default function Settings() {
 
 function SectionBlock({ title, desc, children }: { title: string; desc: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-6">
-      <div className="pb-3 border-b border-white/[0.08]">
-        <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-2">
+    <div className="space-y-9">
+      <div className="space-y-2 pb-1">
+        <h2
+          className="text-[32px] sm:text-[38px] font-semibold tracking-tight text-white leading-[1.12]"
+          style={{ fontFamily: 'var(--font-m3-display), var(--font-poppins), ui-rounded, sans-serif' }}
+        >
           {title}
         </h2>
-        <p className="text-xs text-zinc-400 mt-0.5">{desc}</p>
+        <p
+          className="text-[15.5px] sm:text-[16.5px] text-zinc-400 font-medium max-w-2xl leading-relaxed"
+          style={{ fontFamily: 'var(--font-m3-body), var(--font-poppins), ui-rounded, sans-serif' }}
+        >
+          {desc}
+        </p>
       </div>
-      <div>{children}</div>
+      <div className="space-y-9">{children}</div>
     </div>
   );
 }
@@ -4081,43 +4614,52 @@ function SectionBlock({ title, desc, children }: { title: string; desc: string; 
 function ToggleItem({ title, desc, checked, onChange }: { title: string; desc: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <motion.div
-      whileTap={{ scale: 0.98 }}
-      transition={{ type: "spring", stiffness: 500, damping: 25 }}
+      whileTap={{ scale: 0.99 }}
+      transition={{ type: "spring", stiffness: 500, damping: 26 }}
       onClick={() => {
         playSquishyJelly(0.28);
         onChange(!checked);
       }}
-      className="flex items-center justify-between py-3.5 group cursor-pointer select-none"
+      className="flex items-center justify-between py-4 sm:py-5 gap-5 group cursor-pointer select-none"
     >
-      <div className="pr-4">
-        <h5 className="text-xs sm:text-sm font-bold text-zinc-200 group-hover:text-white transition-colors">
+      <div className="pr-3">
+        <h5
+          className="text-[16px] sm:text-[16.5px] font-semibold text-zinc-100 group-hover:text-white transition-colors"
+          style={{ fontFamily: 'var(--font-m3-display), var(--font-poppins), ui-rounded, sans-serif' }}
+        >
           {title}
         </h5>
-        <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">{desc}</p>
+        <p
+          className="text-[13.5px] sm:text-[14px] text-zinc-400 mt-1 leading-relaxed font-medium"
+          style={{ fontFamily: 'var(--font-m3-body), var(--font-poppins), ui-rounded, sans-serif' }}
+        >
+          {desc}
+        </p>
       </div>
-      <motion.div
-        whileTap={{ scale: 0.92 }}
-        transition={{ type: "spring", stiffness: 500, damping: 20 }}
+      <div
         className={cn(
-          "w-11 h-6 rounded-full p-0.5 transition-colors duration-200 shrink-0 flex items-center",
-          checked ? "bg-primary" : "bg-white/10"
+          "w-[58px] h-[34px] rounded-full p-[4px] transition-colors duration-200 shrink-0 flex items-center",
+          checked ? "bg-white" : "bg-white/[0.15]"
         )}
       >
         <motion.div
           layout
-          className="w-5 h-5 rounded-full bg-white"
+          className={cn(
+            "w-[26px] h-[26px] rounded-full shadow-sm transition-colors duration-200",
+            checked ? "bg-[#09090b]" : "bg-zinc-200"
+          )}
           animate={{
-            x: checked ? 20 : 0,
-            scaleX: [1, 1.25, 0.92, 1],
-            scaleY: [1, 0.8, 1.1, 1]
+            x: checked ? 24 : 0,
+            scaleX: [1, 1.18, 0.94, 1],
+            scaleY: [1, 0.86, 1.06, 1],
           }}
           transition={{
             type: "spring",
-            stiffness: 550,
-            damping: 22
+            stiffness: 520,
+            damping: 26,
           }}
         />
-      </motion.div>
+      </div>
     </motion.div>
   );
 }

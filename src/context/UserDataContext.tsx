@@ -5,8 +5,18 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { AnimeService } from '@/lib/api';
 import { usePathname } from 'next/navigation';
-import { formatAnimeTitle } from '@/lib/utils';
+import { formatAnimeTitle, sanitizeContinueWatchingEntry } from '@/lib/utils';
 import { recordDeletedMedia } from '@/lib/anilistSync';
+import {
+    broadcastCrossTab,
+    computeWatchPercent,
+    enqueueSyncMutation,
+    mergeContinueWatchingRecord,
+    onCrossTab,
+    registerSyncHandler,
+    writeLocalEpisodeProgressMap,
+    writeLocalEpisodeSeconds,
+} from '@/lib/syncEngine';
 
 export const isReadingMedia = (type?: string) => {
     if (!type) return false;
@@ -56,6 +66,22 @@ interface UserDataContextType {
     updateLibraryStatus: (animeId: string, newStatus: string) => void;
     addToLibrary: (item: any) => void;
     removeFromLibrary: (animeId: string) => void;
+    saveWatchProgress: (item: {
+        anime_id: string;
+        title: string;
+        poster?: string;
+        episode_id: string;
+        episode_number: number;
+        progress_seconds: number;
+        duration_seconds: number;
+        total_episodes?: number | string | null;
+        type?: string;
+        media_type?: string;
+        last_server?: string | null;
+        last_audio?: string | null;
+        is_completed?: boolean;
+        flushImmediately?: boolean;
+    }) => void;
     removeFromContinue: (animeId: string) => void;
     clearContinueData: () => void;
 
@@ -114,6 +140,7 @@ const UserDataContext = createContext<UserDataContextType>({
     updateLibraryStatus: () => { },
     addToLibrary: () => { },
     removeFromLibrary: () => { },
+    saveWatchProgress: () => { },
     removeFromContinue: () => { },
     clearContinueData: () => { },
 
@@ -157,8 +184,9 @@ export const UserDataProvider = ({ children }: { children: React.ReactNode }) =>
             try {
                 const localData = JSON.parse(localStorage.getItem('shadow_continue_watching') || '{}');
                 const items = Object.values(localData).map((item: any) => {
-                    const rawProg = typeof item.progress === 'number' ? item.progress : 0;
-                    const calculatedProgress = rawProg <= 100 ? rawProg : Math.min(Math.round((rawProg / (item.duration || 1350)) * 100), 100);
+                    const dur = Number(item.duration) || 1440;
+                    const rawSec = Math.max(0, Number(item.progress) || 0);
+                    const calculatedProgress = computeWatchPercent(rawSec, dur, item.is_completed);
                     return {
                         id: item.animeId || item.anime_id,
                         anime_id: item.animeId || item.anime_id,
@@ -167,11 +195,16 @@ export const UserDataProvider = ({ children }: { children: React.ReactNode }) =>
                         episode: item.episodeNumber || item.episode_number || 1,
                         episodeId: item.episodeId || item.episode_id,
                         progress: calculatedProgress,
-                        totalEpisodes: item.totalEpisodes || "?",
+                        progressSeconds: rawSec,
+                        duration: dur,
+                        is_completed: Boolean(item.is_completed),
+                        last_server: item.last_server || null,
+                        last_audio: item.last_audio || null,
+                        totalEpisodes: item.totalEpisodes || item.total_episodes || "?",
                         type: item.type || "TV",
                         ageRating: item.ageRating || item.age_rating || (item.isAdult || item.is_adult ? '18+' : null),
                         isAdult: item.isAdult || item.is_adult || false,
-                        last_updated: item.lastUpdated ? new Date(item.lastUpdated).toISOString() : new Date().toISOString()
+                        last_updated: item.lastUpdated ? new Date(item.lastUpdated).toISOString() : (item.last_updated || new Date().toISOString())
                     };
                 });
                 items.sort((a, b) => new Date(b.last_updated).getTime() - new Date(a.last_updated).getTime());
@@ -309,7 +342,7 @@ export const UserDataProvider = ({ children }: { children: React.ReactNode }) =>
                                 const dbTime = existingDb?.last_updated ? new Date(existingDb.last_updated).getTime() : 0;
 
                                 if (!existingDb || localTime > dbTime) {
-                                    const mergedItem = {
+                                    const localCandidate = {
                                         user_id: user.id,
                                         anime_id: aid,
                                         title: entry.title || existingDb?.title || 'Anime',
@@ -320,26 +353,40 @@ export const UserDataProvider = ({ children }: { children: React.ReactNode }) =>
                                         duration: Number(entry.duration || existingDb?.duration || 1440),
                                         total_episodes: entry.totalEpisodes || existingDb?.total_episodes || 1,
                                         type: entry.type || existingDb?.type || 'TV',
+                                        last_server: entry.last_server || existingDb?.last_server || null,
                                         is_completed: Boolean(entry.is_completed ?? existingDb?.is_completed),
                                         last_updated: entry.lastUpdated ? new Date(entry.lastUpdated).toISOString() : new Date().toISOString()
                                     };
-                                    uniqueMap.set(aid, mergedItem);
-                                    toSyncToDb.push(mergedItem);
+                                    const mergedItem = mergeContinueWatchingRecord(localCandidate, existingDb);
+                                    if (mergedItem) {
+                                        uniqueMap.set(aid, mergedItem);
+                                        toSyncToDb.push(mergedItem);
+                                    }
                                 }
                             }
 
                             if (toSyncToDb.length > 0 && supabase) {
-                                (supabase.from('user_continue_watching') as any)
-                                    .upsert(toSyncToDb, { onConflict: 'user_id,episode_id' })
-                                    .catch((err: any) => console.warn('Background continue watching sync error:', err));
+                                for (const item of toSyncToDb) {
+                                    const sanitized = sanitizeContinueWatchingEntry(item, user.id);
+                                    if (sanitized && sanitized.episode_id) {
+                                        enqueueSyncMutation({
+                                            key: `continue_watching:${sanitized.episode_id}`,
+                                            entity: 'continue_watching',
+                                            op: 'upsert',
+                                            userId: user.id,
+                                            payload: sanitized,
+                                        });
+                                    }
+                                }
                             }
                         }
                     } catch (_) { }
                 }
 
                 const enriched = Array.from(uniqueMap.values()).map((item) => {
-                    const rawProg = item.progress || 0;
-                    const calculatedProgress = rawProg <= 100 ? rawProg : Math.min(Math.round((rawProg / (item.duration || 1350)) * 100), 100);
+                    const dur = Number(item.duration) || 1440;
+                    const rawSec = Math.max(0, Number(item.progress) || 0);
+                    const calculatedProgress = computeWatchPercent(rawSec, dur, item.is_completed);
                     return {
                         ...item,
                         id: item.anime_id,
@@ -349,6 +396,9 @@ export const UserDataProvider = ({ children }: { children: React.ReactNode }) =>
                         episode: item.episode_number,
                         episodeId: item.episode_id,
                         progress: calculatedProgress,
+                        progressSeconds: rawSec,
+                        duration: dur,
+                        last_server: item.last_server || null,
                         totalEpisodes: item.total_episodes || "?",
                         type: item.type || "TV",
                         ageRating: item.age_rating || item.ageRating || (item.is_adult || item.isAdult ? '18+' : null),
@@ -584,11 +634,12 @@ export const UserDataProvider = ({ children }: { children: React.ReactNode }) =>
         const prevEp = Number(existing?.last_episode_number || existing?.progress || 0);
         const newEp = Math.max(epNum, prevEp);
 
-        // Check if user disabled auto watchlist tracking in settings
+        // Check if user disabled auto watchlist tracking in settings (correct key!)
         let autoWatchlist = true;
         if (typeof window !== 'undefined') {
             try {
-                const raw = localStorage.getItem('shadow_settings');
+                const settingsKey = user?.id ? `shadow_settings_${user.id}` : 'shadow_settings_guest';
+                const raw = localStorage.getItem(settingsKey) || localStorage.getItem('shadow_settings');
                 if (raw) {
                     const parsed = JSON.parse(raw);
                     if (parsed.autoWatchlistTracking === false) autoWatchlist = false;
@@ -687,17 +738,137 @@ export const UserDataProvider = ({ children }: { children: React.ReactNode }) =>
         }
     }, [user, library]);
 
+    const saveWatchProgress = useCallback((item: {
+        anime_id: string;
+        title: string;
+        poster?: string;
+        episode_id: string;
+        episode_number: number;
+        progress_seconds: number;
+        duration_seconds: number;
+        total_episodes?: number | string | null;
+        type?: string;
+        media_type?: string;
+        last_server?: string | null;
+        last_audio?: string | null;
+        is_completed?: boolean;
+        flushImmediately?: boolean;
+    }) => {
+        if (!item?.anime_id) return;
+        const animeId = String(item.anime_id).trim();
+        const epNum = Math.max(1, Number(item.episode_number) || 1);
+        const epId = String(item.episode_id || `${animeId}::${epNum}`);
+        const dur = Math.max(1, Math.floor(Number(item.duration_seconds) || 1440));
+        const sec = Math.max(0, Math.floor(Number(item.progress_seconds) || 0));
+        const pct = Math.max(0, Math.min(100, Math.round((sec / dur) * 100)));
+        const isCompleted = Boolean(item.is_completed || pct >= 88);
+        const nowIso = new Date().toISOString();
+        const nowMs = Date.now();
+        const poster = getValidPoster(item.poster);
+
+        // 1. Exact per-episode timestamp + monotonic percentage map for instant reload recovery
+        writeLocalEpisodeSeconds(animeId, epNum, sec, dur, isCompleted);
+        writeLocalEpisodeProgressMap(animeId, epNum, isCompleted ? 100 : pct);
+
+        // 2. Canonical shadow_continue_watching cache (shared by Home, Library, Guests & Logged-In)
+        try {
+            const localData = JSON.parse(localStorage.getItem('shadow_continue_watching') || '{}');
+            const prev = localData[animeId];
+            localData[animeId] = {
+                animeId,
+                anime_id: animeId,
+                title: item.title || prev?.title || 'Anime',
+                poster: poster || prev?.poster || '',
+                episodeId: epId,
+                episode_id: epId,
+                episodeNumber: epNum,
+                episode_number: epNum,
+                progress: isCompleted ? dur : sec,
+                duration: dur,
+                totalEpisodes: item.total_episodes || prev?.totalEpisodes || 1,
+                type: item.type || prev?.type || 'TV',
+                media_type: item.media_type || prev?.media_type || 'anime',
+                last_server: item.last_server || prev?.last_server || null,
+                last_audio: item.last_audio || prev?.last_audio || null,
+                is_completed: isCompleted,
+                lastUpdated: nowMs,
+                last_updated: nowIso,
+            };
+            localStorage.setItem('shadow_continue_watching', JSON.stringify(localData));
+        } catch (_) { }
+
+        // 3. Optimistic React state update (0ms)
+        setContinueData(prev => {
+            const filtered = prev.filter(x => x.anime_id !== animeId && x.id !== animeId);
+            const record = {
+                id: animeId,
+                anime_id: animeId,
+                title: formatAnimeTitle(item.title, animeId),
+                poster,
+                episode: epNum,
+                episode_number: epNum,
+                episodeId: epId,
+                episode_id: epId,
+                progress: isCompleted ? 100 : pct,
+                progressSeconds: isCompleted ? dur : sec,
+                duration: dur,
+                totalEpisodes: item.total_episodes || "?",
+                type: item.type || "TV",
+                media_type: item.media_type || "anime",
+                last_server: item.last_server || null,
+                last_audio: item.last_audio || null,
+                is_completed: isCompleted,
+                last_updated: nowIso,
+            };
+            return [record, ...filtered];
+        });
+
+        // 4. Resilient online+offline Supabase outbox mutation
+        if (user) {
+            const sanitized = sanitizeContinueWatchingEntry({
+                user_id: user.id,
+                anime_id: animeId,
+                title: item.title,
+                banner_image: poster,
+                episode_id: epId,
+                episode_number: epNum,
+                progress: isCompleted ? dur : sec,
+                duration: dur,
+                total_episodes: item.total_episodes || 1,
+                type: item.type || 'TV',
+                media_type: item.media_type || 'anime',
+                last_server: item.last_server || null,
+                is_completed: isCompleted,
+                last_updated: nowIso,
+            }, user.id);
+
+            if (sanitized && sanitized.episode_id) {
+                enqueueSyncMutation({
+                    key: `continue_watching:${sanitized.episode_id}`,
+                    entity: 'continue_watching',
+                    op: 'upsert',
+                    userId: user.id,
+                    payload: sanitized,
+                    updatedAt: nowMs,
+                });
+            }
+        }
+
+        // 5. Cross-tab broadcast
+        broadcastCrossTab('continue-watching-updated', { animeId, epNum, sec, dur, isCompleted });
+    }, [user]);
+
     const removeFromContinue = useCallback((animeId: string) => {
         setContinueData(prev => prev.filter(item => item.anime_id !== animeId && item.id !== animeId));
 
         if (user) {
-            supabase
-                .from('user_continue_watching')
-                .delete()
-                .eq('user_id', user.id)
-                .eq('anime_id', animeId)
-                .then(() => { })
-                .catch((err: any) => console.error("Failed to delete continue watching from Supabase:", err));
+            enqueueSyncMutation({
+                key: `continue_watching_del:${animeId}`,
+                entity: 'continue_watching',
+                op: 'delete',
+                userId: user.id,
+                payload: { user_id: user.id, anime_id: animeId },
+            });
         }
 
         try {
@@ -1103,7 +1274,79 @@ export const UserDataProvider = ({ children }: { children: React.ReactNode }) =>
         }
     }, [user]);
 
-    // Global listener for sync events across players, readers, and UI actions
+    // Register global offline-resilient Supabase sync executor
+    useEffect(() => {
+        if (!supabase) return;
+        registerSyncHandler(async (mutation) => {
+            if (!user || !supabase) return false;
+            try {
+                if (mutation.entity === 'continue_watching') {
+                    if (mutation.op === 'delete') {
+                        const { error } = await supabase
+                            .from('user_continue_watching')
+                            .delete()
+                            .eq('user_id', mutation.payload.user_id || user.id)
+                            .eq('anime_id', mutation.payload.anime_id);
+                        return !error;
+                    }
+                    const { error } = await (supabase.from('user_continue_watching') as any).upsert(
+                        mutation.payload,
+                        { onConflict: 'user_id,episode_id' }
+                    );
+                    return !error;
+                }
+                if (mutation.entity === 'continue_reading') {
+                    if (mutation.op === 'delete') {
+                        const { error } = await supabase
+                            .from('user_continue_reading')
+                            .delete()
+                            .eq('user_id', mutation.payload.user_id || user.id)
+                            .eq('manga_id', mutation.payload.manga_id);
+                        return !error;
+                    }
+                    const { error } = await (supabase.from('user_continue_reading') as any).upsert(
+                        mutation.payload,
+                        { onConflict: 'user_id,manga_id' }
+                    );
+                    return !error;
+                }
+                if (mutation.entity === 'watchlist') {
+                    const { error } = await supabase
+                        .from('watchlist')
+                        .upsert(mutation.payload, { onConflict: 'user_id,anime_id' });
+                    return !error;
+                }
+                if (mutation.entity === 'settings') {
+                    const { error } = await supabase
+                        .from('profiles')
+                        .update({ settings: mutation.payload.settings })
+                        .eq('id', mutation.payload.user_id || user.id);
+                    return !error;
+                }
+                if (mutation.entity === 'notification_read') {
+                    const { error } = await supabase
+                        .from('notifications')
+                        .update({ is_read: true })
+                        .eq('id', mutation.payload.id)
+                        .eq('user_id', mutation.payload.user_id || user.id);
+                    return !error;
+                }
+                if (mutation.entity === 'notification_delete') {
+                    const { error } = await supabase
+                        .from('notifications')
+                        .delete()
+                        .eq('id', mutation.payload.id)
+                        .eq('user_id', mutation.payload.user_id || user.id);
+                    return !error;
+                }
+                return true;
+            } catch {
+                return false;
+            }
+        });
+    }, [user]);
+
+    // Global listener for sync events across players, readers, tabs, and UI actions
     useEffect(() => {
         const handleSyncWatching = (e: any) => {
             if (e.detail) syncWatchingProgress(e.detail);
@@ -1118,6 +1361,13 @@ export const UserDataProvider = ({ children }: { children: React.ReactNode }) =>
             refreshData(true);
         };
 
+        const unsubCrossContinue = onCrossTab('continue-watching-updated', () => {
+            refreshData(true);
+        });
+        const unsubCrossFlushed = onCrossTab('sync-flushed', () => {
+            refreshData(true);
+        });
+
         if (typeof window !== 'undefined') {
             window.addEventListener('shadow-sync-watching', handleSyncWatching);
             window.addEventListener('shadow-sync-reading', handleSyncReading);
@@ -1126,6 +1376,8 @@ export const UserDataProvider = ({ children }: { children: React.ReactNode }) =>
             window.addEventListener('shadow_continue_watching_updated', handleContinueUpdated);
         }
         return () => {
+            unsubCrossContinue();
+            unsubCrossFlushed();
             if (typeof window !== 'undefined') {
                 window.removeEventListener('shadow-sync-watching', handleSyncWatching);
                 window.removeEventListener('shadow-sync-reading', handleSyncReading);
@@ -1148,6 +1400,7 @@ export const UserDataProvider = ({ children }: { children: React.ReactNode }) =>
             updateLibraryStatus,
             addToLibrary,
             removeFromLibrary,
+            saveWatchProgress,
             removeFromContinue,
             clearContinueData,
             syncWatchingProgress,

@@ -11,13 +11,20 @@ const HEADERS = {
   'Accept-Language': 'en-US,en;q=0.9',
 };
 
-// In-memory cache with 15-minute TTL
-const memoryCache = new Map<string, { data: any; expiry: number }>();
+// Bounded SWR cache + in-flight deduplication for lightning-fast Donghua browsing & streaming
+interface DonghuaCacheEntry {
+  data: any;
+  freshUntil: number;
+  staleUntil: number;
+}
+const MAX_DONGHUA_CACHE = 400;
+const memoryCache = new Map<string, DonghuaCacheEntry>();
+const htmlInFlight = new Map<string, Promise<string>>();
 
 function getCached<T>(key: string): T | null {
   const item = memoryCache.get(key);
   if (!item) return null;
-  if (Date.now() > item.expiry) {
+  if (Date.now() > item.staleUntil) {
     memoryCache.delete(key);
     return null;
   }
@@ -25,10 +32,19 @@ function getCached<T>(key: string): T | null {
 }
 
 function setCached(key: string, data: any, ttlSeconds: number = 900) {
-  memoryCache.set(key, { data, expiry: Date.now() + ttlSeconds * 1000 });
+  if (memoryCache.size > MAX_DONGHUA_CACHE) {
+    const oldest = memoryCache.keys().next().value;
+    if (oldest) memoryCache.delete(oldest);
+  }
+  const now = Date.now();
+  memoryCache.set(key, {
+    data,
+    freshUntil: now + ttlSeconds * 1000,
+    staleUntil: now + ttlSeconds * 4 * 1000,
+  });
 }
 
-async function fetchWithTimeout(url: string, headers: any, timeoutMs: number = 8000): Promise<string> {
+async function fetchWithTimeout(url: string, headers: any, timeoutMs: number = 5000): Promise<string> {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -42,27 +58,33 @@ async function fetchWithTimeout(url: string, headers: any, timeoutMs: number = 8
 
 async function fetchHtml(path: string): Promise<string> {
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  const existing = htmlInFlight.get(cleanPath);
+  if (existing) return existing;
 
-  // 1. Try primary domains with fast timeout
-  for (const base of BASE_URLS) {
+  const task = (async () => {
+    // 1. Race primary mirrors in parallel for fastest possible response
     try {
-      const url = `${base}${cleanPath}`;
-      return await fetchWithTimeout(url, { ...HEADERS, Referer: `${base}/` }, 8000);
-    } catch (err: any) {
-      console.warn(`[Donghua Route] Fetch failed for ${base}${cleanPath}:`, err.message);
+      return await Promise.any(
+        BASE_URLS.map((base) =>
+          fetchWithTimeout(`${base}${cleanPath}`, { ...HEADERS, Referer: `${base}/` }, 5000)
+        )
+      );
+    } catch {}
+
+    // 2. Fallback via public proxy if direct domains are blocked
+    try {
+      const fallbackTarget = `${BASE_URLS[0]}${cleanPath}`;
+      const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(fallbackTarget)}`;
+      return await fetchWithTimeout(proxyUrl, { 'User-Agent': HEADERS['User-Agent'] }, 8000);
+    } catch (proxyErr: any) {
+      console.error(`[Donghua Route] Proxy fallback failed:`, proxyErr.message);
     }
-  }
 
-  // 2. Fallback via public proxy if direct domains are blocked
-  try {
-    const fallbackTarget = `${BASE_URLS[0]}${cleanPath}`;
-    const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(fallbackTarget)}`;
-    return await fetchWithTimeout(proxyUrl, { 'User-Agent': HEADERS['User-Agent'] }, 12000);
-  } catch (proxyErr: any) {
-    console.error(`[Donghua Route] Proxy fallback failed:`, proxyErr.message);
-  }
+    throw new Error(`Failed to fetch ${cleanPath} across all mirrors`);
+  })().finally(() => htmlInFlight.delete(cleanPath));
 
-  throw new Error(`Failed to fetch ${cleanPath} across all mirrors`);
+  htmlInFlight.set(cleanPath, task);
+  return task;
 }
 
 function cleanSlug(raw: string): string {

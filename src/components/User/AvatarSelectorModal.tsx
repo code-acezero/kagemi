@@ -2,8 +2,8 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Search, Check, UserCircle, ArrowLeft } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import KagemiIcon from '@/components/UIx/KagemiIcons';
 
 export interface AvatarItem {
   id: string;
@@ -677,37 +677,37 @@ const AvatarCard = React.memo(function AvatarCard({
         onClose();
       }}
       title={avatar.name}
-      className="flex flex-col items-center gap-1.5 w-full focus:outline-none group transition-transform duration-150 active:scale-95 hover:scale-105"
+      className="flex flex-col items-center gap-2.5 w-full focus:outline-none group ios-tap"
     >
       <div
-        className={`relative w-full aspect-square rounded-2xl overflow-hidden border transition-all duration-200 ${
+        className={`relative w-full aspect-square rounded-[24px] overflow-hidden transition-all duration-200 ${
           isSelected
-            ? 'border-purple-500 ring-2 ring-purple-500/50 shadow-[0_0_15px_rgba(168,85,247,0.4)]'
-            : 'border-white/10 group-hover:border-purple-400/50 group-hover:shadow-[0_8px_20px_rgba(0,0,0,0.6)]'
+            ? 'ring-2 ring-white shadow-[0_0_22px_rgba(20,184,166,0.36)] scale-[0.98]'
+            : 'bg-white/[0.05] group-hover:-translate-y-0.5 group-hover:shadow-[0_14px_30px_rgba(0,0,0,0.58)]'
         }`}
       >
         <img
           src={avatar.url}
           alt={avatar.name}
-          className="w-full h-full object-cover"
+          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
           onError={(e) => {
             e.currentTarget.src = FALLBACK_IMG;
           }}
           loading="lazy"
           decoding="async"
         />
-        <div className="hidden sm:flex absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-150 items-end p-1.5 pointer-events-none">
-          <span className="text-[8px] font-bold text-white leading-tight line-clamp-2">
-            {avatar.name}
-          </span>
-        </div>
         {isSelected && (
-          <div className="absolute top-1 right-1 w-4 h-4 bg-primary rounded-full flex items-center justify-center shadow-md">
-            <Check size={9} className="text-white" strokeWidth={3} />
+          <div className="absolute top-2 right-2 w-6 h-6 bg-white rounded-full flex items-center justify-center shadow-md text-[#09090b]">
+            <KagemiIcon name="check" size={13} strokeWidth={3.2} />
           </div>
         )}
       </div>
-      <span className="block sm:hidden text-[10px] font-bold text-zinc-300 line-clamp-1 w-full text-center px-0.5 mt-0.5 group-active:text-primary transition-colors">
+      <span
+        className={`text-[12.5px] font-medium line-clamp-1 w-full text-center px-1 leading-snug transition-colors ${
+          isSelected ? 'text-teal-300 font-semibold' : 'text-zinc-300 group-hover:text-white'
+        }`}
+        style={{ fontFamily: 'var(--font-m3-display), ui-rounded, sans-serif' }}
+      >
         {avatar.name}
       </span>
     </button>
@@ -785,98 +785,125 @@ export default function AvatarSelectorModal({
 
   if (!isOpen) return null;
 
+  const displayFont = {
+    fontFamily: 'var(--font-m3-display), var(--font-m3-body), ui-rounded, sans-serif',
+  };
+
   const modalContent = (
     <AnimatePresence>
       <div
-        className="fixed inset-0 z-[99990] flex items-center justify-center pt-[66px] pb-[76px] sm:pt-[70px] sm:pb-[82px] px-2 sm:px-4 md:px-6 bg-black/80 backdrop-blur-md overflow-hidden"
+        className="fixed inset-0 z-[99990] flex items-center justify-center pt-[74px] pb-[88px] px-3 sm:px-5 overflow-hidden"
+        style={{
+          backgroundColor: 'rgba(6, 6, 9, 0.56)',
+          backdropFilter: 'blur(20px) saturate(1.25)',
+          WebkitBackdropFilter: 'blur(20px) saturate(1.25)',
+          ...displayFont,
+        }}
         onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       >
         <motion.div
           initial={{ scale: 0.96, opacity: 0, y: 12 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
-          exit={{ scale: 0.96, opacity: 0, y: 12 }}
-          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-          className="relative w-full max-w-5xl xl:max-w-6xl 2xl:max-w-7xl h-full max-h-full bg-[#0a0a12]/95 backdrop-blur-2xl border border-white/15 rounded-3xl shadow-[0_25px_60px_rgba(0,0,0,0.9)] flex flex-col overflow-hidden mx-auto"
+          exit={{ scale: 0.97, opacity: 0, y: 10 }}
+          transition={{ duration: 0.24, ease: [0.32, 0.72, 0, 1] }}
+          className="relative w-full max-w-6xl h-full max-h-full rounded-[34px] flex flex-col overflow-hidden mx-auto text-white"
+          style={{
+            backgroundColor: 'rgba(18, 18, 22, 0.88)',
+            backdropFilter: 'blur(34px) saturate(1.5)',
+            WebkitBackdropFilter: 'blur(34px) saturate(1.5)',
+            boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.1), 0 32px 90px rgba(0,0,0,0.82)',
+          }}
         >
           {/* ── Header ── */}
-          <div className="flex items-center justify-between px-5 sm:px-6 pt-4 pb-3 border-b border-white/10 shrink-0">
-            <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="flex items-center justify-between px-6 sm:px-8 pt-6 pb-4 shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
               {onBack && (
                 <button
+                  type="button"
                   onClick={onBack}
-                  title="Back to media panel"
-                  className="w-8 h-8 flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-colors border border-white/10 active:scale-95"
+                  title="Back"
+                  className="w-10 h-10 flex items-center justify-center rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-zinc-100 transition-colors ios-tap shrink-0"
                 >
-                  <ArrowLeft size={15} />
+                  <KagemiIcon name="chevron-left" size={19} strokeWidth={3} className="-ml-0.5" />
                 </button>
               )}
-              <UserCircle size={18} className="text-purple-400 shrink-0" />
-              <span className="text-sm sm:text-base font-black text-white tracking-wide">
-                {isGuest ? 'Choose Your Avatar' : 'Avatar Library'}
-              </span>
-              {isGuest && (
-                <span className="flex items-center gap-1 text-[9px] bg-purple-500/15 text-purple-300 border border-purple-500/30 px-2 py-0.5 rounded-full font-bold">
-                  TRAVELLER
+              <div className="w-10 h-10 rounded-full bg-white/[0.08] flex items-center justify-center text-white shrink-0">
+                <KagemiIcon name="user" size={20} active cutoutColor="#18181d" />
+              </div>
+              <div className="flex flex-wrap items-baseline gap-2.5 min-w-0">
+                <h2 className="text-[22px] sm:text-[26px] font-semibold text-white tracking-tight leading-[1.15]">
+                  {isGuest ? 'Choose Avatar' : 'Avatar Library'}
+                </h2>
+                <span className="text-[13px] font-medium text-zinc-400">
+                  {isGuest ? `${FUNNY_AVATARS.length + devAvatars.length} picks` : `${ANIME_AVATARS.length} characters`}
                 </span>
-              )}
-              {!isGuest && (
-                <span className="hidden sm:inline-flex text-[9px] bg-white/5 text-zinc-400 border border-white/10 px-2.5 py-0.5 rounded-full font-bold">
-                  {ANIME_AVATARS.length} chars • 33 Anime Series
-                </span>
-              )}
+              </div>
             </div>
-            <button 
-              onClick={onClose} 
+
+            <button
+              type="button"
+              onClick={onClose}
               aria-label="Close modal"
-              className="w-8 h-8 flex items-center justify-center rounded-full bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white border border-white/10 transition-colors active:scale-90"
+              className="w-10 h-10 flex items-center justify-center rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200 hover:text-white transition-colors ios-tap shrink-0"
             >
-              <X size={16} />
+              <KagemiIcon name="close" size={18} strokeWidth={2.7} />
             </button>
           </div>
 
-          {/* ── Search (Liquid Glass) ── */}
-          <div className="px-4 sm:px-6 pt-3.5 pb-2.5 shrink-0 border-b border-white/10 bg-white/[0.02]">
-            <div className="relative group">
-              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-purple-300/60 group-focus-within:text-purple-400 transition-colors pointer-events-none z-10" />
+          {/* ── Borderless Search Bar ── */}
+          <div className="px-6 sm:px-8 pb-4 shrink-0">
+            <div className="relative">
+              <KagemiIcon
+                name="search"
+                size={19}
+                className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none"
+              />
               <input
                 type="text"
-                placeholder={isGuest ? 'Search funny avatars…' : 'Search character or anime…'}
+                placeholder={isGuest ? 'Search avatars…' : 'Search character or anime…'}
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                className="w-full bg-white/[0.06] backdrop-blur-2xl border border-white/15 focus:border-purple-400/70 rounded-2xl pl-10 pr-10 py-2.5 text-xs sm:text-sm text-white placeholder-zinc-400/60 outline-none shadow-[0_8px_32px_rgba(0,0,0,0.4)] focus:shadow-[0_0_25px_rgba(168,85,247,0.4)] transition-all duration-300"
+                className="w-full h-12 rounded-full pl-12 pr-12 text-[15px] font-medium text-white placeholder:text-zinc-500 outline-none transition-all"
+                style={{
+                  backgroundColor: 'rgba(255, 255, 255, 0.07)',
+                }}
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-400 hover:text-white flex items-center justify-center transition-colors"
+                  aria-label="Clear search"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-white/[0.12] hover:bg-white/[0.2] text-zinc-200 flex items-center justify-center transition-colors"
                 >
-                  <X size={12} />
+                  <KagemiIcon name="close" size={14} strokeWidth={2.8} />
                 </button>
               )}
             </div>
           </div>
 
-          {/* ── Avatar Grid ── */}
-          <div className="flex-1 overflow-y-auto px-4 sm:px-6 pb-6 pt-3 min-h-0 custom-scrollbar overscroll-contain">
+          {/* ── Avatar Grid (Roomy, Airy, Clean Character Names Under Every Tile) ── */}
+          <div className="flex-1 overflow-y-auto px-6 sm:px-8 pb-10 pt-3 min-h-0 no-scrollbar overscroll-contain">
             {!hasResults ? (
-              <div className="flex flex-col items-center justify-center py-20 text-zinc-500">
-                <Search size={32} className="mb-2 opacity-30 text-purple-400" />
-                <p className="text-xs font-bold uppercase tracking-wider text-zinc-400">No matching characters found</p>
-                <p className="text-[11px] text-zinc-600 mt-1">Try another anime title or character name</p>
+              <div className="flex flex-col items-center justify-center py-20 text-zinc-400 gap-2">
+                <div className="w-14 h-14 rounded-full bg-white/[0.06] flex items-center justify-center mb-1">
+                  <KagemiIcon name="search" size={24} className="text-zinc-500" />
+                </div>
+                <p className="text-[17px] font-semibold text-zinc-200">No characters found</p>
+                <p className="text-[13.5px] text-zinc-500">Try another anime title or character name</p>
               </div>
             ) : (
-              <div className="space-y-6 sm:space-y-8 mt-1">
+              <div className="space-y-10 sm:space-y-12">
                 {Object.entries(groupedAvatars).map(([category, avatars]) => (
                   <div key={category}>
-                    <div className="text-xs font-bold text-zinc-400 uppercase tracking-widest mb-3 pl-1 flex items-center gap-2.5">
-                      <span>{category === 'Funny Picks' ? '😄 Funny Picks' : category}</span>
-                      <span className="text-[9px] font-semibold text-purple-300/80 bg-purple-500/15 border border-purple-500/25 px-2 py-0.5 rounded-full">
+                    <div className="flex items-center gap-2.5 mb-5 pl-0.5">
+                      <span className="text-[17px] font-semibold text-zinc-100 tracking-tight">
+                        {category === 'Funny Picks' ? 'Funny Picks' : category === 'from dev' ? 'Curated' : category}
+                      </span>
+                      <span className="text-[12px] font-medium text-zinc-400 bg-white/[0.07] px-2.5 py-0.5 rounded-full">
                         {avatars.length}
                       </span>
-                      <div className="h-px bg-gradient-to-r from-white/10 to-transparent flex-1" />
                     </div>
-                    <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-9 2xl:grid-cols-10 gap-2.5 sm:gap-3">
+                    <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-x-4 gap-y-6 sm:gap-x-5 sm:gap-y-7">
                       {avatars.map((avatar) => (
                         <AvatarCard
                           key={avatar.id}
@@ -893,11 +920,11 @@ export default function AvatarSelectorModal({
             )}
           </div>
 
-          {/* ── Footer note for travellers ── */}
+          {/* ── Footer note for guests ── */}
           {isGuest && (
-            <div className="px-5 py-3 border-t border-white/5 shrink-0 bg-white/[0.01]">
-              <p className="text-[10px] text-zinc-500 text-center">
-                Create an account to unlock <span className="text-purple-400 font-bold">{ANIME_AVATARS.length}+</span> character avatars
+            <div className="px-6 py-3.5 shrink-0 text-center" style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}>
+              <p className="text-[13px] font-medium text-zinc-400">
+                Sign in to unlock <span className="text-teal-300 font-semibold">{ANIME_AVATARS.length}+</span> character avatars
               </p>
             </div>
           )}

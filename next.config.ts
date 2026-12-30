@@ -8,6 +8,8 @@ const withBundleAnalyzer = createBundleAnalyzer({
 const nextConfig: NextConfig = {
   output: process.env.STANDALONE === "true" ? "standalone" : undefined,
   reactStrictMode: false,
+  productionBrowserSourceMaps: false,
+  poweredByHeader: false,
   typescript: {
     // Keep ignoring pre-existing build-time type issues when bundling
     ignoreBuildErrors: true,
@@ -15,6 +17,7 @@ const nextConfig: NextConfig = {
   experimental: {
     cpus: 4,
     workerThreads: false,
+    optimizePackageImports: ["lucide-react", "framer-motion", "date-fns"],
   },
   turbopack: {
     resolveAlias: {
@@ -24,6 +27,8 @@ const nextConfig: NextConfig = {
     },
   },
   images: {
+    formats: ["image/avif", "image/webp"],
+    minimumCacheTTL: 86400,
     remotePatterns: [
       {
         protocol: "https",
@@ -44,8 +49,38 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
+        source: "/watch/:id",
+        destination: "/play/:id",
+        permanent: true,
+      },
+      {
+        source: "/donghua-watch/:id",
+        destination: "/play/:id?source=donghua&audio=cn",
+        permanent: true,
+      },
+      {
         source: "/hindi-watch/:id",
-        destination: "/watch/:id?audio=hi",
+        destination: "/play/:id?audio=hi",
+        permanent: true,
+      },
+      {
+        source: "/drama-watch/:id",
+        destination: "/stream/:id",
+        permanent: true,
+      },
+      {
+        source: "/movies-watch/:id",
+        destination: "/stream/:id?type=movie",
+        permanent: true,
+      },
+      {
+        source: "/kagemi",
+        destination: "/kageplay",
+        permanent: true,
+      },
+      {
+        source: "/experiments/portal",
+        destination: "/kageplay",
         permanent: true,
       },
     ];

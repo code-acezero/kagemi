@@ -31,16 +31,19 @@ import { formatDistanceToNow } from 'date-fns';
 import ImageLightbox from './ImageLightbox';
 
 import ClanSystem from './Clans/ClanSystem';
-import ShadowComments from '@/components/Comments/ShadowComments';
+import ShadowComments from '@/components/Comments/NholmCommentEngine';
 import { UserTitleBadge } from '@/components/ui/UserTitleBadge';
 import Link from 'next/link';
 import Footer from '@/components/Anime/Footer';
-import InstagramPostCard from './InstagramPostCard';
-import InstagramPostComposer from './InstagramPostComposer';
-import InstagramCommentsModal from './InstagramCommentsModal';
+import NholmPostCard from './NholmPostCard';
+import NholmPostComposer from './NholmPostComposer';
+import NholmCommentsModal from './NholmCommentsModal';
 import { processMentionsAndNotify } from '@/lib/mentions';
 import MonetLineIcon from '@/components/UIx/MonetLineIcon';
-import { playGummyPop } from '@/lib/audioManager';
+import KagemiIcon from '@/components/UIx/KagemiIcons';
+import { rankSocialFeed } from '@/lib/socialAlgorithm';
+import { playGummyPop, playGummyTap } from '@/lib/audioManager';
+import { cn } from '@/lib/utils';
 
 // --- TYPES ---
 interface Comment {
@@ -144,35 +147,78 @@ export default function OtakuVerse({ user, onAuthRequired, highlightId, initialN
 
   const [isLoading, setIsLoading] = useState(true);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isLeftCollapsed, setIsLeftCollapsed] = useState(false);
   const [hasUnreadMessages, setHasUnreadMessages] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
-  const [isAlphaActive, setIsAlphaActive] = useState(false);
+  const feedColumnRef = useRef<HTMLDivElement>(null);
+  const [scrollTopLeft, setScrollTopLeft] = useState<number | null>(null);
+
+  useEffect(() => {
+    try {
+      const collapsed = localStorage.getItem('kagemi_social_sidebar_collapsed') === '1';
+      setIsLeftCollapsed(collapsed);
+      window.dispatchEvent(new CustomEvent('kagemi-social-sidebar-changed', { detail: { collapsed } }));
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    const el = feedColumnRef.current;
+    if (!el) return;
+
+    const updateAnchor = () => {
+      const rect = el.getBoundingClientRect();
+      // Pin the 36px arrow button tightly to the inner right edge of the posts feed column
+      setScrollTopLeft(Math.max(16, Math.min(window.innerWidth - 52, Math.round(rect.right - 40))));
+    };
+
+    updateAnchor();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateAnchor) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', updateAnchor);
+
+    // Also track the sidebar width transition parent so left/right shifts glide frame-by-frame
+    let rafId: number | null = null;
+    const start = performance.now();
+    const trackTransition = () => {
+      updateAnchor();
+      if (performance.now() - start < 440) {
+        rafId = requestAnimationFrame(trackTransition);
+      }
+    };
+    rafId = requestAnimationFrame(trackTransition);
+
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      window.removeEventListener('resize', updateAnchor);
+    };
+  }, [isLeftCollapsed, activeTab]);
+
+  const toggleLeftSidebar = () => {
+    playGummyTap();
+    setIsLeftCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('kagemi_social_sidebar_collapsed', next ? '1' : '0');
+        window.dispatchEvent(new CustomEvent('kagemi-social-sidebar-changed', { detail: { collapsed: next } }));
+      } catch {}
+      return next;
+    });
+  };
 
   useEffect(() => {
     const handleScroll = () => {
       const scrollY = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
       setShowScrollTop(scrollY > 150);
-      if (document.getElementById('alpha-widget-container')) {
-          setIsAlphaActive(true);
-      }
     };
-    const handleAlphaState = (e: any) => {
-      setIsAlphaActive(e.detail?.isOpen || false);
-    };
-    
+
     window.addEventListener('scroll', handleScroll, { passive: true });
     document.addEventListener('scroll', handleScroll, { passive: true });
-    window.addEventListener('alpha-state-changed', handleAlphaState);
-    
-    // Check initial state
-    if (document.getElementById('alpha-widget-container')) {
-      setIsAlphaActive(true);
-    }
-    
+    handleScroll();
+
     return () => {
       window.removeEventListener('scroll', handleScroll);
       document.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('alpha-state-changed', handleAlphaState);
     };
   }, []);
   
@@ -306,7 +352,12 @@ export default function OtakuVerse({ user, onAuthRequired, highlightId, initialN
         `)
         .order('created_at', { ascending: false });
 
-      if (activeTab === 'following' && user) {
+      if (activeTab === 'following') {
+        if (!user || followedUserIds.length === 0) {
+          setPosts([]);
+          setIsLoading(false);
+          return;
+        }
         query = query.in('user_id', followedUserIds);
       } 
 
@@ -341,12 +392,27 @@ export default function OtakuVerse({ user, onAuthRequired, highlightId, initialN
           isBookmarked = !!bmData;
         }
 
-        const { data: latestComment } = await supabase.from('social_comments')
-          .select('content, user:profiles(username)')
-          .eq('post_id', post.id)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
+        let previewComments: any[] = [];
+        try {
+          const { data: recentComments, error: rcErr } = await supabase
+            .from('social_comments')
+            .select('id, content, created_at, parent_id, user:profiles!social_comments_user_id_fkey_profiles(id, username, full_name, avatar_url, role, level, admin_title, title, frame_id, show_level, settings, updated_at)')
+            .eq('post_id', post.id)
+            .order('created_at', { ascending: false })
+            .limit(3);
+
+          if (!rcErr && recentComments) {
+            previewComments = recentComments;
+          } else {
+            const { data: fallbackComments } = await supabase
+              .from('social_comments')
+              .select('id, content, created_at, parent_id, user:profiles!social_comments_user_id_fkey_profiles(username, avatar_url, role, level, admin_title, title, frame_id, show_level, settings, updated_at)')
+              .eq('post_id', post.id)
+              .order('created_at', { ascending: false })
+              .limit(3);
+            previewComments = fallbackComments || [];
+          }
+        } catch {}
 
         // Compute Facebook-style Algorithmic Priority Tier:
         // Tier 3: Followed Users (highest priority multiplier)
@@ -362,23 +428,26 @@ export default function OtakuVerse({ user, onAuthRequired, highlightId, initialN
           comments_count: cCount,
           is_liked_by_user: isLiked,
           is_bookmarked: isBookmarked,
-          latest_comment: latestComment || null,
+          latest_comment: previewComments[0] || null,
+          preview_comments: previewComments,
           user: post.user || { username: 'Otaku Explorer', avatar_url: 'https://cdn.myanimelist.net/images/characters/9/310307.jpg' },
           priorityTier
         };
       }));
 
-      // --- FACEBOOK ALGORITHMIC FEED SORTING ---
-      // 1st Priority: Priority Tier (Followed Users -> Joined Clans -> General Feed)
-      // 2nd Priority: Latest Post Timestamp (created_at desc)
-      postsWithMetadata.sort((a: any, b: any) => {
-        if (a.priorityTier !== b.priorityTier) {
-          return b.priorityTier - a.priorityTier;
-        }
-        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      // --- SMART SOCIAL MEDIA RANKING ALGORITHM ---
+      // Combines engagement weight, log dampening, time-decay gravity,
+      // relationship affinity (followed users & joined clans), negative signals
+      // (hidden posts & muted authors), and author-diversity interleaving.
+      const rankedPosts = rankSocialFeed(postsWithMetadata, {
+        currentUserId: user?.id,
+        followedUserIds,
+        joinedClanIds,
+        mode: activeTab === 'following' ? 'following' : 'for_you',
+        applyFeedback: true,
       });
 
-      setPosts(postsWithMetadata);
+      setPosts(rankedPosts);
     } catch (err) {
       console.error('Fetch posts error:', err);
     } finally {
@@ -540,11 +609,21 @@ export default function OtakuVerse({ user, onAuthRequired, highlightId, initialN
   const fetchComments = async (postId: string) => {
     if (!supabase) return;
     try {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('social_comments')
-        .select(`*, user:profiles(username, avatar_url, role, level, admin_title, title, frame_id, show_level, settings, updated_at)`)
+        .select(`*, user:profiles!social_comments_user_id_fkey_profiles(id, username, full_name, avatar_url, role, level, admin_title, title, frame_id, show_level, settings, updated_at)`)
         .eq('post_id', postId)
         .order('created_at', { ascending: true });
+
+      if (error) {
+        const retry = await supabase
+          .from('social_comments')
+          .select(`*, user:profiles!social_comments_user_id_fkey_profiles(username, avatar_url, role, level, admin_title, title, frame_id, show_level, settings, updated_at)`)
+          .eq('post_id', postId)
+          .order('created_at', { ascending: true });
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) throw error;
 
@@ -696,350 +775,628 @@ export default function OtakuVerse({ user, onAuthRequired, highlightId, initialN
   });
 
   return (
-    <div className="w-full bg-[#050505] text-white flex justify-center selection:bg-primary-500 selection:text-white min-h-screen">
-      <div className="w-full flex justify-center lg:justify-between px-0 md:px-2">
+    <div
+      className="min-h-screen w-full bg-[#09090b] text-white"
+      style={{ fontFamily: 'var(--font-m3-display), var(--font-m3-body), ui-rounded, sans-serif' }}
+    >
+      <div className="flex w-full items-start justify-between gap-4 px-3 pb-16 pt-3 sm:px-5 lg:gap-8 lg:pt-4">
         
-        {/* LEFT SIDEBAR (Desktop) */}
-        <header className="hidden sm:flex w-20 lg:w-64 xl:w-72 flex-col justify-between h-[calc(100vh-160px)] sticky top-4 pt-0 px-2 lg:px-4 overflow-y-auto custom-scrollbar">
-           <div className="flex flex-col gap-1 w-full items-center lg:items-start">
-              <div className="flex items-center justify-center lg:justify-start w-12 h-12 lg:w-auto lg:p-3 rounded-full hover:bg-white/10 cursor-pointer transition-colors mb-2 text-primary-500">
-                 <Hash size={28} />
-                 <span className="hidden lg:block font-black text-xl ml-3 tracking-widest uppercase">OtakuVerse</span>
-              </div>
-              
-              <NavButton icon={<Home size={24} />} label="Feed" active={activeTab === 'feed'} onClick={() => setActiveTab('feed')} />
-              <NavButton icon={<Shield size={24} />} label="Clans" active={activeTab === 'clans'} onClick={() => setActiveTab('clans')} />
-              <NavButton icon={<Users size={24} />} label="Following" active={activeTab === 'following'} onClick={() => setActiveTab('following')} />
-              <div className="lg:hidden"><NavButton icon={<Newspaper size={24} />} label="News" active={activeTab === 'news'} onClick={() => setActiveTab('news')} /></div>
-              <NavButton icon={<MessageSquare size={24} />} label="Messages" onClick={() => window.location.href = '/messages'} badge={hasUnreadMessages} />
-              <NavButton icon={<Tv size={24} />} label="Watch Rooms" onClick={() => window.location.href = '/rooms'} />
-
-              <motion.button 
+        {/* LEFT RAIL — Smooth Right-to-Left Collapsible Nholm Navigation (tablet + desktop) */}
+        <aside
+          className={cn(
+            'sticky top-[76px] hidden h-[calc(100dvh-172px)] shrink-0 flex-col items-start justify-between overflow-x-hidden pb-2 transition-[width] duration-[380ms] ease-[cubic-bezier(0.32,0.72,0,1)] sm:flex',
+            isLeftCollapsed ? 'w-[44px]' : 'w-[216px] lg:w-60 xl:w-64'
+          )}
+        >
+          <div className="flex w-full flex-col items-start gap-1">
+            <div className="mb-3 flex h-9 w-full items-center justify-start overflow-hidden">
+              <button
                 type="button"
-                whileHover={{ scale: 1.02, transition: { type: "spring", stiffness: 450, damping: 15 } }}
-                whileTap={{ scale: 0.95, transition: { type: "spring", stiffness: 600, damping: 15 } }}
-                onClick={() => {
-                  playGummyPop(0.3);
-                  if (user) {
-                    document.getElementById('composer-input')?.focus();
-                  } else {
-                    onAuthRequired();
-                  }
-                }} 
-                className="mt-3 w-9 h-9 lg:w-full lg:h-8.5 rounded-full bg-primary-600 hover:bg-primary-500 text-white font-black text-xs tracking-wider uppercase transition-all shadow-sm shadow-primary-900/25 flex items-center justify-center gap-1.5 cursor-pointer select-none"
-                title="Create a new post"
+                onClick={toggleLeftSidebar}
+                aria-label={isLeftCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                title={isLeftCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                className="ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-white/60 transition-colors hover:bg-white/[0.11] hover:text-white cursor-pointer"
               >
-                 <Send size={13} className="hidden lg:inline shrink-0" />
-                 <span className="hidden lg:inline">Post</span>
-                 <Send size={15} className="lg:hidden" />
-              </motion.button>
-           </div>
-        </header>
+                <KagemiIcon name={isLeftCollapsed ? 'sidebar-open' : 'sidebar-close'} size={18} />
+              </button>
+              <span
+                className={cn(
+                  'inline-block overflow-hidden whitespace-nowrap pb-0.5 text-[20px] font-semibold leading-[1.2] tracking-tight text-white transition-[opacity,max-width,margin] duration-[320ms] ease-[cubic-bezier(0.32,0.72,0,1)] lg:text-[21px]',
+                  isLeftCollapsed ? 'ml-0 max-w-0 opacity-0 pointer-events-none' : 'ml-3 max-w-[180px] opacity-100'
+                )}
+              >
+                OtakuVerse
+              </span>
+            </div>
 
-        {/* MIDDLE COLUMN (Feed & Mobile Header) */}
-        <main className="flex-1 w-full min-h-screen border-x border-white/10 pb-4 relative">
-           
-           {/* Sticky Top Header (Mobile only) */}
-           <div className="sticky top-0 z-40 bg-[#050505]/95 backdrop-blur-xl border-b border-white/10 sm:hidden">
-              <div className="flex items-center justify-between p-3.5">
+            <NavButton iconName="home" label="Feed" active={activeTab === 'feed'} collapsed={isLeftCollapsed} onClick={() => setActiveTab('feed')} />
+            <NavButton iconName="shield" label="Clans" active={activeTab === 'clans'} collapsed={isLeftCollapsed} onClick={() => setActiveTab('clans')} />
+            <NavButton iconName="user" label="Following" active={activeTab === 'following'} collapsed={isLeftCollapsed} onClick={() => setActiveTab('following')} />
+            {/* News button moves into left rail whenever the right News rail is hidden (< lg) */}
+            <div className="w-full lg:hidden">
+              <NavButton iconName="globe" label="News" active={activeTab === 'news'} collapsed={isLeftCollapsed} onClick={() => setActiveTab('news')} />
+            </div>
+            <NavButton iconName="message" label="Messages" collapsed={isLeftCollapsed} onClick={() => { window.location.href = '/messages'; }} badge={hasUnreadMessages} />
+            <NavButton iconName="tv" label="Watch Rooms" collapsed={isLeftCollapsed} onClick={() => { window.location.href = '/rooms'; }} />
+
+            <button
+              type="button"
+              onClick={() => {
+                playGummyTap();
+                if (user) {
+                  setActiveTab('feed');
+                  setTimeout(() => document.getElementById('composer-input')?.focus(), 60);
+                } else {
+                  onAuthRequired();
+                }
+              }}
+              className={cn(
+                'exp-press mt-4 flex h-11 items-center justify-start rounded-full bg-[#f3e6cc] text-[14px] font-semibold text-[#161412] transition-[width,padding,transform] duration-[380ms] ease-[cubic-bezier(0.32,0.72,0,1)] hover:scale-[1.02] cursor-pointer overflow-hidden',
+                isLeftCollapsed ? 'w-11 pl-[13px] pr-0' : 'w-full pl-4 pr-5'
+              )}
+              title="Create a new post"
+            >
+              <KagemiIcon name="plus" size={18} strokeWidth={2.7} className="shrink-0" />
+              <span
+                className={cn(
+                  'inline-block whitespace-nowrap overflow-hidden transition-[opacity,max-width,margin] duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)]',
+                  isLeftCollapsed ? 'ml-0 max-w-0 opacity-0' : 'ml-2.5 max-w-[96px] opacity-100'
+                )}
+              >
+                New Post
+              </span>
+            </button>
+          </div>
+
+          {!user && (
+            <div
+              className={cn(
+                'w-full overflow-hidden rounded-[26px] bg-white/[0.035] transition-[opacity,max-height,padding] duration-[340ms] ease-[cubic-bezier(0.32,0.72,0,1)]',
+                isLeftCollapsed ? 'max-h-0 p-0 opacity-0 pointer-events-none' : 'max-h-[160px] p-4 opacity-100'
+              )}
+            >
+              <p className="text-[13.5px] font-medium leading-snug text-zinc-300">
+                Join the guild to post, reply, and follow creators.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  playGummyTap();
+                  onAuthRequired();
+                }}
+                className="exp-press mt-3 inline-flex h-9 w-full items-center justify-center rounded-full bg-white text-[13px] font-semibold text-[#09090b]"
+              >
+                Sign in
+              </button>
+            </div>
+          )}
+        </aside>
+
+        {/* CENTER STREAM — Borderless Editorial Community Feed */}
+        <main className="relative flex min-w-0 flex-1 flex-col gap-5">
+          {/* Mobile Header */}
+          <div className="sticky top-0 z-40 flex items-center justify-between rounded-[22px] bg-[#121216]/85 px-3 py-2.5 backdrop-blur-2xl sm:hidden">
+            <button
+              type="button"
+              onClick={() => {
+                playGummyTap();
+                setIsMobileMenuOpen(true);
+              }}
+              aria-label="Open OtakuVerse menu"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.07] text-zinc-200"
+            >
+              <KagemiIcon name="menu" size={18} />
+            </button>
+            <h1 className="text-[18px] font-semibold leading-[1.2] tracking-tight text-white">
+              OtakuVerse
+            </h1>
+            <Link
+              href="/messages"
+              aria-label="Messages"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.07] text-zinc-200"
+            >
+              <KagemiIcon name="message" size={17} />
+            </Link>
+          </div>
+
+          {/* Sleek Center Feed Toolbar (Mobile Tabs + Inline Search) */}
+          <div className={cn('mx-auto flex w-full max-w-[740px] flex-wrap items-center justify-between gap-3', activeTab === 'clans' && 'sm:hidden')}>
+            <div className="inline-flex items-center rounded-full bg-white/[0.045] p-1 sm:hidden">
+              {([
+                { id: 'feed', label: 'Feed' },
+                { id: 'clans', label: 'Clans' },
+                { id: 'following', label: 'Following' },
+                { id: 'news', label: 'News' },
+              ] as const).map((t) => (
                 <button
-                  onClick={() => setIsMobileMenuOpen(true)}
-                  className="p-2 text-zinc-300 hover:text-white rounded-full bg-white/5 border border-white/10"
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    playGummyTap();
+                    setActiveTab(t.id);
+                  }}
+                  className={cn(
+                    'rounded-full px-3.5 py-1.5 text-[12.5px] font-medium transition-colors',
+                    activeTab === t.id
+                      ? 'bg-white text-[#09090b] font-semibold'
+                      : 'text-zinc-400 hover:text-white'
+                  )}
                 >
-                  <Menu size={20} />
+                  {t.label}
                 </button>
-                <h2 className="text-base font-black font-lemon text-primary-500 tracking-widest uppercase">
-                  OtakuVerse
-                </h2>
-                <Link href="/messages" className="p-2 text-primary-400 rounded-full bg-primary-600/10 border border-primary-500/20">
-                  <MessageSquare size={18} />
-                </Link>
+              ))}
+            </div>
+
+            {activeTab !== 'clans' && (
+              <div className="relative w-full">
+                <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-zinc-400">
+                  <KagemiIcon name="search" size={16} />
+                </span>
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search posts, creators, or topics..."
+                  className="h-11 w-full rounded-full bg-white/[0.045] pl-11 pr-10 text-[14px] text-white placeholder:text-zinc-500 transition-colors focus:bg-white/[0.075] focus:outline-none"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-zinc-400 hover:bg-white/10 hover:text-white"
+                  >
+                    <KagemiIcon name="close" size={14} />
+                  </button>
+                )}
               </div>
-           </div>
+            )}
+          </div>
 
-           {/* Inline Instagram Composer (Only in feed tab) */}
-           {activeTab === 'feed' && (
-             <div className="p-2 sm:p-4">
-               <InstagramPostComposer
-                 user={user}
-                 profile={user ? profile : travellerProfile}
-                 onAuthRequired={onAuthRequired}
-                 onPostCreated={async ({ content, images, pollData }) => {
-                   const { error } = await supabase
-                     .from('social_posts')
-                     .insert({
-                       user_id: user!.id,
-                       content,
-                       images,
-                       tags: []
-                     });
-                   if (error) throw error;
-                   processMentionsAndNotify(supabase, content, user!.id, profile?.username || 'Agent', 'post');
-                   fetchPosts();
-                 }}
-               />
-             </div>
-           )}
+          {/* Centered Feed Column */}
+          <div ref={feedColumnRef} className="mx-auto w-full max-w-[740px] space-y-5">
+            {/* Inline Composer (Feed tab) */}
+            {activeTab === 'feed' && (
+              <NholmPostComposer
+                  user={user}
+                  profile={user ? profile : travellerProfile}
+                  onAuthRequired={onAuthRequired}
+                  onPostCreated={async ({ content, images, pollData }) => {
+                    const { error } = await supabase
+                      .from('social_posts')
+                      .insert({
+                        user_id: user!.id,
+                        content,
+                        images,
+                        tags: []
+                      });
+                    if (error) throw error;
+                    processMentionsAndNotify(supabase, content, user!.id, profile?.username || 'Agent', 'post');
+                    fetchPosts();
+                  }}
+                />
+            )}
 
-           {/* View Switching */}
-           {activeTab === 'clans' ? (
-                <div className="p-4"><ClanSystem onClanOpen={setIsInClan} /></div>
+            {/* View Switching */}
+            {activeTab === 'clans' ? (
+              <div className="pt-0"><ClanSystem onClanOpen={setIsInClan} /></div>
             ) : activeTab === 'news' ? (
-                <div className="p-4 space-y-4">
-                  <h3 className="text-xs font-black uppercase tracking-widest text-zinc-400 flex items-center gap-2 mb-4">
-                    <Newspaper size={16} className="text-primary-500" /> Anime Industry & Community News
-                  </h3>
-                  {isAniNewsLoading ? (
-                    <div className="text-center py-12 text-zinc-500 text-xs">Loading anime news...</div>
-                  ) : (
-                    aniListNews.map(thread => (
-                      <div key={thread.id} onClick={() => setActiveNewsItem(thread)} className="p-5 bg-[#0a0a0d] border border-white/10 rounded-3xl space-y-3 hover:border-primary-500/40 transition-all shadow-lg cursor-pointer">
-                        <div className="flex items-center gap-3">
-                          <img src={thread.user?.avatar?.large} alt="" className="w-8 h-8 rounded-full border border-white/10 object-cover" />
-                          <div>
-                            <span className="text-xs font-bold text-white">{thread.user?.name}</span>
-                            <span className="text-[10px] text-zinc-500 block">{new Date(thread.createdAt * 1000).toLocaleDateString()}</span>
+              <div className="space-y-4">
+                <h2 className="pb-0.5 text-[22px] font-semibold leading-[1.2] tracking-tight text-white">
+                  Industry News
+                </h2>
+                {isAniNewsLoading ? (
+                  <div className="space-y-4">
+                    {Array.from({ length: 5 }).map((_, i) => (
+                      <div key={i} className="space-y-2.5 rounded-[24px] bg-white/[0.03] p-5">
+                        <div className="exp-skeleton h-3.5 w-32 rounded-full" />
+                        <div className="exp-skeleton h-5 w-3/4 rounded-full" />
+                        <div className="exp-skeleton h-3.5 w-full rounded-full" />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {aniListNews.map(thread => (
+                      <article
+                        key={thread.id}
+                        onClick={() => {
+                          playGummyTap();
+                          setActiveNewsItem(thread);
+                          fetchNewsComments(thread.id);
+                        }}
+                        className="group cursor-pointer space-y-2.5 rounded-[24px] bg-white/[0.03] p-5 transition-colors hover:bg-white/[0.055]"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <img
+                            src={thread.user?.avatar?.large}
+                            alt=""
+                            className="h-7 w-7 rounded-full object-cover bg-white/[0.06]"
+                          />
+                          <div className="flex min-w-0 items-center gap-2 text-[12.5px]">
+                            <span className="truncate font-semibold text-zinc-200">{thread.user?.name}</span>
+                            <span className="text-zinc-500">
+                              {new Date(thread.createdAt * 1000).toLocaleDateString()}
+                            </span>
                           </div>
                         </div>
-                        <h4 className="text-sm font-bold text-primary-400">{thread.title}</h4>
-                        <p className="text-xs text-zinc-300 line-clamp-3 leading-relaxed">{thread.body?.replace(/<[^>]*>?/gm, '')}</p>
+                        <h3 className="text-[16px] font-semibold leading-snug text-white transition-colors group-hover:text-[#f3e6cc]">
+                          {thread.title}
+                        </h3>
+                        <p className="line-clamp-2 text-[13.5px] leading-relaxed text-zinc-400">
+                          {thread.body?.replace(/<[^>]*>?/gm, '')}
+                        </p>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : isLoading ? (
+              <div className="space-y-4">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="space-y-3 rounded-[28px] bg-white/[0.03] p-5">
+                    <div className="flex items-center gap-3">
+                      <div className="exp-skeleton h-10 w-10 rounded-full" />
+                      <div className="space-y-1.5">
+                        <div className="exp-skeleton h-3.5 w-28 rounded-full" />
+                        <div className="exp-skeleton h-3 w-16 rounded-full" />
                       </div>
-                    ))
+                    </div>
+                    <div className="exp-skeleton h-4 w-5/6 rounded-full" />
+                    <div className="exp-skeleton aspect-[16/10] w-full rounded-[22px]" />
+                  </div>
+                ))}
+              </div>
+            ) : filteredPosts.length === 0 ? (
+              <div className="flex min-h-[30vh] flex-col items-center justify-center gap-3 rounded-[28px] bg-white/[0.025] px-6 py-12 text-center">
+                <KagemiIcon
+                  name={activeTab === 'following' ? 'user' : 'message'}
+                  size={34}
+                  className="text-white/35"
+                />
+                <div className="space-y-1">
+                  <p className="text-[16px] font-semibold text-white/90">
+                    {searchQuery
+                      ? `No posts matched "${searchQuery}".`
+                      : activeTab === 'following'
+                        ? !user
+                          ? 'Sign in to see your Following feed'
+                          : 'Nothing from accounts you follow yet'
+                        : 'No posts published yet.'}
+                  </p>
+                  {!searchQuery && activeTab === 'following' && (
+                    <p className="mx-auto max-w-xs text-[13px] text-white/45">
+                      {!user
+                        ? 'Follow your favorite creators in OtakuVerse to build a personal feed.'
+                        : 'Discover active creators in the main Feed to fill this space.'}
+                    </p>
                   )}
                 </div>
-            ) : isLoading ? (
-                <div className="flex justify-center p-12"><Loader2 className="animate-spin text-primary-500 w-8 h-8" /></div>
-            ) : filteredPosts.length === 0 ? (
-                <div className="p-12 text-center text-zinc-500 text-xs font-bold">{searchQuery ? "No results found." : "No posts published yet."}</div>
+                {!searchQuery && activeTab === 'following' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!user) {
+                        window.dispatchEvent(new CustomEvent('shadow-open-auth', { detail: { view: 'SIGN_IN' } }));
+                      } else {
+                        setActiveTab('feed');
+                      }
+                    }}
+                    className="mt-1 h-9 rounded-full bg-white px-5 text-[12.5px] font-semibold text-[#09090b] transition-transform hover:bg-white/90 active:scale-95 cursor-pointer"
+                  >
+                    {!user ? 'Sign In' : 'Explore Feed'}
+                  </button>
+                )}
+              </div>
             ) : (
-                <div className="pb-[30vh] space-y-2 px-0 sm:px-3">
-                   {filteredPosts.map((post) => (
-                      <InstagramPostCard 
-                         key={post.id} 
-                         post={post} 
-                         highlightId={highlightId}
-                         onLike={() => handleLike(post)}
-                         onComment={() => { setActivePostForComments(post); fetchComments(post.id); }}
-
-                         onBookmark={() => handleBookmark(post)}
-                         onDelete={() => {
-                            supabase.from('social_posts').delete().eq('id', post.id).then(() => fetchPosts());
-                         }}
-                         onImageClick={(src: string) => setLightbox({ isOpen: true, src })}
-                         currentUserId={user?.id}
-                      />
-                   ))}
-                </div>
+              <div className="space-y-5 pb-[18vh]">
+                {filteredPosts.map((post) => (
+                  <NholmPostCard
+                    key={post.id}
+                    post={post}
+                    highlightId={highlightId}
+                    onLike={() => handleLike(post)}
+                    onComment={() => { setActivePostForComments(post); fetchComments(post.id); }}
+                    onQuickComment={async (text) => {
+                      if (!user) {
+                        onAuthRequired();
+                        return;
+                      }
+                      const { error } = await supabase.from('social_comments').insert({
+                        post_id: post.id,
+                        user_id: user.id,
+                        parent_id: null,
+                        content: text,
+                      });
+                      if (error) throw error;
+                      processMentionsAndNotify(supabase, text, user.id, profile?.username || 'Member', 'comment');
+                      fetchPosts(false);
+                    }}
+                    onBookmark={() => handleBookmark(post)}
+                    onDelete={() => {
+                      supabase.from('social_posts').delete().eq('id', post.id).then(() => fetchPosts());
+                    }}
+                    onImageClick={(src: string) => setLightbox({ isOpen: true, src })}
+                    currentUserId={user?.id}
+                  />
+                ))}
+              </div>
             )}
+          </div>
 
-            {/* Clean Monet Scroll To Top Arrow Button (No background container, sleek vector line art, jelly squish) */}
+          {/* Back-to-Top Bold Arrow — portaled above bottom nav & pinned to posts feed */}
+          {typeof window !== 'undefined' && createPortal(
             <AnimatePresence>
-              {showScrollTop && !isAlphaActive && !activeNewsItem && !activePostForComments && !lightbox.isOpen && (
+              {showScrollTop && activeTab !== 'news' && !activeNewsItem && !activePostForComments && !lightbox.isOpen && (
                 <motion.button
-                  initial={{ opacity: 0, scale: 0.5, y: 15 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.5, y: 15 }}
-                  whileHover={{ 
-                    scale: 1.25, 
-                    rotate: [-3, 3, 0],
-                    transition: { type: "spring", stiffness: 450, damping: 12 } 
-                  }}
-                  whileTap={{ 
-                    scale: 0.78, 
-                    scaleX: 1.25, 
-                    scaleY: 0.75,
-                    transition: { type: "spring", stiffness: 600, damping: 15 } 
-                  }}
+                  type="button"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 10 }}
+                  transition={{ duration: 0.2, ease: [0.32, 0.72, 0, 1] }}
                   onClick={() => {
-                    playGummyPop();
+                    playGummyTap();
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="fixed bottom-20 right-6 lg:right-[340px] xl:right-[420px] z-[9999] cursor-pointer flex items-center justify-center p-1.5 select-none focus:outline-none"
-                  title="Scroll to top of feed"
+                  aria-label="Scroll to top"
+                  title="Back to top"
+                  className="fixed bottom-[98px] z-[90] flex h-9 w-9 items-center justify-center bg-transparent p-0 text-white/90 drop-shadow-[0_2px_12px_rgba(0,0,0,0.95)] transition-[transform,color] duration-200 hover:-translate-y-0.5 hover:text-[#f3e6cc] active:scale-90 cursor-pointer sm:bottom-[104px]"
+                  style={scrollTopLeft !== null ? { left: `${scrollTopLeft}px` } : { right: '20px' }}
                 >
-                  <MonetLineIcon icon={ArrowUp} variant="violet" sizeClassName="w-7 h-7 md:w-8 md:h-8" strokeWidth={2.8} />
+                  <KagemiIcon name="chevron-up" size={28} strokeWidth={3.5} />
                 </motion.button>
               )}
-            </AnimatePresence>
+            </AnimatePresence>,
+            document.body
+          )}
         </main>
 
-        {/* RIGHT SIDEBAR — News or Clan Sidebar */}
+        {/* RIGHT RAIL — Redesigned Editorial Industry News or Clan Portal */}
         {activeTab === 'clans' && isInClan ? (
-          <aside id="clan-sidebar-portal" className="hidden lg:flex flex-col w-80 xl:w-[400px] h-[calc(100vh-5rem)] sticky top-20 shrink-0 border-l border-white/5">
-             {/* Portal Target for Clan Management */}
+          <aside id="clan-sidebar-portal" className="sticky top-[76px] hidden h-[calc(100vh-96px)] w-80 shrink-0 flex-col xl:w-[380px] lg:flex">
+            {/* Portal Target for Clan Management */}
           </aside>
         ) : (
-          <aside className="hidden lg:flex flex-col w-80 xl:w-96 h-[calc(100vh-5rem)] sticky top-20 pt-4 px-4 overflow-y-auto custom-scrollbar shrink-0">
-            <div className="pb-3 bg-[#050505] z-10">
-            <h3 className="text-[10px] font-black uppercase tracking-widest text-zinc-400 flex items-center gap-2">
-              <Newspaper size={14} className="text-primary-500" /> Anime Industry News
-            </h3>
-          </div>
-          <div className="space-y-3">
-            {isAniNewsLoading ? (
-              Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="p-4 bg-[#0a0a0d] border border-white/5 rounded-2xl space-y-2 animate-pulse">
-                  <div className="h-3 bg-white/5 rounded w-3/4" />
-                  <div className="h-2 bg-white/5 rounded w-full" />
-                  <div className="h-2 bg-white/5 rounded w-2/3" />
-                </div>
-              ))
-            ) : (
-              aniListNews.map(thread => (
-                <div key={thread.id} onClick={() => { setActiveNewsItem(thread); fetchNewsComments(thread.id); }} className="p-4 bg-[#0a0a0d] border border-white/5 rounded-2xl space-y-2 hover:border-primary-500/30 transition-all cursor-pointer group">
-                  <div className="flex items-center gap-2">
-                    <img src={thread.user?.avatar?.large} alt="" className="w-6 h-6 rounded-full border border-white/10 object-cover" />
-                    <div className="min-w-0">
-                      <span className="text-[10px] font-bold text-white truncate block">{thread.user?.name}</span>
-                      <span className="text-[9px] text-zinc-600">{new Date(thread.createdAt * 1000).toLocaleDateString()}</span>
-                    </div>
+          <aside
+            className="sticky top-[76px] hidden h-[calc(100vh-96px)] w-80 shrink-0 flex-col overflow-y-auto pr-1 lg:flex xl:w-[372px]"
+            style={{
+              scrollbarWidth: 'none',
+              maskImage: 'linear-gradient(to bottom, black 0px, black calc(100% - 32px), transparent 100%)',
+              WebkitMaskImage: 'linear-gradient(to bottom, black 0px, black calc(100% - 32px), transparent 100%)',
+            }}
+          >
+            <div className="mb-3.5 flex shrink-0 items-center justify-between px-1">
+              <h2 className="text-[19px] font-semibold leading-[1.2] tracking-tight text-white">
+                Industry News
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  playGummyTap();
+                  setActiveTab('news');
+                }}
+                className="rounded-full bg-white/[0.06] px-3 py-1 text-[12px] font-medium text-white/70 transition-colors hover:bg-white/[0.12] hover:text-[#f3e6cc] cursor-pointer"
+              >
+                All
+              </button>
+            </div>
+
+            <div className="space-y-2.5 pb-8">
+              {isAniNewsLoading ? (
+                Array.from({ length: 5 }).map((_, i) => (
+                  <div key={i} className="space-y-2.5 rounded-[22px] bg-white/[0.03] p-4">
+                    <div className="exp-skeleton h-3 w-28 rounded-full" />
+                    <div className="exp-skeleton h-4 w-5/6 rounded-full" />
+                    <div className="exp-skeleton h-3 w-full rounded-full" />
                   </div>
-                  <h4 className="text-xs font-bold text-primary-400 group-hover:text-primary-300 transition-colors line-clamp-2">{thread.title}</h4>
-                  <p className="text-[10px] text-zinc-400 line-clamp-2 leading-relaxed">{thread.body?.replace(/<[^>]*>?/gm, '')}</p>
-                </div>
-              ))
-            )}
-          </div>
+                ))
+              ) : (
+                aniListNews.slice(0, 8).map((thread, idx) => {
+                  const thumbMatch = thread.body?.match(/img\((https?:\/\/[^)]+)\)|<img[^>]+src="([^"]+)"/i);
+                  const thumbUrl = thumbMatch?.[1] || thumbMatch?.[2] || null;
+                  const cleanExcerpt = (thread.body || '')
+                    .replace(/<[^>]*>?/gm, '')
+                    .replace(/img\([^)]+\)/gi, '')
+                    .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+
+                  return (
+                    <article
+                      key={thread.id}
+                      onClick={() => {
+                        playGummyTap();
+                        setActiveNewsItem(thread);
+                        fetchNewsComments(thread.id);
+                      }}
+                      className={cn(
+                        'group cursor-pointer rounded-[22px] p-4 transition-all duration-200',
+                        idx === 0
+                          ? 'bg-white/[0.048] hover:bg-white/[0.075]'
+                          : 'bg-white/[0.025] hover:bg-white/[0.055]'
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex items-center gap-2 text-[11.5px]">
+                            <img
+                              src={thread.user?.avatar?.large}
+                              alt=""
+                              className="h-5 w-5 shrink-0 rounded-full bg-white/[0.06] object-cover"
+                            />
+                            <span className="truncate font-medium text-white/65">
+                              {thread.user?.name}
+                            </span>
+                            <span className="shrink-0 text-white/35">
+                              {formatDistanceToNow(new Date(thread.createdAt * 1000), { addSuffix: false })}
+                            </span>
+                          </div>
+                          <h3 className="line-clamp-2 text-[14px] font-semibold leading-[1.35] text-white/95 transition-colors group-hover:text-[#f3e6cc]">
+                            {thread.title}
+                          </h3>
+                          {cleanExcerpt && (
+                            <p className="line-clamp-2 text-[12px] leading-[1.5] text-white/45">
+                              {cleanExcerpt}
+                            </p>
+                          )}
+                        </div>
+                        {thumbUrl && (
+                          <img
+                            src={thumbUrl}
+                            alt=""
+                            loading="lazy"
+                            className="h-16 w-16 shrink-0 rounded-[14px] bg-black/40 object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                        )}
+                      </div>
+                    </article>
+                  );
+                })
+              )}
+            </div>
           </aside>
         )}
       </div>
 
-      {/* Mobile Left Drawer Navigation */}
+      {/* Mobile Left Drawer Navigation — Frosted Nholm Sheet */}
       {typeof window !== 'undefined' && isMobileMenuOpen && createPortal(
         <AnimatePresence>
-          <div className="fixed inset-0 z-[20000] flex bg-black/90 backdrop-blur-2xl">
-            {/* Backdrop click to close */}
-            <div className="absolute inset-0" onClick={() => setIsMobileMenuOpen(false)} />
+          <div className="fixed inset-0 z-[20000] flex">
+            <div
+              className="absolute inset-0 bg-black/55 backdrop-blur-md"
+              onClick={() => setIsMobileMenuOpen(false)}
+            />
 
             <motion.div
-              initial={{ x: '-100%', opacity: 0 }}
+              initial={{ x: '-100%', opacity: 0.9 }}
               animate={{ x: 0, opacity: 1 }}
-              exit={{ x: '-100%', opacity: 0 }}
-              transition={{ type: 'spring', damping: 25, stiffness: 280 }}
-              className="w-80 bg-[#0c0c12] border-r border-white/15 h-full p-5 sm:p-6 flex flex-col justify-between shadow-2xl relative z-10 rounded-r-[2.5rem] overflow-y-auto custom-scrollbar"
+              exit={{ x: '-100%', opacity: 0.9 }}
+              transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
+              className="relative z-10 flex h-full w-72 flex-col justify-between overflow-y-auto rounded-r-[32px] p-6"
+              style={{
+                backgroundColor: 'rgba(18, 18, 23, 0.9)',
+                backdropFilter: 'blur(32px) saturate(1.5)',
+                WebkitBackdropFilter: 'blur(32px) saturate(1.5)',
+                boxShadow: '24px 0 64px rgba(0, 0, 0, 0.7)',
+                fontFamily: 'var(--font-m3-display), var(--font-m3-body), ui-rounded, sans-serif',
+              }}
             >
               <div className="space-y-5">
-                {/* Header */}
-                <div className="flex items-center justify-between border-b border-white/10 pb-4">
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-2 bg-primary-600/20 border border-primary-500/30 rounded-xl text-primary-400">
-                      <Hash size={20} />
-                    </div>
-                    <div>
-                      <span className="font-black text-sm text-white uppercase tracking-widest block leading-tight">OtakuVerse</span>
-                    </div>
-                  </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[20px] font-semibold tracking-tight text-white">OtakuVerse</span>
                   <button
+                    type="button"
                     onClick={() => setIsMobileMenuOpen(false)}
-                    className="p-2 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white transition-colors"
+                    aria-label="Close menu"
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-zinc-300"
                   >
-                    <X size={18} />
+                    <KagemiIcon name="close" size={16} />
                   </button>
                 </div>
 
                 {!user && (
                   <button
+                    type="button"
                     onClick={() => { setIsMobileMenuOpen(false); onAuthRequired(); }}
-                    className="w-full py-2.5 bg-primary-600 hover:bg-primary-500 text-white rounded-2xl font-bold text-xs uppercase tracking-wider transition-all shadow-md mb-2"
+                    className="h-10 w-full rounded-full bg-white text-[13.5px] font-semibold text-[#09090b]"
                   >
-                    Sign In / Register
+                    Sign in
                   </button>
                 )}
 
-                {/* Overhauled Navigation List */}
-                <div className="space-y-1 pt-1">
+                <div className="space-y-1">
                   <button
-                    onClick={() => { setActiveTab('feed'); setIsMobileMenuOpen(false); }}
-                    className={`w-full flex items-center gap-3.5 p-3 rounded-2xl text-xs font-bold transition-all ${
-                      activeTab === 'feed'
-                        ? 'bg-primary-600/20 text-white border border-primary-500/40 shadow-sm'
-                        : 'text-zinc-300 hover:bg-white/5 hover:text-white'
-                    }`}
+                    type="button"
+                    onClick={() => { playGummyTap(); setActiveTab('feed'); setIsMobileMenuOpen(false); }}
+                    className={cn(
+                      'flex w-full items-center gap-3 rounded-full px-4 py-2.5 text-[14px] font-medium transition-colors',
+                      activeTab === 'feed' ? 'bg-white text-[#09090b] font-semibold' : 'text-zinc-300 hover:bg-white/[0.06]'
+                    )}
                   >
-                    <Home size={18} className={activeTab === 'feed' ? 'text-primary-400' : 'text-zinc-400'} />
-                    <span>Otaku Feed</span>
+                    <KagemiIcon name="home" size={18} active={activeTab === 'feed'} cutoutColor="#ffffff" />
+                    <span>Feed</span>
                   </button>
 
                   <button
-                    onClick={() => { setActiveTab('clans'); setIsMobileMenuOpen(false); }}
-                    className={`w-full flex items-center gap-3.5 p-3 rounded-2xl text-xs font-bold transition-all ${
-                      activeTab === 'clans'
-                        ? 'bg-primary-600/20 text-white border border-primary-500/40 shadow-sm'
-                        : 'text-zinc-300 hover:bg-white/5 hover:text-white'
-                    }`}
+                    type="button"
+                    onClick={() => { playGummyTap(); setActiveTab('clans'); setIsMobileMenuOpen(false); }}
+                    className={cn(
+                      'flex w-full items-center gap-3 rounded-full px-4 py-2.5 text-[14px] font-medium transition-colors',
+                      activeTab === 'clans' ? 'bg-white text-[#09090b] font-semibold' : 'text-zinc-300 hover:bg-white/[0.06]'
+                    )}
                   >
-                    <Shield size={18} className={activeTab === 'clans' ? 'text-primary-400' : 'text-zinc-400'} />
-                    <span>Guild Clans</span>
+                    <KagemiIcon name="shield" size={18} active={activeTab === 'clans'} cutoutColor="#ffffff" />
+                    <span>Clans</span>
                   </button>
 
                   <button
-                    onClick={() => { setActiveTab('news'); setIsMobileMenuOpen(false); }}
-                    className={`w-full flex items-center gap-3.5 p-3 rounded-2xl text-xs font-bold transition-all ${
-                      activeTab === 'news'
-                        ? 'bg-primary-600/20 text-white border border-primary-500/40 shadow-sm'
-                        : 'text-zinc-300 hover:bg-white/5 hover:text-white'
-                    }`}
+                    type="button"
+                    onClick={() => { playGummyTap(); setActiveTab('news'); setIsMobileMenuOpen(false); }}
+                    className={cn(
+                      'flex w-full items-center gap-3 rounded-full px-4 py-2.5 text-[14px] font-medium transition-colors',
+                      activeTab === 'news' ? 'bg-white text-[#09090b] font-semibold' : 'text-zinc-300 hover:bg-white/[0.06]'
+                    )}
                   >
-                    <Newspaper size={18} className={activeTab === 'news' ? 'text-primary-400' : 'text-zinc-400'} />
-                    <span>Industry News</span>
+                    <KagemiIcon name="globe" size={18} active={activeTab === 'news'} cutoutColor="#ffffff" />
+                    <span>News</span>
                   </button>
 
                   <Link
                     href="/messages"
                     onClick={() => setIsMobileMenuOpen(false)}
-                    className="w-full flex items-center justify-between p-3 rounded-2xl text-xs font-bold text-zinc-300 hover:bg-white/5 hover:text-white transition-all"
+                    className="flex w-full items-center justify-between rounded-full px-4 py-2.5 text-[14px] font-medium text-zinc-300 hover:bg-white/[0.06]"
                   >
-                    <div className="flex items-center gap-3.5">
-                      <MessageSquare size={18} className="text-zinc-400" />
-                      <span>Direct Messages</span>
-                    </div>
+                    <span className="flex items-center gap-3">
+                      <KagemiIcon name="message" size={18} />
+                      <span>Messages</span>
+                    </span>
                     {hasUnreadMessages && (
-                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-primary-600 text-white">New</span>
+                      <span className="rounded-full bg-[#f3e6cc] px-2 py-0.5 text-[11px] font-semibold text-[#161412]">New</span>
                     )}
                   </Link>
 
                   <Link
                     href="/rooms"
                     onClick={() => setIsMobileMenuOpen(false)}
-                    className="w-full flex items-center gap-3.5 p-3 rounded-2xl text-xs font-bold text-zinc-300 hover:bg-white/5 hover:text-white transition-all"
+                    className="flex w-full items-center gap-3 rounded-full px-4 py-2.5 text-[14px] font-medium text-zinc-300 hover:bg-white/[0.06]"
                   >
-                    <Tv size={18} className="text-zinc-400" />
+                    <KagemiIcon name="tv" size={18} />
                     <span>Watch Rooms</span>
                   </Link>
 
                   <Link
                     href="/settings"
                     onClick={() => setIsMobileMenuOpen(false)}
-                    className="w-full flex items-center gap-3.5 p-3 rounded-2xl text-xs font-bold text-zinc-300 hover:bg-white/5 hover:text-white transition-all"
+                    className="flex w-full items-center gap-3 rounded-full px-4 py-2.5 text-[14px] font-medium text-zinc-300 hover:bg-white/[0.06]"
                   >
-                    <Settings size={18} className="text-zinc-400" />
+                    <KagemiIcon name="settings" size={18} />
                     <span>Settings</span>
                   </Link>
                 </div>
               </div>
 
-              {/* Bottom Quick Action */}
-              <div className="pt-4 border-t border-white/10">
-                <Button
-                  onClick={() => {
-                    setIsMobileMenuOpen(false);
-                    if (user) document.getElementById('composer-input')?.focus();
-                    else onAuthRequired();
-                  }}
-                  className="w-full py-3 bg-primary-600 hover:bg-primary-500 text-white rounded-2xl font-black text-xs uppercase tracking-wider shadow-lg flex items-center justify-center gap-2"
-                >
-                  <SendHorizontal size={16} />
-                  <span>Create Post</span>
-                </Button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  if (user) {
+                    setActiveTab('feed');
+                    setTimeout(() => document.getElementById('composer-input')?.focus(), 60);
+                  } else onAuthRequired();
+                }}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#f3e6cc] text-[14px] font-semibold text-[#161412]"
+              >
+                <KagemiIcon name="plus" size={18} strokeWidth={2.7} />
+                <span>New Post</span>
+              </button>
             </motion.div>
           </div>
         </AnimatePresence>,
         document.body
       )}
 
-      {/* Instagram-Style Comments Modal & Drawer */}
-      <InstagramCommentsModal
+      {/* Nholm Comments Modal */}
+      <NholmCommentsModal
         post={activePostForComments}
         comments={comments}
         onClose={() => setActivePostForComments(null)}
@@ -1164,32 +1521,59 @@ export default function OtakuVerse({ user, onAuthRequired, highlightId, initialN
 
 // --- SUB COMPONENTS ---
 
-function NavButton({ icon, label, active, onClick, badge }: { icon: React.ReactNode, label: string, active?: boolean, onClick?: () => void, badge?: number | boolean }) {
-   return (
-      <motion.div 
-         whileHover={{ scale: 1.04, transition: { type: "spring", stiffness: 450, damping: 14 } }}
-         whileTap={{ scale: 0.94, scaleX: 1.05, scaleY: 0.92, transition: { type: "spring", stiffness: 600, damping: 15 } }}
-         onClick={onClick} 
-         className="flex items-center justify-center lg:justify-start gap-3.5 p-3 rounded-full hover:bg-white/10 cursor-pointer transition-colors w-12 h-12 lg:w-auto lg:h-auto lg:mx-0 group relative select-none"
+function NavButton({
+  iconName,
+  label,
+  active,
+  collapsed,
+  onClick,
+  badge,
+}: {
+  iconName: 'home' | 'shield' | 'user' | 'globe' | 'message' | 'tv';
+  label: string;
+  active?: boolean;
+  collapsed?: boolean;
+  onClick?: () => void;
+  badge?: number | boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        playGummyTap();
+        onClick?.();
+      }}
+      title={label}
+      className={cn(
+        'exp-press relative flex h-11 items-center justify-start rounded-full pl-[12px] overflow-hidden transition-[width,padding,background-color,color] duration-[380ms] ease-[cubic-bezier(0.32,0.72,0,1)] select-none cursor-pointer',
+        collapsed ? 'w-11 pr-0' : 'w-full pr-4',
+        active
+          ? 'bg-white text-[#09090b] font-semibold'
+          : 'text-zinc-300 hover:bg-white/[0.07] hover:text-white'
+      )}
+    >
+      <KagemiIcon
+        name={iconName}
+        size={20}
+        active={active}
+        cutoutColor={active ? '#ffffff' : '#09090b'}
+        className="shrink-0"
+      />
+      <span
+        className={cn(
+          'flex items-center justify-between overflow-hidden whitespace-nowrap text-left text-[14.5px] transition-[opacity,max-width,margin] duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)]',
+          collapsed ? 'ml-0 max-w-0 opacity-0 flex-none' : 'ml-3 max-w-[180px] opacity-100 flex-1'
+        )}
       >
-         <div className={`${active ? 'text-primary-500' : 'text-zinc-400 group-hover:text-white'}`}>
-            {icon}
-            {!!badge && (
-               <span className="absolute top-1 right-1 lg:hidden flex px-1 py-0.2 rounded-full text-[9px] font-bold bg-primary-600 text-white leading-none">
-                 New
-               </span>
-            )}
-         </div>
-         <span className={`hidden lg:flex items-center gap-2 text-sm uppercase tracking-wider ${active ? 'font-black text-white' : 'font-bold text-zinc-400 group-hover:text-white'}`}>
-            {label}
-            {!!badge && (
-               <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-primary-600 text-white leading-none">
-                 New
-               </span>
-            )}
-         </span>
-      </motion.div>
-   );
+        <span>{label}</span>
+        {!!badge && (
+          <span className="rounded-full bg-[#f3e6cc] px-2 py-0.5 text-[11px] font-semibold text-[#161412]">
+            New
+          </span>
+        )}
+      </span>
+    </button>
+  );
 }
 
 const PostItem = React.forwardRef<HTMLDivElement, any>(({ post, highlightId, onLike, onComment, onShare, onBookmark, onDelete, onImageClick, currentUserId }, ref) => {

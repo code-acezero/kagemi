@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { adManager, AdsConfig } from '@/lib/adManager';
-import { ExternalLink, Radio, X } from 'lucide-react';
+import KagemiIcon from '@/components/UIx/KagemiIcons';
+import { playGummyTap } from '@/lib/audioManager';
 
 interface AdsterraNativeBannerProps {
   location?: 'watch' | 'download' | 'otakuverse' | 'general';
@@ -10,9 +11,14 @@ interface AdsterraNativeBannerProps {
   className?: string;
 }
 
+/**
+ * Symmetrical, non-intrusive Nholm UI Sponsored Strip.
+ * - Sits cleanly in natural transition bands (e.g. above the footer).
+ * - Never blocks playback, never uses popups/interstitials, and stays dismissible per session.
+ * - Monet-adaptive accent CTA matches the active page's spotlight palette.
+ */
 export default function AdsterraNativeBanner({
   location = 'general',
-  format = 'native',
   className = '',
 }: AdsterraNativeBannerProps) {
   const [config, setConfig] = useState<AdsConfig>(adManager.getConfig());
@@ -31,14 +37,15 @@ export default function AdsterraNativeBanner({
   }, []);
 
   const bannerUnitId = config.nativeBannerUnitId || 'd0b85e11abfe70f8bf477f8ec122a128';
-  const bannerScriptUrl = config.nativeBannerScriptUrl || 'https://divinglibrary.com/d0b85e11abfe70f8bf477f8ec122a128/invoke.js';
+  const bannerScriptUrl =
+    config.nativeBannerScriptUrl ||
+    'https://divinglibrary.com/d0b85e11abfe70f8bf477f8ec122a128/invoke.js';
 
   useEffect(() => {
     if (!config.enabled || !config.nativeBannerEnabled || dismissed) return;
     if (adManager.isExempt()) return;
     if (typeof document === 'undefined') return;
 
-    // Check location specific toggle
     if (location === 'watch' && !config.showOnWatchPage) return;
     if (location === 'download' && !config.showOnDownloadPage) return;
     if (location === 'otakuverse' && !config.showOnOtakuVerse) return;
@@ -46,22 +53,19 @@ export default function AdsterraNativeBanner({
     const containerId = `container-${bannerUnitId}`;
     const targetElement = document.getElementById(containerId);
 
-    // Watch if Adsterra injects ad nodes (iframes or banners) into container
     let observer: MutationObserver | null = null;
     if (targetElement) {
-      if (targetElement.children.length > 0) {
-        setHasAdsterraFilled(true);
-      }
+      if (targetElement.children.length > 0) setHasAdsterraFilled(true);
       observer = new MutationObserver(() => {
-        if (targetElement.children.length > 0) {
-          setHasAdsterraFilled(true);
-        }
+        if (targetElement.children.length > 0) setHasAdsterraFilled(true);
       });
       observer.observe(targetElement, { childList: true, subtree: true });
     }
 
-    // Inject the Adsterra Native Banner script if not already present
-    if (!scriptInjectedRef.current && !document.querySelector(`script[src="${bannerScriptUrl}"]`)) {
+    if (
+      !scriptInjectedRef.current &&
+      !document.querySelector(`script[src="${bannerScriptUrl}"]`)
+    ) {
       try {
         const script = document.createElement('script');
         script.src = bannerScriptUrl;
@@ -89,76 +93,116 @@ export default function AdsterraNativeBanner({
   if (location === 'otakuverse' && !config.showOnOtakuVerse) return null;
 
   const handleSponsorClick = () => {
+    playGummyTap();
     adManager.triggerSmartlink('native_banner');
   };
 
   const containerId = `container-${bannerUnitId}`;
 
   return (
-    <div
-      className={`w-full my-3 px-4 py-3 rounded-2xl bg-white/[0.04] border border-white/10 hover:border-white/20 backdrop-blur-2xl transition-all duration-300 relative group overflow-hidden ${className}`}
+    <aside
+      aria-label="Sponsored partner"
+      className={`relative w-full overflow-hidden rounded-[28px] transition-colors duration-300 ${className}`}
+      style={{
+        backgroundColor: 'rgba(255, 255, 255, 0.032)',
+        fontFamily: 'var(--font-m3-display), var(--font-m3-body), ui-rounded, sans-serif',
+      }}
     >
-      {/* Liquid Glass Highlight & Shine Overlays */}
-      <div className="absolute top-0 inset-x-6 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent pointer-events-none" />
-      <div className="absolute inset-0 bg-gradient-to-b from-white/[0.04] via-transparent to-transparent pointer-events-none rounded-2xl" />
-
-      {/* Unified Single-Layer Header */}
-      <div className="relative z-10 w-full flex items-center justify-between text-[9px] font-mono tracking-widest text-zinc-500 uppercase mb-2">
-        <span className="flex items-center gap-2 text-zinc-400">
-          <span className="px-1.5 py-0.5 rounded bg-white/10 border border-white/15 text-primary-400 text-[9px] font-black tracking-wider">AD</span>
-          <span className="tracking-widest uppercase text-zinc-400 font-medium">Sponsored Transmission</span>
-        </span>
-        <div className="flex items-center gap-3">
+      {/* Live Adsterra native container (renders cleanly when filled) */}
+      {hasAdsterraFilled && (
+        <div className="flex items-center justify-between px-5 pt-3 sm:px-6">
+          <span className="text-[11.5px] font-medium tracking-tight text-zinc-500">
+            Sponsored
+          </span>
           <button
-            onClick={handleSponsorClick}
-            className="hover:text-primary-400 flex items-center gap-1 transition-colors text-[9px] text-zinc-400 font-medium tracking-wider"
-            title="Explore Sponsor"
-          >
-            <span>Visit Partner</span>
-            <ExternalLink size={10} />
-          </button>
-          <button
-            onClick={() => setDismissed(true)}
-            className="hover:text-white p-0.5 rounded transition-colors text-zinc-600 hover:text-zinc-300"
+            type="button"
+            onClick={() => {
+              playGummyTap();
+              setDismissed(true);
+            }}
+            aria-label="Hide ad"
             title="Hide for this session"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-white/[0.08] hover:text-zinc-200"
           >
-            <X size={12} />
+            <KagemiIcon name="close" size={14} strokeWidth={2.5} />
           </button>
         </div>
-      </div>
+      )}
 
-      {/* Adsterra Native Banner Container */}
       <div
         id={containerId}
         ref={containerRef}
-        className={`relative z-10 w-full flex items-center justify-center overflow-hidden ${hasAdsterraFilled ? 'min-h-[90px]' : 'empty:hidden'}`}
+        className={`relative z-10 flex w-full items-center justify-center overflow-hidden ${
+          hasAdsterraFilled ? 'min-h-[92px] px-5 pb-4 pt-2 sm:px-6' : 'empty:hidden'
+        }`}
       />
 
-      {/* Seamless Single-Layer Fallback (Displayed when Adsterra container is waiting/empty or blocked by adblock) */}
+      {/* Symmetrical single-row fallback / house sponsor card */}
       {!hasAdsterraFilled && (
         <div
           onClick={handleSponsorClick}
-          className="relative z-10 w-full pt-1 pb-0.5 flex flex-col sm:flex-row items-center justify-between gap-3 cursor-pointer select-none"
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') handleSponsorClick();
+          }}
+          className="group grid cursor-pointer grid-cols-1 items-center gap-4 px-5 py-4 select-none sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-5 sm:px-6 sm:py-4"
         >
-          <div className="flex items-center gap-3 w-full sm:w-auto">
-            <div className="w-8 h-8 rounded-lg bg-white/10 border border-white/15 flex items-center justify-center text-primary-400 shrink-0">
-              <Radio size={16} className="text-primary-500 group-hover:animate-pulse" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs sm:text-sm font-bold text-white group-hover:text-primary-300 transition-colors truncate">
-                Ultra HD Anime Stream Network &amp; Partner Releases
-              </p>
-              <p className="text-[10px] text-zinc-400 truncate">
-                Support Kagemi free servers &amp; explore sponsored anime content
-              </p>
-            </div>
+          {/* Left: Symmetrical circular icon mark */}
+          <div
+            className="hidden h-11 w-11 items-center justify-center rounded-full transition-colors sm:flex"
+            style={{
+              backgroundColor: 'rgba(255, 255, 255, 0.06)',
+              color: 'var(--kagemi-accent, #f3e6cc)',
+            }}
+          >
+            <KagemiIcon name="globe" size={20} />
           </div>
-          <span className="w-full sm:w-auto justify-center px-4 py-1.5 rounded-full bg-gradient-to-r from-primary-600 to-rose-600 hover:from-primary-500 hover:to-rose-500 text-white text-[10px] font-bold tracking-wider uppercase transition-all border border-white/20 shrink-0 flex items-center gap-1.5">
-            <span>Explore</span>
-            <ExternalLink size={10} />
-          </span>
+
+          {/* Center: Clean balanced two-line copy */}
+          <div className="min-w-0 text-center sm:text-left">
+            <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+              <p className="truncate text-[15px] font-semibold leading-snug text-white">
+                Support Kagemi&apos;s free streaming servers
+              </p>
+              <span className="inline-flex h-5 items-center rounded-full bg-white/[0.07] px-2 text-[10.5px] font-medium text-zinc-400">
+                Sponsored
+              </span>
+            </div>
+            <p className="mt-0.5 truncate text-[13px] font-normal text-zinc-400">
+              One quiet partner visit helps keep HD playback ad-free inside the player
+            </p>
+          </div>
+
+          {/* Right: Equal-height action pill + dismiss circle */}
+          <div className="flex items-center justify-center gap-2 sm:justify-end">
+            <span
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-5 text-[13.5px] font-semibold whitespace-nowrap transition-all duration-200 active:scale-95 group-hover:brightness-105"
+              style={{
+                backgroundColor: 'var(--kagemi-accent, #f3e6cc)',
+                color: 'var(--kagemi-accent-ink, #161412)',
+              }}
+            >
+              <span>Visit</span>
+              <KagemiIcon name="arrow-up-right" size={14} strokeWidth={2.5} />
+            </span>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                playGummyTap();
+                setDismissed(true);
+              }}
+              aria-label="Hide ad"
+              title="Hide for this session"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-zinc-400 transition-colors hover:bg-white/[0.1] hover:text-white active:scale-95"
+            >
+              <KagemiIcon name="close" size={15} strokeWidth={2.5} />
+            </button>
+          </div>
         </div>
       )}
-    </div>
+    </aside>
   );
 }

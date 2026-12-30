@@ -19,31 +19,31 @@ export interface ColorPalette {
 }
 
 export const COLOR_PALETTES: ColorPalette[] = [
-  // 1. SKY PURPLE VIOLET (Default)
+  // 1. PURE MONOCHROME (System Default — Subtle Monet on Media)
   {
     id: 'sky-purple-violet',
-    name: 'Material Purple Violet',
-    description: 'Celestial matte violet & ethereal lavender purple aura.',
-    category: 'Astral & Space',
+    name: 'Noir Crimson',
+    description: 'Crisp carbon blacks & stark white accented with deep crimson red.',
+    category: 'Classic & Monochrome',
     dark: {
-      layer0_bg: '#070512',
-      layer1_card: '#0f0b24',
-      layer2_elevated: '#1a133b',
-      layer3_border: '#2e2163',
-      layer4_accent: '#8b5cf6',
-      layer5_sky: '#a78bfa',
-      text: '#f8fafc',
-      textMuted: '#94a3b8',
+      layer0_bg: '#09090b',
+      layer1_card: '#121215',
+      layer2_elevated: '#1e1e22',
+      layer3_border: '#2c2c32',
+      layer4_accent: '#b91c1c',
+      layer5_sky: '#dc2626',
+      text: '#fafafa',
+      textMuted: '#a1a1aa',
     },
     light: {
-      layer0_bg: '#f8f7ff',
+      layer0_bg: '#fafafa',
       layer1_card: '#ffffff',
-      layer2_elevated: '#ede9fe',
-      layer3_border: '#ddd6fe',
-      layer4_accent: '#7c3aed',
-      layer5_sky: '#7c3aed',
-      text: '#0f172a',
-      textMuted: '#64748b',
+      layer2_elevated: '#f4f4f5',
+      layer3_border: '#e4e4e7',
+      layer4_accent: '#991b1b',
+      layer5_sky: '#b91c1c',
+      text: '#09090b',
+      textMuted: '#52525b',
     },
   },
 

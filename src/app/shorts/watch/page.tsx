@@ -1,7 +1,14 @@
 import React from 'react';
 import { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
-import { getShortDramaById } from '@/lib/shorts';
+import {
+  getShortDramaById,
+  CURATED_ENGLISH_DRAMAS,
+  CURATED_HINDI_DRAMAS,
+  isAiDrama,
+  SHORTS_FILTER_AI_KEY,
+} from '@/lib/shorts';
 import WatchClientLoader from './WatchClientLoader';
 
 interface WatchPageProps {
@@ -53,9 +60,49 @@ export default async function ShortsWatchPage({ searchParams }: WatchPageProps) 
     );
   }
 
+  const cookieStore = await cookies();
+  const filterAi = cookieStore.get(SHORTS_FILTER_AI_KEY)?.value === '1';
+
+  // Ensure Up Next suggestions rail always has rich, playable items with real artwork (respecting Filter AI Drama)
+  const existingRecs = (drama.recommendations || []).filter(
+    (r) =>
+      r &&
+      r.id !== drama.id &&
+      r.cover &&
+      !r.cover.includes('no-poster') &&
+      !r.id.startsWith('hep_') &&
+      !r.id.startsWith('narto_') &&
+      !r.id.startsWith('dm_') &&
+      (!filterAi || !isAiDrama(r))
+  );
+  if (existingRecs.length < 8) {
+    const seen = new Set<string>([drama.id, ...existingRecs.map((r) => r.id)]);
+    for (const c of [...CURATED_ENGLISH_DRAMAS, ...CURATED_HINDI_DRAMAS]) {
+      if (existingRecs.length >= 10) break;
+      if (seen.has(c.id)) continue;
+      if (filterAi && isAiDrama(c)) continue;
+      seen.add(c.id);
+      existingRecs.push({
+        id: c.id,
+        source: c.source,
+        sourceName: c.sourceName,
+        title: c.title,
+        cover: c.cover,
+        banner: c.banner,
+        description: c.description,
+        totalEpisodes: c.totalEpisodes,
+        language: c.language,
+        tags: c.tags,
+        status: c.status,
+        isUnlocked: c.isUnlocked,
+      });
+    }
+  }
+  const enrichedDrama = { ...drama, recommendations: existingRecs.slice(0, 10) };
+
   return (
-    <main className="w-full h-screen max-h-screen bg-black text-white relative overflow-hidden">
-      <WatchClientLoader drama={drama} initialEpisode={initialEp} />
+    <main className="w-full h-screen max-h-screen bg-[#09090b] text-white relative overflow-hidden">
+      <WatchClientLoader key={`${enrichedDrama.id}-${initialEp}`} drama={enrichedDrama} initialEpisode={initialEp} />
     </main>
   );
 }

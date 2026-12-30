@@ -1,8 +1,7 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
 
 export default function PageTransition({
   children,
@@ -10,36 +9,22 @@ export default function PageTransition({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const [isMobile, setIsMobile] = useState(false);
-
-  useEffect(() => {
-    // Detect mobile/tablet once on mount — avoids re-render on resize
-    const mq = window.matchMedia("(max-width: 1023px)");
-    setIsMobile(mq.matches);
-  }, []);
+  const prefersReduced = useReducedMotion();
 
   const isMaster = pathname?.startsWith('/master');
   const isLanding = pathname === '/';
   const isShortsWatch = pathname?.startsWith('/shorts/watch');
 
-  // Ultra-snappy instant transition: eliminates artificial lag and blackout delay
-  const variants = {
-    initial: { opacity: 0.85 },
-    animate: { opacity: 1 },
-    exit: { opacity: 1 },
-  };
-
+  // Ultra-snappy GPU-composited route glide (no heavy scale/drop delay)
   return (
     <motion.div
       key={pathname}
-      initial={variants.initial}
-      animate={variants.animate}
-      exit={variants.exit}
+      initial={prefersReduced ? false : { opacity: 0.92, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
       transition={{
-        duration: 0.08,
-        ease: "easeOut",
+        duration: prefersReduced ? 0 : 0.16,
+        ease: [0.22, 1, 0.36, 1],
       }}
-      style={{ willChange: 'opacity' }}
       className={`page-transition-wrapper min-h-screen w-full ${(isMaster || isLanding || isShortsWatch) ? '!p-0 !pt-0 !pb-0' : 'page-safe-area'}`}
     >
       {children}

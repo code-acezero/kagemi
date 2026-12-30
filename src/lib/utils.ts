@@ -159,10 +159,14 @@ export function getWatchRoute(animeId: string, episodeId?: string, type?: string
         return `/shorts/watch?id=${encodeURIComponent(animeId)}&ep=${encodeURIComponent(epNum)}`;
     }
     if (t === 'hindi' || t === 'hindi-anime') {
-        return `/watch/${routeId}${episodeId ? `?ep=${encodeURIComponent(episodeId)}&audio=hi` : '?audio=hi'}`;
+        return `/play/${routeId}${episodeId ? `?ep=${encodeURIComponent(episodeId)}&audio=hi` : '?audio=hi'}`;
     }
     if (t === 'donghua') {
-        return `/donghua-watch/${animeId}${epQuery}`;
+        const params = new URLSearchParams();
+        if (episodeId) params.set('ep', episodeId);
+        params.set('source', 'donghua');
+        params.set('audio', 'cn');
+        return `/play/${routeId}?${params.toString()}`;
     }
     if (t === 'drama' || t === 'cdrama' || t === 'kdrama') {
         return `/stream/${routeId}${epQuery}`;
@@ -170,7 +174,7 @@ export function getWatchRoute(animeId: string, episodeId?: string, type?: string
     if (t === 'movie' || t === 'movies') {
         return `/stream/${routeId}?type=movie`;
     }
-    return `/watch/${routeId}${epQuery}`;
+    return `/play/${routeId}${epQuery}`;
 }
 
 export function getStreamUrl(
@@ -310,11 +314,10 @@ export function getSafeImageUrl(url?: string | null): string {
     if (!trimmed) return '/images/placeholder-no-img.jpg';
     if (trimmed.startsWith('/api/proxy') || trimmed.startsWith('/images/')) return trimmed;
     
-    // Domains known to fail client-side router DNS resolution or have strict hotlink policies
+    // Only proxy domains that actually fail client-side DNS resolution or enforce hotlink blocks.
+    // AniList CDN (s4.anilist.co / anilistcdn) serves images directly & reliably with referrerPolicy="no-referrer".
     if (
-        trimmed.includes('s4.anilist.co') ||
-        trimmed.includes('anilistcdn') ||
-        trimmed.includes('cdn.anipixcdn.co') || 
+        trimmed.includes('cdn.anipixcdn.co') ||
         trimmed.includes('anipixcdn.co')
     ) {
         return `/api/proxy?url=${encodeURIComponent(trimmed)}`;

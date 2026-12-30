@@ -27,7 +27,7 @@ const HindiSection = memo(function HindiSection({ title, items }: { title: strin
           </h2>
         </div>
         <Link
-          href="/search/hindi"
+          href="/explore?realm=hindi"
           className="text-[10px] md:text-[11px] font-black uppercase tracking-wider text-zinc-300 md:text-zinc-400 hover:text-white px-3 py-1.5 rounded-full bg-white/5 border border-white/10 md:border-white/5 hover:border-orange-500/30 transition-all inline-flex items-center gap-1 whitespace-nowrap active:scale-95 shrink-0"
         >
           <span className="md:hidden">Explore</span>
@@ -139,7 +139,7 @@ export default function HindiHomeClient() {
               </span>
             </div>
             <Link
-              href="/search/hindi"
+              href="/explore?realm=hindi"
               className="text-xs font-bold text-orange-400 hover:text-orange-300 transition-colors flex items-center gap-1 group"
             >
               <span>Search Catalog</span>

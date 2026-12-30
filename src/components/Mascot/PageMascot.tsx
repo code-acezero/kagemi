@@ -112,6 +112,8 @@ export function playBoopSound(isDizzy = false) {
   }
 }
 
+export type PetFinish = 'noir' | 'carbon' | 'mint' | 'ivory' | 'original';
+
 export interface PageMascotProps {
   /** Path to the 3x3 head directions sprite sheet */
   directions: string;
@@ -122,8 +124,40 @@ export interface PageMascotProps {
   className?: string;
   label?: string;
   enableSound?: boolean;
+  /** Visual finish matching Kagemi's Pure Monochrome + Subtle Mint theme */
+  finish?: PetFinish;
+  /** Render a non-interactive preview span (safe inside button cards) */
+  staticPreview?: boolean;
   onBoop?: (info: { count: number; reaction: MascotReaction | null; isDizzy: boolean }) => void;
   style?: CSSProperties;
+}
+
+function getFinishFilter(finish?: PetFinish, reacting = false): string {
+  switch (finish) {
+    case 'noir':
+      // Preserves natural pet colors, gently softened for dark carbon UI + subtle mint aura
+      return reacting
+        ? 'saturate(0.92) contrast(1.08) brightness(1.04) drop-shadow(0 0 10px rgba(20, 184, 166, 0.72)) drop-shadow(0 0 3px rgba(94, 234, 212, 0.52))'
+        : 'saturate(0.78) contrast(1.06) brightness(0.98) drop-shadow(0 0 4px rgba(45, 212, 191, 0.34))';
+    case 'carbon':
+      // Calm cinema-muted palette (still colored, never flat B&W)
+      return reacting
+        ? 'saturate(0.72) contrast(1.08) brightness(1.02) drop-shadow(0 0 8px rgba(255, 255, 255, 0.32))'
+        : 'saturate(0.58) contrast(1.06) brightness(0.96)';
+    case 'mint':
+      // Colored sprite with cool mint-emerald harmony & glow
+      return reacting
+        ? 'saturate(0.95) contrast(1.06) brightness(1.05) drop-shadow(0 0 11px rgba(20, 184, 166, 0.75)) drop-shadow(0 0 4px rgba(153, 246, 228, 0.55))'
+        : 'saturate(0.82) contrast(1.04) brightness(1.0) drop-shadow(0 0 6px rgba(20, 184, 166, 0.45))';
+    case 'ivory':
+      // Soft bright pastel lift for light/frosted surfaces
+      return reacting
+        ? 'saturate(0.82) contrast(0.98) brightness(1.1) drop-shadow(0 0 8px rgba(255, 255, 255, 0.42))'
+        : 'saturate(0.72) contrast(0.98) brightness(1.06) drop-shadow(0 1px 4px rgba(255,255,255,0.2))';
+    case 'original':
+    default:
+      return reacting ? 'drop-shadow(0 0 8px rgba(255, 255, 255, 0.28))' : 'none';
+  }
 }
 
 export const PageMascot: React.FC<PageMascotProps> = ({
@@ -133,6 +167,8 @@ export const PageMascot: React.FC<PageMascotProps> = ({
   className,
   label = 'mascot',
   enableSound = true,
+  finish = 'original',
+  staticPreview = false,
   onBoop,
   style,
 }) => {
@@ -239,6 +275,32 @@ export const PageMascot: React.FC<PageMascotProps> = ({
     squashRef.current?.animate(SQUASH, { duration: SQUASH_MS, easing: 'linear' });
   }, [enableSound, onBoop]);
 
+  if (staticPreview) {
+    return (
+      <span
+        aria-hidden="true"
+        className={className}
+        style={{
+          position: 'relative',
+          display: 'inline-block',
+          flexShrink: 0,
+          width: size,
+          height: size,
+          filter: getFinishFilter(finish, false),
+          ...style,
+        }}
+      >
+        <span
+          style={{
+            ...layerStyle,
+            backgroundImage: `url(${directions})`,
+            ...cell(DIRECTIONS.indexOf('center')),
+          }}
+        />
+      </span>
+    );
+  }
+
   return (
     <button
       ref={buttonRef}
@@ -270,8 +332,23 @@ export const PageMascot: React.FC<PageMascotProps> = ({
           width: '100%',
           height: '100%',
           transformOrigin: '50% 85%',
+          filter: getFinishFilter(finish, !!reaction),
+          transition: 'filter 180ms ease',
         }}
       >
+        {/* Subtle radial mint ring burst on boop for Noir/Mint finishes */}
+        {reaction && (finish === 'noir' || finish === 'mint') && (
+          <span
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: -3,
+              borderRadius: '9999px',
+              background: 'radial-gradient(circle, rgba(20, 184, 166, 0.32) 0%, transparent 72%)',
+              pointerEvents: 'none',
+            }}
+          />
+        )}
         {/* Layer 1: Head Directions */}
         <span
           style={{

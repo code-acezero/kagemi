@@ -1,58 +1,66 @@
-"use client";
+'use client';
 
 import React, { useState, useEffect, useMemo, memo, useRef } from 'react';
+import Link from 'next/link';
 import RoleGuard from '@/components/Auth/RoleGuard';
 import { useSettings } from '@/hooks/useSettings';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
-import { ImageAPI } from '@/lib/api'; 
-import { SITE_CONFIG } from '@/lib/site-config'; 
-import Link from 'next/link';
-import { 
-  Shield, Activity, Search, AlertTriangle, 
-  Trash2, Megaphone, Lock, Unlock, 
-  Image as ImageIcon, Mic2, Play, Pause,
-  AlertCircle, MessageSquareWarning, BookOpen, 
-  Scroll, Sword, Feather, 
-  Bold, Italic, Type, UserCheck, LayoutDashboard,
-  Filter, ArrowDownCircle, Crown, Plus, Upload, Loader2, Menu, X, Layers,
-  ArrowLeft, PanelLeftClose, PanelLeftOpen
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Switch } from '@/components/ui/switch';
-import { Badge } from '@/components/ui/badge';
-import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
+import { ImageAPI } from '@/lib/api';
+import { SITE_CONFIG } from '@/lib/site-config';
+import KagemiIcon, { KagemiIconName } from '@/components/UIx/KagemiIcons';
 import ProfileAvatar from '@/components/User/ProfileAvatar';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from '@/components/ui/dialog';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from '@/components/ui/accordion';
 import RoleTitleManager from '@/components/Admin/RoleTitleManager';
 import GuildBoardsPanel from '@/components/Admin/GuildBoardsPanel';
 import AnalyticsSection from '@/components/Admin/AnalyticsSection';
 import { cn } from '@/lib/utils';
 
-// --- NOTIFICATION HELPER ---
-const notify = (title: string, message: string, type: 'success' | 'error' | 'system' = 'system') => {
-    if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('shadow-whisper', {
-            detail: { id: Date.now(), type, title, message }
-        }));
-    }
+const notify = (
+  title: string,
+  message: string,
+  type: 'success' | 'error' | 'system' = 'system'
+) => {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('shadow-whisper', {
+        detail: { id: Date.now(), type, title, message },
+      })
+    );
+  }
 };
 
-type Tab = 'GUILD_DESK' | 'ANALYTICS' | 'GUILD_INFO' | 'ADVENTURERS' | 'TITLES_HIERARCHY' | 'GUILD_BOARDS' | 'VOICES' | 'NOTICE';
+type Tab =
+  | 'GUILD_DESK'
+  | 'GUILD_INFO'
+  | 'ADVENTURERS'
+  | 'TITLES_HIERARCHY'
+  | 'GUILD_BOARDS'
+  | 'VOICES'
+  | 'NOTICE';
 
-const MANAGER_TABS = [
-  { id: 'GUILD_DESK', icon: LayoutDashboard, label: 'Desk & Analytics' },
-  { id: 'GUILD_INFO', icon: BookOpen, label: 'Info' },
-  { id: 'ADVENTURERS', icon: Sword, label: 'Adventurers' },
-  { id: 'TITLES_HIERARCHY', icon: Crown, label: 'Titles & Roles' },
-  { id: 'GUILD_BOARDS', icon: Layers, label: 'Guild Boards' },
-  { id: 'VOICES', icon: Mic2, label: 'Echoes' },
-  { id: 'NOTICE', icon: Feather, label: 'Notices' },
+const MANAGER_TABS: Array<{ id: Tab; icon: KagemiIconName; label: string }> = [
+  { id: 'GUILD_DESK', icon: 'grid', label: 'Overview' },
+  { id: 'GUILD_INFO', icon: 'manga', label: 'Site Info' },
+  { id: 'ADVENTURERS', icon: 'user', label: 'Members' },
+  { id: 'TITLES_HIERARCHY', icon: 'crown', label: 'Titles & Roles' },
+  { id: 'GUILD_BOARDS', icon: 'layers', label: 'Guild Boards' },
+  { id: 'VOICES', icon: 'mic', label: 'Voices' },
+  { id: 'NOTICE', icon: 'compose', label: 'Notices' },
 ];
 
 export default function GuildManagerDashboard() {
@@ -60,11 +68,11 @@ export default function GuildManagerDashboard() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const { user } = useAuth();
-  
+
   useEffect(() => {
     if (typeof window !== 'undefined') {
-        const saved = localStorage.getItem('guild_manager_tab');
-        if (saved) setActiveTab(saved === 'ANALYTICS' ? 'GUILD_DESK' : (saved as Tab));
+      const saved = localStorage.getItem('guild_manager_tab');
+      if (saved) setActiveTab(saved === 'ANALYTICS' ? 'GUILD_DESK' : (saved as Tab));
     }
   }, []);
 
@@ -75,165 +83,151 @@ export default function GuildManagerDashboard() {
 
   return (
     <RoleGuard allowedRoles={['admin', 'moderator']}>
-      <style dangerouslySetInnerHTML={{ __html: `
-        ::-webkit-scrollbar { display: none; }
-        * { -ms-overflow-style: none; scrollbar-width: none; outline: none !important; -webkit-tap-highlight-color: transparent; }
-        input:focus, textarea:focus, select:focus, button:focus { box-shadow: none !important; ring: 0 !important; border-color: rgba(220, 38, 38, 0.5) !important; }
-        .font-minomu { font-family: var(--font-minomu), sans-serif; }
-      ` }} />
-
-      <div className="h-screen bg-[#050505] text-white font-sans flex flex-col md:flex-row relative overflow-hidden">
-        
-        {/* Background Ambient Glow */}
-        <div className="fixed top-0 left-0 w-full h-96 bg-fuchsia-900/10 blur-[100px] pointer-events-none z-0" />
-
-        {/* ========================================================= */}
-        {/* --- DESKTOP COLLAPSIBLE LEFT SIDEBAR --- */}
-        {/* ========================================================= */}
-        <aside 
+      <div className="relative flex h-screen w-full flex-col overflow-hidden bg-[#09090b] text-white font-sans md:flex-row">
+        {/* Desktop Collapsible Sidebar */}
+        <aside
           className={cn(
-            "hidden md:flex flex-col justify-between h-screen sticky top-0 bg-[#09090d]/90 backdrop-blur-3xl border-r border-white/10 shadow-[10px_0_30px_rgba(0,0,0,0.8)] z-40 transition-all duration-300 shrink-0",
-            isCollapsed ? "w-20 p-3" : "w-64 p-5"
+            'sticky top-0 z-40 hidden h-screen shrink-0 flex-col justify-between bg-[#0e0e13]/95 backdrop-blur-2xl transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] md:flex',
+            isCollapsed ? 'w-[76px] p-3' : 'w-64 p-5'
           )}
         >
-          <div className="flex flex-col gap-6 overflow-hidden flex-1">
-            
-            {/* Sidebar Top: Logo & Collapse Button */}
-            <div className={cn("flex items-center justify-between pb-4 border-b border-white/10", isCollapsed && "justify-center")}>
+          <div className="flex flex-1 flex-col gap-6 overflow-hidden">
+            <div
+              className={cn(
+                'flex shrink-0 items-center justify-between pb-2',
+                isCollapsed && 'justify-center'
+              )}
+            >
               {!isCollapsed && (
-                <div className="flex items-center gap-3">
-                  <div className="p-2 bg-white/5 border border-white/15 rounded-xl shadow-md flex items-center justify-center">
-                    <Sword className="w-5 h-5 text-fuchsia-500" strokeWidth={2} />
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="font-minomu font-bold text-sm tracking-wider text-white leading-none">SHADOW</span>
-                    <span className="text-[9px] font-black tracking-widest text-fuchsia-400 uppercase">MANAGER PANEL</span>
+                <div className="flex items-center gap-2.5">
+                  <KagemiIcon name="shield" size={28} active className="text-[#f3e6cc]" />
+                  <div className="flex flex-col leading-none">
+                    <span className="text-[16px] font-semibold text-white">Kagemi</span>
+                    <span className="mt-0.5 text-[11px] font-medium text-white/45">
+                      Manager Console
+                    </span>
                   </div>
                 </div>
               )}
 
               <button
-                onClick={() => setIsCollapsed(!isCollapsed)}
-                className="p-2 rounded-xl bg-white/5 border border-white/10 text-zinc-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
-                title={isCollapsed ? "Expand Menu" : "Collapse Menu"}
+                type="button"
+                onClick={() => setIsCollapsed((v) => !v)}
+                aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-white/70 transition-colors hover:bg-white/[0.12] hover:text-white cursor-pointer"
               >
-                {isCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+                <KagemiIcon
+                  name={isCollapsed ? 'sidebar-open' : 'sidebar-close'}
+                  size={17}
+                />
               </button>
             </div>
 
-            {/* Sidebar Navigation Items */}
-            <div className="flex flex-col gap-1.5 overflow-y-auto scrollbar-hide flex-1">
+            <nav className="flex flex-1 flex-col gap-1 overflow-y-auto custom-scrollbar">
               {MANAGER_TABS.map((tab) => {
-                const Icon = tab.icon;
                 const isActive = activeTab === tab.id;
                 return (
                   <button
                     key={tab.id}
-                    onClick={() => switchTab(tab.id as Tab)}
-                    className={cn(
-                      "flex items-center gap-3 rounded-2xl text-xs font-bold transition-all text-left group relative",
-                      isCollapsed ? "p-3 justify-center" : "px-4 py-3 w-full",
-                      isActive
-                        ? "bg-gradient-to-r from-fuchsia-600 to-fuchsia-500 text-white shadow-lg shadow-fuchsia-600/30 border border-fuchsia-500/50"
-                        : "text-zinc-400 hover:bg-white/5 hover:text-white border border-transparent"
-                    )}
+                    type="button"
+                    onClick={() => switchTab(tab.id)}
                     title={isCollapsed ? tab.label : undefined}
-                  >
-                    <Icon size={18} className={cn("shrink-0", isActive ? "text-white" : "text-fuchsia-400 group-hover:text-white")} />
-                    {!isCollapsed && <span className="truncate">{tab.label}</span>}
-                    
-                    {/* Collapsed Tooltip */}
-                    {isCollapsed && (
-                      <div className="absolute left-full ml-3 px-3 py-1.5 bg-zinc-950 border border-white/15 rounded-xl text-[11px] font-bold text-white whitespace-nowrap shadow-xl opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity z-50">
-                        {tab.label}
-                      </div>
+                    className={cn(
+                      'flex items-center gap-3 rounded-full text-[14px] font-semibold transition-colors cursor-pointer',
+                      isCollapsed ? 'h-11 w-11 justify-center mx-auto' : 'h-11 w-full px-4',
+                      isActive
+                        ? 'bg-white text-[#09090b]'
+                        : 'text-white/62 hover:bg-white/[0.07] hover:text-white'
                     )}
+                  >
+                    <KagemiIcon name={tab.icon} size={18} active={isActive} />
+                    {!isCollapsed && <span className="truncate">{tab.label}</span>}
                   </button>
                 );
               })}
-            </div>
+            </nav>
           </div>
 
-          {/* Sidebar Bottom: BACK BUTTON */}
-          <div className="pt-4 border-t border-white/10 shrink-0">
+          <div className="shrink-0 pt-3">
             <Link
-              href="/"
+              href="/home"
               className={cn(
-                "flex items-center gap-3 rounded-2xl text-xs font-bold transition-all bg-white/5 hover:bg-fuchsia-600/20 border border-white/10 hover:border-fuchsia-500/50 text-zinc-300 hover:text-white shadow-lg group",
-                isCollapsed ? "p-3 justify-center" : "px-4 py-3 w-full"
+                'flex h-11 items-center gap-2.5 rounded-full bg-white/[0.06] text-[13.5px] font-semibold text-white/80 transition-colors hover:bg-white/[0.12] hover:text-white',
+                isCollapsed ? 'w-11 justify-center mx-auto' : 'w-full px-4'
               )}
-              title="Back to App"
             >
-              <ArrowLeft size={18} className="text-fuchsia-400 group-hover:-translate-x-1 transition-transform shrink-0" />
-              {!isCollapsed && <span>Back to App</span>}
+              <KagemiIcon name="chevron-left" size={16} />
+              {!isCollapsed && <span>Back to app</span>}
             </Link>
           </div>
         </aside>
 
-        {/* ========================================================= */}
-        {/* --- MOBILE HEADER & TOP NAV BAR --- */}
-        {/* ========================================================= */}
-        <div className="flex md:hidden flex-col w-full z-40 bg-[#09090d]/90 backdrop-blur-3xl border-b border-white/10 sticky top-0 px-4 py-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => setMobileMenuOpen(true)}
-                className="p-2 rounded-xl bg-white/5 border border-white/10 text-white active:scale-95 transition-all"
-              >
-                <Menu size={20} className="text-fuchsia-400" />
-              </button>
-              <span className="font-minomu font-bold text-sm text-white">GUILD MANAGER</span>
-            </div>
-
-            <Link
-              href="/"
-              className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-zinc-300 text-xs font-bold hover:bg-white/10"
+        {/* Mobile Header */}
+        <header className="sticky top-0 z-40 flex w-full items-center justify-between bg-[#0e0e13]/92 px-4 py-3 backdrop-blur-2xl md:hidden">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.06] text-white cursor-pointer"
             >
-              <ArrowLeft size={14} className="text-fuchsia-400" />
-              <span>Back</span>
-            </Link>
+              <KagemiIcon name="menu" size={19} />
+            </button>
+            <span className="text-[16px] font-semibold text-white">Manager</span>
           </div>
-        </div>
 
-        {/* Mobile Drawer Overlay */}
+          <Link
+            href="/home"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/[0.06] px-3.5 text-[13px] font-semibold text-white/85"
+          >
+            <KagemiIcon name="chevron-left" size={14} />
+            <span>Back</span>
+          </Link>
+        </header>
+
+        {/* Mobile Drawer */}
         {mobileMenuOpen && (
           <div className="fixed inset-0 z-[100] flex md:hidden">
-            <div 
-              className="fixed inset-0 bg-black/80 backdrop-blur-md animate-in fade-in duration-200" 
-              onClick={() => setMobileMenuOpen(false)} 
+            <div
+              className="fixed inset-0 bg-black/75 backdrop-blur-md"
+              onClick={() => setMobileMenuOpen(false)}
             />
-            <div className="relative w-72 max-w-[85vw] bg-[#09090d] border-r border-white/10 h-full p-6 flex flex-col justify-between shadow-2xl z-10 animate-in slide-in-from-left duration-300">
+            <div className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col justify-between bg-[#0e0e13] p-5 shadow-2xl">
               <div>
-                <div className="flex items-center justify-between pb-6 border-b border-white/10 mb-6">
+                <div className="mb-6 flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
-                    <Sword className="w-6 h-6 text-fuchsia-500" />
-                    <span className="font-minomu font-bold text-sm tracking-wider text-white">GUILD MANAGER</span>
+                    <KagemiIcon name="shield" size={26} active className="text-[#f3e6cc]" />
+                    <span className="text-[16px] font-semibold text-white">Manager</span>
                   </div>
-                  <button 
+                  <button
+                    type="button"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="p-1.5 rounded-full bg-white/5 border border-white/10 text-zinc-400 hover:text-white"
+                    aria-label="Close menu"
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-white/75"
                   >
-                    <X size={16} />
+                    <KagemiIcon name="close" size={16} />
                   </button>
                 </div>
-                
-                <div className="flex flex-col gap-1.5">
-                  {MANAGER_TABS.map(tab => {
-                    const Icon = tab.icon;
+
+                <div className="flex flex-col gap-1">
+                  {MANAGER_TABS.map((tab) => {
                     const isActive = activeTab === tab.id;
                     return (
                       <button
                         key={tab.id}
+                        type="button"
                         onClick={() => {
-                          switchTab(tab.id as Tab);
+                          switchTab(tab.id);
                           setMobileMenuOpen(false);
                         }}
                         className={cn(
-                          "flex items-center gap-3 px-4 py-3 rounded-2xl text-xs font-bold transition-all text-left w-full",
-                          isActive ? "bg-fuchsia-600 text-white shadow-lg shadow-fuchsia-600/30 border border-fuchsia-500/50" : "text-zinc-400 hover:bg-white/5 hover:text-white"
+                          'flex h-11 w-full items-center gap-3 rounded-full px-4 text-[14px] font-semibold transition-colors',
+                          isActive
+                            ? 'bg-white text-[#09090b]'
+                            : 'text-white/65 hover:bg-white/[0.07] hover:text-white'
                         )}
                       >
-                        <Icon size={16} className={isActive ? "text-white" : "text-fuchsia-400"} />
+                        <KagemiIcon name={tab.icon} size={17} active={isActive} />
                         <span>{tab.label}</span>
                       </button>
                     );
@@ -241,68 +235,47 @@ export default function GuildManagerDashboard() {
                 </div>
               </div>
 
-              {/* Mobile Drawer Bottom Back Button */}
-              <div className="pt-6 border-t border-white/10">
-                <Link
-                  href="/"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center justify-center gap-2.5 px-4 py-3 rounded-2xl bg-white/5 border border-white/10 text-zinc-300 hover:text-white text-xs font-bold w-full"
-                >
-                  <ArrowLeft size={16} className="text-fuchsia-400" />
-                  <span>Back to App</span>
-                </Link>
-              </div>
+              <Link
+                href="/home"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-white/[0.07] text-[13.5px] font-semibold text-white/85"
+              >
+                <KagemiIcon name="chevron-left" size={15} />
+                <span>Back to app</span>
+              </Link>
             </div>
           </div>
         )}
 
-        {/* ========================================================= */}
-        {/* --- RIGHT MAIN CONTENT AREA --- */}
-        {/* ========================================================= */}
-        <main className="flex-1 min-w-0 h-full md:h-screen overflow-y-auto p-4 md:p-8 relative z-10">
-          
-          {/* iOS Dynamic Header & Telemetry */}
-          <header className="relative bg-[#0d0d12]/70 border border-white/10 rounded-[32px] p-6 md:p-8 mb-8 backdrop-blur-3xl shadow-[0_25px_60px_rgba(0,0,0,0.8)] overflow-hidden">
-            <div className="absolute -top-24 -left-24 w-72 h-72 bg-fuchsia-600/20 rounded-full blur-[90px] pointer-events-none" />
-            <div className="absolute -bottom-24 -right-24 w-72 h-72 bg-primary-600/20 rounded-full blur-[90px] pointer-events-none" />
-
-            <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-              <div className="flex items-center gap-5">
-                <div className="relative p-3 bg-white/5 border border-white/15 rounded-2xl shadow-xl backdrop-blur-md group cursor-pointer hover:border-fuchsia-500/50 transition-colors">
-                  <div className="absolute inset-0 bg-gradient-to-tr from-fuchsia-600/30 to-primary-600/30 blur-xl opacity-50 group-hover:opacity-100 transition-opacity" />
-                  <div className="relative z-10 flex items-center justify-center w-12 h-12">
-                    <Shield className="w-10 h-10 text-fuchsia-500 absolute" strokeWidth={1.5} />
-                    <Sword className="w-6 h-6 text-white absolute mb-1 drop-shadow-lg" strokeWidth={2.5} />
-                  </div>
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="px-2.5 py-0.5 rounded-full bg-fuchsia-500/20 border border-fuchsia-500/30 text-[9px] font-black uppercase tracking-widest text-fuchsia-400 flex items-center gap-1.5 shadow-sm">
-                      <span className="w-1.5 h-1.5 bg-fuchsia-500 rounded-full animate-pulse"/> GUILD MANAGER CONTROL
-                    </span>
-                  </div>
-                  <h1 className="text-3xl md:text-4xl font-minomu tracking-wider text-white leading-none drop-shadow-md">
-                    {MANAGER_TABS.find(t => t.id === activeTab)?.label || 'GUILD MANAGER'}
-                  </h1>
-                </div>
-              </div>
-
-              {/* iOS System Telemetry Status Bar */}
-              <div className="flex items-center gap-6 bg-black/40 p-3 rounded-2xl border border-white/10 backdrop-blur-xl shadow-inner">
-                <div className="flex items-center gap-3">
-                  <Shield size={20} className="text-primary-500" />
-                  <span className="text-[9px] md:text-[10px] text-zinc-400 font-bold">ADMINS</span>
-                </div>
-                <div className="flex flex-col items-center gap-1.5 group cursor-pointer">
-                  <Sword size={20} className="text-fuchsia-500 scale-110" />
-                  <span className="text-[9px] md:text-[10px] text-white font-bold">MANAGER</span>
-                </div>
+        {/* Main Scroll Area */}
+        <main className="relative z-10 h-full min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 md:px-8 md:py-7">
+          {/* Header Lockup */}
+          <header className="mb-7 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <KagemiIcon
+                name={MANAGER_TABS.find((t) => t.id === activeTab)?.icon || 'shield'}
+                size={40}
+                active
+                className="shrink-0 text-white"
+              />
+              <div className="flex flex-col justify-center">
+                <h1 className="pb-0.5 text-[24px] sm:text-[30px] font-semibold leading-[1.08] tracking-tight text-white">
+                  {MANAGER_TABS.find((t) => t.id === activeTab)?.label || 'Manager'}
+                </h1>
+                <p className="mt-0.5 text-[12.5px] leading-none text-white/46">
+                  Moderation &amp; operations console
+                </p>
               </div>
             </div>
+
+            <span className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/[0.06] px-4 text-[12.5px] font-semibold text-[#f3e6cc]">
+              <KagemiIcon name="shield" size={14} active />
+              <span>Manager access</span>
+            </span>
           </header>
 
-          {/* Tab Panel Content */}
-          <div className="animate-in fade-in slide-in-from-bottom-4 duration-300 min-h-[500px]">
+          {/* Active Tab Content */}
+          <div className="min-h-[480px]">
             {activeTab === 'GUILD_DESK' && <OverviewTab changeTab={switchTab} />}
             {activeTab === 'GUILD_INFO' && <IdentityTab />}
             {activeTab === 'ADVENTURERS' && <RosterTab />}
@@ -312,79 +285,69 @@ export default function GuildManagerDashboard() {
             {activeTab === 'NOTICE' && <BroadcastTab />}
           </div>
 
-          {/* Footer */}
-          <footer className="w-full border-t border-white/5 bg-zinc-900/20 py-6 mt-12 rounded-3xl">
-            <div className="px-4 text-center space-y-2 w-full">
-              <div className="flex justify-center items-center gap-3 opacity-80 hover:opacity-100 transition-opacity">
-                <img src="/icon.svg" className="w-6 h-6 drop-shadow-lg" alt="Guild Seal"/>
-                <h4 className="font-minomu font-bold text-base text-white tracking-widest">KAGEMI</h4>
-              </div>
-              <p className="text-zinc-600 text-[10px] font-mono uppercase tracking-widest">
-                Guild-Manager Console • V2.5 • {user?.email}
-              </p>
-            </div>
+          <footer className="mt-12 py-6 text-center text-[12px] text-white/35">
+            Kagemi Manager Console · {user?.email || 'Authenticated'}
           </footer>
         </main>
-
       </div>
     </RoleGuard>
   );
 }
 
-// ==========================================
-//  TAB 1: GUILD DESK (Read Only Status)
-// ==========================================
 const OverviewTab = memo(({ changeTab }: { changeTab: (t: Tab) => void }) => {
   const { settings, isLoaded } = useSettings();
-  
-  // ✅ FIX: Cast settings to 'any' to bypass missing property definition in AppSettings type
-  const isLocked = isLoaded && String((settings as any)?.maintenanceMode) === 'true'; 
+  const isLocked = isLoaded && String((settings as any)?.maintenanceMode) === 'true';
 
   return (
-    <div className="space-y-8">
-      {/* 1. Analytics & Telemetry Overview */}
-      <AnalyticsSection accentColor="fuchsia" />
+    <div className="space-y-6">
+      <AnalyticsSection accentColor="red" />
 
-      {/* 2. Guild Status & Administration Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {/* ✅ VIOLET-GREEN OPEN STATE LOGIC */}
-        <div className={`col-span-1 p-8 rounded-[2rem] border relative overflow-hidden group transition-all duration-500 ${
-          isLocked 
-            ? 'bg-primary-950/20 border-primary-500/30 shadow-[0_0_30px_-10px_rgba(139, 92, 246, 0.2)]' 
-            : 'bg-gradient-to-br from-violet-900/20 via-black/20 to-emerald-900/20 border-emerald-500/30 shadow-[0_0_30px_-10px_rgba(16,185,129,0.2)]'
-        }`}>
-          <div className={`absolute inset-0 opacity-10 transition-opacity duration-500 ${isLocked ? 'bg-primary-600' : 'bg-gradient-to-r from-violet-600 to-emerald-600'}`} />
-          <div className="relative z-10">
-             <div className="flex justify-between items-start mb-6">
-               <div className={`p-3 rounded-2xl transition-colors ${isLocked ? 'bg-primary-500/20 text-primary-500' : 'bg-emerald-500/20 text-emerald-400'}`}>
-                 <Shield size={24} />
-               </div>
-               <Badge variant="outline" className={`backdrop-blur-md rounded-full px-3 ${isLocked ? 'border-primary-500 text-primary-400' : 'border-emerald-500 text-emerald-400 bg-emerald-500/10'}`}>
-                 {isLocked ? 'GATES CLOSED' : 'GATES OPEN'}
-               </Badge>
-             </div>
-             <h3 className={`text-2xl font-bold mb-2 ${isLocked ? 'text-white' : 'text-transparent bg-clip-text bg-gradient-to-r from-violet-200 to-emerald-200'}`}>Guild Status</h3>
-             <p className="text-zinc-400 text-sm mb-6 leading-relaxed">
-               {isLocked ? "Lockdown Protocol Active. Contact Grandmaster for access." : "The Guild Hall is open to all adventurers."}
-             </p>
-             {/* DISABLED BUTTON FOR MANAGERS */}
-             <Button disabled className={`w-full border rounded-full h-12 cursor-not-allowed ${
-               isLocked
-                 ? 'bg-white/5 border-white/10 text-zinc-500'
-                 : 'bg-emerald-900/10 border-emerald-500/10 text-emerald-500/50'
-             }`}>Protocol Controls: Restricted</Button>
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <div className="flex flex-col justify-between rounded-[30px] bg-white/[0.035] p-6 sm:p-7">
+          <div>
+            <div className="mb-5 flex items-center justify-between">
+              <KagemiIcon
+                name="shield"
+                size={34}
+                active
+                className={isLocked ? 'text-[#f87171]' : 'text-[#f3e6cc]'}
+              />
+              <span
+                className={cn(
+                  'rounded-full px-3 py-1 text-[12px] font-semibold',
+                  isLocked
+                    ? 'bg-[#b91c1c]/20 text-[#fca5a5]'
+                    : 'bg-[#f3e6cc]/15 text-[#f3e6cc]'
+                )}
+              >
+                {isLocked ? 'Maintenance' : 'Open'}
+              </span>
+            </div>
+            <h3 className="text-[22px] font-semibold text-white">Site status</h3>
+            <p className="mt-1.5 text-[13.5px] leading-relaxed text-white/48">
+              {isLocked
+                ? 'Lockdown mode is active. Contact admin for access changes.'
+                : 'Kagemi is live and accessible to all members.'}
+            </p>
+          </div>
+
+          <div className="mt-6 flex h-11 items-center justify-center rounded-full bg-white/[0.05] text-[13px] font-medium text-white/40">
+            Admin-only toggle
           </div>
         </div>
-        
-        <div className="col-span-1 md:col-span-2 bg-zinc-900/20 border border-white/5 rounded-[2rem] p-6 md:p-8">
-          <h3 className="text-lg font-bold mb-6 flex items-center gap-3 text-white"><Scroll size={20} className="text-fuchsia-500" /> Guild Administration</h3>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <CmdTile label="Adventurers" icon={Sword} onClick={() => changeTab('ADVENTURERS')} color="fuchsia" />
-            <CmdTile label="Echoes" icon={Mic2} onClick={() => changeTab('VOICES')} color="fuchsia" />
-            <CmdTile label="Notices" icon={Feather} onClick={() => changeTab('NOTICE')} color="fuchsia" />
-            <div className="flex flex-col items-center justify-center gap-3 p-6 rounded-[2rem] bg-black/20 border border-white/5 opacity-50 cursor-not-allowed">
-               <div className="p-3 rounded-2xl bg-white/5 text-zinc-500"><Lock size={24} /></div>
-               <span className="text-sm font-bold text-zinc-500">Grimoire (Locked)</span>
+
+        <div className="rounded-[30px] bg-white/[0.035] p-6 sm:p-7 md:col-span-1 lg:col-span-2">
+          <div className="mb-5 flex items-center gap-2.5">
+            <KagemiIcon name="layers" size={22} active className="text-white/80" />
+            <h3 className="text-[19px] font-semibold text-white">Quick actions</h3>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <CmdTile label="Members" icon="user" onClick={() => changeTab('ADVENTURERS')} />
+            <CmdTile label="Voices" icon="mic" onClick={() => changeTab('VOICES')} />
+            <CmdTile label="Notices" icon="compose" onClick={() => changeTab('NOTICE')} />
+            <div className="flex flex-col items-center justify-center gap-2.5 rounded-[24px] bg-white/[0.025] p-5 text-white/35">
+              <KagemiIcon name="lock" size={24} />
+              <span className="text-[13px] font-semibold">Locked</span>
             </div>
           </div>
         </div>
@@ -394,74 +357,86 @@ const OverviewTab = memo(({ changeTab }: { changeTab: (t: Tab) => void }) => {
 });
 OverviewTab.displayName = 'OverviewTab';
 
-// ==========================================
-//  TAB 2: GUILD INFO (Read Only + Shared Config)
-// ==========================================
 const IdentityTab = memo(() => {
   const { settings, isLoaded } = useSettings();
   const [formData, setFormData] = useState<any>({});
 
-  useEffect(() => { 
-    if (isLoaded) setFormData({ ...settings }); 
+  useEffect(() => {
+    if (isLoaded) setFormData({ ...settings });
   }, [settings, isLoaded]);
 
-  // ✅ FULL SEO DISPLAY (Read-Only for Managers)
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
-      <div className="xl:col-span-1 space-y-6">
-          <div className="bg-zinc-900/20 border border-white/5 p-6 rounded-[2rem] h-full">
-              <div className="flex items-center gap-3 mb-4 text-zinc-400"><BookOpen size={18} /><h3 className="font-bold text-sm uppercase">Active Metadata</h3></div>
-              
-              <div className="space-y-6 text-xs text-zinc-500 font-mono bg-black/20 p-4 rounded-2xl border border-white/5">
-                  <div className="space-y-2">
-                      <p className="text-zinc-400 font-bold border-b border-white/5 pb-1">Basic Metadata</p>
-                      <p><span className="text-zinc-600 block mb-1">Title:</span> {formData.seoTitle || SITE_CONFIG.title}</p>
-                      <p><span className="text-zinc-600 block mb-1">Desc:</span> {formData.seoDesc || SITE_CONFIG.description.substring(0, 100) + '...'}</p>
-                  </div>
+    <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+      <div className="rounded-[30px] bg-white/[0.035] p-6 space-y-5">
+        <div className="flex items-center gap-2.5">
+          <KagemiIcon name="manga" size={20} active className="text-white/75" />
+          <h3 className="text-[17px] font-semibold text-white">Active metadata</h3>
+        </div>
 
-                  {/* ✅ Navigation Schema (from Shared Config) */}
-                  <div className="space-y-2">
-                      <p className="text-zinc-400 font-bold border-b border-white/5 pb-1">Navigation Schema (JSON-LD)</p>
-                      <ul className="list-disc pl-4 space-y-1 opacity-70">
-                          {SITE_CONFIG.navigation.map((nav, i) => (
-                              <li key={i}><span className="text-zinc-400">{nav.name}</span> ({nav.url.replace('https://shadow-garden.site', '')})</li>
-                          ))}
-                      </ul>
-                  </div>
-
-                  {/* ✅ Locales (from Shared Config) */}
-                  <div className="space-y-2">
-                      <p className="text-zinc-400 font-bold border-b border-white/5 pb-1">Locale Alternates</p>
-                      <p className="opacity-70 leading-relaxed">{SITE_CONFIG.locales.join(', ')}</p>
-                  </div>
-
-                  <div className="pt-2">
-                      <p className="text-zinc-400 font-bold mb-2">Social Card</p>
-                      <div className="aspect-video bg-black rounded-lg border border-white/10 overflow-hidden relative">
-                          <img src={formData.seoImage || SITE_CONFIG.ogImage} className="w-full h-full object-cover opacity-80" alt="OG Preview"/>
-                      </div>
-                  </div>
-              </div>
+        <div className="space-y-4 text-[13px] text-white/60">
+          <div>
+            <p className="text-[12px] font-semibold text-white/40">Title</p>
+            <p className="mt-0.5 text-white/85">{formData.seoTitle || SITE_CONFIG.title}</p>
           </div>
+          <div>
+            <p className="text-[12px] font-semibold text-white/40">Description</p>
+            <p className="mt-0.5 leading-relaxed">
+              {formData.seoDesc || SITE_CONFIG.description.slice(0, 110) + '...'}
+            </p>
+          </div>
+          <div>
+            <p className="mb-1.5 text-[12px] font-semibold text-white/40">Locales</p>
+            <p className="leading-relaxed text-white/65">{SITE_CONFIG.locales.join(', ')}</p>
+          </div>
+          <div>
+            <p className="mb-2 text-[12px] font-semibold text-white/40">Social card</p>
+            <div className="aspect-video overflow-hidden rounded-[18px] bg-black">
+              <img
+                src={formData.seoImage || SITE_CONFIG.ogImage}
+                className="h-full w-full object-cover opacity-85"
+                alt="OG Preview"
+              />
+            </div>
+          </div>
+        </div>
       </div>
 
-      <div className="xl:col-span-2 space-y-8">
-        {/* READ ONLY SECTION */}
-        <div className="bg-zinc-900/20 border border-white/5 p-6 md:p-8 rounded-[2rem]">
-            <div className="flex items-center gap-3 mb-8 pb-4 border-b border-white/5"><Shield className="text-zinc-400" /><h3 className="text-xl font-bold text-white">Guild Identity (Read-Only)</h3></div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 opacity-60">
-                <InputGroup label="Guild Name" value={formData.siteName} disabled />
-                <InputGroup label="Logo Text" value={formData.logoText} disabled font="font-minomu" />
-                <InputGroup label="Emblem URL" value={formData.logoUrl} disabled className="md:col-span-2" />
-            </div>
+      <div className="space-y-5 xl:col-span-2">
+        <div className="rounded-[30px] bg-white/[0.035] p-6 sm:p-7">
+          <div className="mb-5 flex items-center gap-2.5">
+            <KagemiIcon name="shield" size={20} active className="text-white/75" />
+            <h3 className="text-[18px] font-semibold text-white">Site identity (read-only)</h3>
+          </div>
+          <div className="grid grid-cols-1 gap-4 opacity-65 md:grid-cols-2">
+            <InputGroup label="Site name" value={formData.siteName} disabled />
+            <InputGroup label="Logo text" value={formData.logoText} disabled />
+            <InputGroup
+              label="Emblem URL"
+              value={formData.logoUrl}
+              disabled
+              className="md:col-span-2"
+            />
+          </div>
         </div>
-        
-        <div className="bg-zinc-900/20 border border-white/5 p-6 md:p-8 rounded-[2rem]">
-            <div className="flex items-center gap-3 mb-8 pb-4 border-b border-white/5"><Search className="text-zinc-400" /><h3 className="text-xl font-bold text-white">Grimoire Config (Read-Only)</h3></div>
-            <div className="space-y-6 opacity-60">
-                <InputGroup label="Page Title Override" value={formData.seoTitle} disabled />
-                <div className="space-y-2"><label className="text-xs uppercase text-zinc-500 font-bold tracking-wider ml-1">Meta Description</label><Textarea value={formData.seoDesc} disabled className="bg-black/40 border-white/10 min-h-[100px] rounded-2xl cursor-not-allowed" /></div>
+
+        <div className="rounded-[30px] bg-white/[0.035] p-6 sm:p-7">
+          <div className="mb-5 flex items-center gap-2.5">
+            <KagemiIcon name="search" size={20} className="text-white/75" />
+            <h3 className="text-[18px] font-semibold text-white">SEO config (read-only)</h3>
+          </div>
+          <div className="space-y-4 opacity-65">
+            <InputGroup label="Page title override" value={formData.seoTitle} disabled />
+            <div className="space-y-1.5">
+              <label className="pl-1 text-[12.5px] font-medium text-white/55">
+                Meta description
+              </label>
+              <textarea
+                value={formData.seoDesc || ''}
+                disabled
+                className="min-h-[110px] w-full resize-none rounded-[20px] bg-white/[0.05] p-4 text-[14px] text-white outline-none cursor-not-allowed"
+              />
             </div>
+          </div>
         </div>
       </div>
     </div>
@@ -469,113 +444,256 @@ const IdentityTab = memo(() => {
 });
 IdentityTab.displayName = 'IdentityTab';
 
-// ==========================================
-//  TAB 3: ADVENTURERS (Manager Restricted)
-// ==========================================
 const RosterTab = memo(() => {
   const { user: currentUser } = useAuth();
   const [users, setUsers] = useState<any[]>([]);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'ALL'|'BANNED'>('ALL');
+  const [filter, setFilter] = useState<'ALL' | 'BANNED'>('ALL');
   const [page, setPage] = useState(1);
-  const ITEMS_PER_PAGE = 30;
-  
+  const ITEMS_PER_PAGE = 24;
+
   const [warnOpen, setWarnOpen] = useState(false);
   const [warnTarget, setWarnTarget] = useState<string | null>(null);
   const [warnMsg, setWarnMsg] = useState('');
 
   const fetchUsers = async () => {
-    let query = supabase.from('profiles').select('*').order('created_at', { ascending: false }).limit(500);
-    const { data } = await query;
+    const { data } = await supabase
+      .from('profiles')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(500);
     if (data) {
-        const sorted = data.sort((a: any, b: any) => {
-            if (a.id === currentUser?.id) return -1;
-            if (b.id === currentUser?.id) return 1;
-            const roleWeight = (r: string) => r === 'admin' ? 3 : r === 'moderator' ? 2 : 1;
-            return roleWeight(b.role) - roleWeight(a.role);
-        });
-        setUsers(sorted);
+      const sorted = data.sort((a: any, b: any) => {
+        if (a.id === currentUser?.id) return -1;
+        if (b.id === currentUser?.id) return 1;
+        const w = (r: string) => (r === 'admin' ? 3 : r === 'moderator' ? 2 : 1);
+        return w(b.role) - w(a.role);
+      });
+      setUsers(sorted);
     }
   };
-  
-  useEffect(() => { fetchUsers(); }, [currentUser]);
 
-  const handleBan = async (uid: string, banned: boolean) => { 
-      const { error } = await supabase.from('profiles').update({ is_banned: !banned }).eq('id', uid); 
-      if (error) notify("Error", "Action failed", 'error');
-      else { notify("Status Updated", banned ? "Reinstated" : "Banned", 'success'); fetchUsers(); }
+  useEffect(() => {
+    fetchUsers();
+  }, [currentUser]);
+
+  const handleBan = async (uid: string, banned: boolean) => {
+    const { error } = await supabase
+      .from('profiles')
+      .update({ is_banned: !banned })
+      .eq('id', uid);
+    if (error) notify('Error', 'Action failed', 'error');
+    else {
+      notify('Status updated', banned ? 'Member reinstated' : 'Member banned', 'success');
+      fetchUsers();
+    }
   };
-  
+
   const sendWarning = async () => {
-      if (!warnTarget || !warnMsg) return;
-      await supabase.from('notifications').insert({ user_id: warnTarget, type: 'GUILD_WARNING', content: warnMsg });
-      notify("Sent", "Warning dispatched via WhisperIsland", 'success');
-      setWarnOpen(false); setWarnMsg('');
+    if (!warnTarget || !warnMsg.trim()) return;
+    await supabase
+      .from('notifications')
+      .insert({ user_id: warnTarget, type: 'GUILD_WARNING', content: warnMsg.trim() });
+    notify('Sent', 'Warning dispatched', 'success');
+    setWarnOpen(false);
+    setWarnMsg('');
   };
 
-  const filteredUsers = useMemo(() => users.filter(u => {
-      const matchesSearch = u.username?.toLowerCase().includes(search.toLowerCase());
-      if (filter === 'ALL') return matchesSearch;
-      if (filter === 'BANNED') return matchesSearch && u.is_banned;
-      return matchesSearch;
-  }), [users, search, filter]);
+  const filteredUsers = useMemo(
+    () =>
+      users.filter((u) => {
+        const matchesSearch = u.username?.toLowerCase().includes(search.toLowerCase());
+        return filter === 'BANNED' ? matchesSearch && u.is_banned : matchesSearch;
+      }),
+    [users, search, filter]
+  );
 
-  const displayedUsers = filteredUsers.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE);
+  const displayedUsers = filteredUsers.slice(
+    (page - 1) * ITEMS_PER_PAGE,
+    page * ITEMS_PER_PAGE
+  );
   const totalPages = Math.ceil(filteredUsers.length / ITEMS_PER_PAGE);
 
   return (
-    <div className="space-y-6">
-       <div className="flex flex-col md:flex-row gap-4 justify-between items-center bg-zinc-900/20 p-4 rounded-2xl border border-white/5">
-          <div className="relative w-full md:w-96"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 w-4 h-4" /><Input placeholder="Find adventurer..." value={search} onChange={e => setSearch(e.target.value)} className="pl-11 bg-black/40 border-white/10 rounded-full h-12" /></div>
-          <div className="flex gap-2 p-1 bg-black/40 rounded-full border border-white/5">{(['ALL', 'BANNED'] as const).map(f => (<button key={f} onClick={() => { setFilter(f); setPage(1); }} className={`px-4 py-1.5 rounded-full text-[10px] font-bold transition-all ${filter === f ? 'bg-fuchsia-600 text-white' : 'text-zinc-500 hover:text-white'}`}>{f}</button>))}</div>
-       </div>
-       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {displayedUsers.map(user => {
-             const isMe = user.id === currentUser?.id;
-             const isAdmin = user.role === 'admin';
-             const isMod = user.role === 'moderator';
-             
-             // Manager Logic: Can only touch 'user' role
-             const canInteract = !isMe && !isAdmin && !isMod;
+    <div className="space-y-5">
+      <div className="flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center">
+        <div className="relative flex-1 sm:max-w-sm">
+          <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-white/40">
+            <KagemiIcon name="search" size={16} />
+          </span>
+          <input
+            placeholder="Find member..."
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            className="h-11 w-full rounded-full bg-white/[0.06] pl-11 pr-4 text-[14px] text-white placeholder-white/40 outline-none focus:bg-white/[0.11]"
+          />
+        </div>
 
-             return (
-             <div key={user.id} className={`bg-zinc-900/30 border p-4 rounded-2xl flex flex-col gap-4 group transition-all ${isMe ? 'border-fuchsia-500/50 bg-fuchsia-950/10' : isAdmin ? 'border-yellow-500/30' : isMod ? 'border-fuchsia-500/30' : 'border-white/5 hover:border-white/10'}`}>
-                <div className="flex items-start justify-between">
-                    <div className="flex items-center gap-4">
-                        <ProfileAvatar profile={user} className="w-12 h-12" />
-                        <div>
-                            <h4 className="font-bold text-white flex items-center gap-2">{user.username} {isMe && <Badge className="text-[8px] bg-fuchsia-600 h-4 px-1 rounded-sm">YOU</Badge>}</h4>
-                            <div className="flex items-center gap-2 mt-1"><Badge variant="secondary" className="text-[10px] bg-white/5 hover:bg-white/10 text-zinc-400 border-none rounded-full">{user.role.toUpperCase()}</Badge>{user.is_banned && <Badge variant="destructive" className="text-[10px] h-5 rounded-full">EXILED</Badge>}</div>
-                        </div>
-                    </div>
-                    <div className="flex gap-1">
-                        {canInteract && <>
-                            <Button size="icon" variant="ghost" className={`h-8 w-8 rounded-full ${user.is_banned ? 'text-green-500' : 'text-primary-500'}`} onClick={() => handleBan(user.id, user.is_banned)}>{user.is_banned ? <Unlock size={14} /> : <Lock size={14} />}</Button>
-                        </>}
-                        {(isAdmin || isMod) && !isMe && <Lock size={14} className="text-zinc-600 mt-2 mr-2" />}
-                    </div>
+        <div className="flex shrink-0 items-center gap-1 rounded-full bg-white/[0.05] p-1">
+          {(['ALL', 'BANNED'] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              onClick={() => {
+                setFilter(f);
+                setPage(1);
+              }}
+              className={cn(
+                'h-9 rounded-full px-4 text-[13px] font-semibold transition-colors cursor-pointer',
+                filter === f
+                  ? 'bg-white text-[#09090b]'
+                  : 'text-white/60 hover:text-white'
+              )}
+            >
+              {f === 'ALL' ? 'All' : 'Banned'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {displayedUsers.map((u) => {
+          const isMe = u.id === currentUser?.id;
+          const isStaff = u.role === 'admin' || u.role === 'moderator';
+          const canInteract = !isMe && !isStaff;
+
+          return (
+            <div
+              key={u.id}
+              className="flex flex-col gap-3.5 rounded-[26px] bg-white/[0.035] p-4 transition-colors hover:bg-white/[0.06]"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <ProfileAvatar profile={u} className="h-12 w-12 shrink-0" />
+                  <div className="min-w-0">
+                    <h4 className="truncate text-[15px] font-semibold text-white">
+                      {u.username}
+                      {isMe && (
+                        <span className="ml-2 text-[11.5px] font-semibold text-[#f3e6cc]">
+                          You
+                        </span>
+                      )}
+                    </h4>
+                    <p className="mt-0.5 text-[12px] capitalize text-white/45">
+                      {u.role}
+                      {u.is_banned ? ' · Banned' : ''}
+                    </p>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 pt-2 border-t border-white/5">
-                    {canInteract ? (
-                        <Button size="sm" variant="ghost" className="flex-1 text-[10px] h-8 text-zinc-400 hover:text-white rounded-full" onClick={() => { setWarnTarget(user.id); setWarnOpen(true); }}><MessageSquareWarning size={14} className="mr-2 text-yellow-500" /> Warn</Button>
-                    ) : (
-                        <span className="flex-1 text-[10px] text-zinc-600 text-center py-1">Protected Status</span>
+
+                {canInteract ? (
+                  <button
+                    type="button"
+                    onClick={() => handleBan(u.id, u.is_banned)}
+                    aria-label={u.is_banned ? 'Unban member' : 'Ban member'}
+                    className={cn(
+                      'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer',
+                      u.is_banned
+                        ? 'bg-[#f3e6cc]/15 text-[#f3e6cc] hover:bg-[#f3e6cc]/25'
+                        : 'bg-white/[0.06] text-white/65 hover:bg-[#b91c1c]/20 hover:text-[#fca5a5]'
                     )}
-                    <Dialog><DialogTrigger asChild><Button size="sm" variant="ghost" className="flex-1 text-[10px] h-8 text-zinc-400 hover:text-primary-400 rounded-full"><AlertCircle size={14} className="mr-2" /> Reports</Button></DialogTrigger><DialogContent className="bg-[#0a0a0a] border-white/10 text-white rounded-2xl"><DialogHeader><DialogTitle>Reports</DialogTitle></DialogHeader><p className="text-zinc-500 text-sm">No active reports.</p></DialogContent></Dialog>
-                </div>
-             </div>
-          )})}
-       </div>
-       {totalPages > 1 && (<div className="flex justify-center gap-2 mt-6">{Array.from({length: totalPages}, (_, i) => (<button key={i} onClick={() => setPage(i+1)} className={`w-8 h-8 rounded-full text-xs font-bold ${page === i+1 ? 'bg-fuchsia-600 text-white' : 'bg-white/10 text-zinc-400'}`}>{i+1}</button>))}</div>)}
-       <Dialog open={warnOpen} onOpenChange={setWarnOpen}><DialogContent className="bg-[#0a0a0a] border-white/10 text-white rounded-2xl"><DialogHeader><DialogTitle>Issue Warning</DialogTitle></DialogHeader><Input placeholder="Reason for warning..." value={warnMsg} onChange={e => setWarnMsg(e.target.value)} className="bg-black/40 border-white/10 rounded-xl"/><DialogFooter><Button onClick={sendWarning} className="bg-fuchsia-600 rounded-full">Transmit</Button></DialogFooter></DialogContent></Dialog>
+                  >
+                    <KagemiIcon name={u.is_banned ? 'check' : 'lock'} size={15} />
+                  </button>
+                ) : (
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center text-white/25">
+                    <KagemiIcon name="shield" size={16} />
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {canInteract ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWarnTarget(u.id);
+                      setWarnOpen(true);
+                    }}
+                    className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full bg-white/[0.06] text-[12.5px] font-semibold text-white/80 transition-colors hover:bg-white/[0.12] hover:text-white cursor-pointer"
+                  >
+                    <KagemiIcon name="alert" size={14} className="text-[#f3e6cc]" />
+                    <span>Warn</span>
+                  </button>
+                ) : (
+                  <span className="flex h-9 flex-1 items-center justify-center rounded-full bg-white/[0.03] text-[12px] text-white/35">
+                    Protected
+                  </span>
+                )}
+
+                <Dialog>
+                  <DialogTrigger asChild>
+                    <button
+                      type="button"
+                      className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full bg-white/[0.06] text-[12.5px] font-semibold text-white/80 transition-colors hover:bg-white/[0.12] hover:text-white cursor-pointer"
+                    >
+                      <KagemiIcon name="message" size={14} />
+                      <span>Reports</span>
+                    </button>
+                  </DialogTrigger>
+                  <DialogContent className="rounded-[28px] border-0 bg-[#141419] p-6 text-white font-sans">
+                    <DialogHeader>
+                      <DialogTitle className="text-[18px] font-semibold">Reports</DialogTitle>
+                    </DialogHeader>
+                    <p className="text-[14px] text-white/50">No active reports.</p>
+                  </DialogContent>
+                </Dialog>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {totalPages > 1 && (
+        <div className="flex flex-wrap justify-center gap-1.5 pt-2">
+          {Array.from({ length: totalPages }, (_, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => setPage(i + 1)}
+              className={cn(
+                'h-9 w-9 rounded-full text-[13px] font-semibold transition-colors cursor-pointer',
+                page === i + 1
+                  ? 'bg-white text-[#09090b]'
+                  : 'bg-white/[0.06] text-white/65 hover:bg-white/[0.12]'
+              )}
+            >
+              {i + 1}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <Dialog open={warnOpen} onOpenChange={setWarnOpen}>
+        <DialogContent className="rounded-[28px] border-0 bg-[#141419] p-6 text-white font-sans">
+          <DialogHeader>
+            <DialogTitle className="text-[18px] font-semibold">Issue warning</DialogTitle>
+          </DialogHeader>
+          <input
+            placeholder="Reason for warning..."
+            value={warnMsg}
+            onChange={(e) => setWarnMsg(e.target.value)}
+            className="h-11 w-full rounded-full bg-white/[0.07] px-4 text-[14px] text-white placeholder-white/40 outline-none focus:bg-white/[0.12]"
+          />
+          <DialogFooter>
+            <button
+              type="button"
+              onClick={sendWarning}
+              className="h-10 rounded-full bg-white px-6 text-[13.5px] font-semibold text-[#09090b] hover:bg-white/90 cursor-pointer"
+            >
+              Send warning
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 });
 RosterTab.displayName = 'RosterTab';
 
-// ==========================================
-//  TAB 4: VOICES (Read Only)
-// ==========================================
 const VoiceTab = memo(() => {
   const [voices, setVoices] = useState<any[]>([]);
   const [playing, setPlaying] = useState<string | null>(null);
@@ -584,158 +702,275 @@ const VoiceTab = memo(() => {
   const [customLang, setCustomLang] = useState('');
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  
-  const targets = ['welcome', 'register', 'greet-master', 'greet-adventurer', 'greet-traveler', 'bye-master', 'bye-adventurer'];
 
-  const fetchVoices = async () => { 
+  const targets = [
+    'welcome',
+    'register',
+    'greet-master',
+    'greet-adventurer',
+    'greet-traveler',
+    'bye-master',
+    'bye-adventurer',
+  ];
+
+  const fetchVoices = async () => {
+    try {
+      const { data } = await supabase
+        .from('voice_packs')
+        .select('*')
+        .order('created_at', { ascending: false });
+      let staticData = [];
       try {
-          const { data } = await supabase.from('voice_packs').select('*').order('created_at', { ascending: false }); 
-          let staticData = [];
-          try {
-              const res = await fetch('/api/system/voices');
-              if (res.ok) {
-                  const json = await res.json();
-                  staticData = json.staticVoices || [];
-              }
-          } catch(e) { 
-              console.warn("Scanner failed or unreachable", e); 
-          }
-          setVoices([...(data || []), ...staticData]);
-      } catch (err) {
-          console.error("fetchVoices error:", err);
-      }
+        const res = await fetch('/api/system/voices');
+        if (res.ok) {
+          const json = await res.json();
+          staticData = json.staticVoices || [];
+        }
+      } catch {}
+      setVoices([...(data || []), ...staticData]);
+    } catch {}
   };
-  
-  useEffect(() => { fetchVoices(); }, []);
+
+  useEffect(() => {
+    fetchVoices();
+  }, []);
 
   const toggleAudio = (url: string, id: string) => {
-      if (playing === id) { audioRef.current?.pause(); setPlaying(null); } 
-      else {
-          if (audioRef.current) audioRef.current.pause();
-          audioRef.current = new Audio(url);
-          audioRef.current.onended = () => setPlaying(null);
-          audioRef.current.play();
-          setPlaying(id);
-      }
+    if (playing === id) {
+      audioRef.current?.pause();
+      setPlaying(null);
+    } else {
+      if (audioRef.current) audioRef.current.pause();
+      audioRef.current = new Audio(url);
+      audioRef.current.onended = () => setPlaying(null);
+      audioRef.current.play();
+      setPlaying(id);
+    }
   };
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0]; 
-      if (!file || !newVoice.name) { notify("Error", "Name required", 'error'); return; }
-      setUploading(true);
-      const finalLang = customLang || newVoice.lang;
-      
-      try {
-          const path = `voices/${finalLang}/${newVoice.name}-${newVoice.type}.${file.name.split('.').pop()}`;
-          const { data, error } = await supabase.storage.from('voice-foundry').upload(path, file);
-          if (error) throw error;
-          
-          const { data: { publicUrl } } = supabase.storage.from('voice-foundry').getPublicUrl(path);
-          await supabase.from('voice_packs').insert({
-              name: newVoice.name,
-              character: newVoice.name,
-              language: finalLang,
-              event_trigger: newVoice.type.toUpperCase(),
-              file_url: publicUrl,
-              source: 'DB'
-          });
-          
-          notify("Success", "Echo Crystallized", 'success');
-          fetchVoices();
-      } catch(err: any) { notify("Error", err.message, 'error'); }
-      setUploading(false);
+    const file = e.target.files?.[0];
+    if (!file || !newVoice.name) {
+      notify('Error', 'Name required', 'error');
+      return;
+    }
+    setUploading(true);
+    const finalLang = customLang || newVoice.lang;
+
+    try {
+      const path = `voices/${finalLang}/${newVoice.name}-${newVoice.type}.${file.name.split('.').pop()}`;
+      const { error } = await supabase.storage.from('voice-foundry').upload(path, file);
+      if (error) throw error;
+
+      const {
+        data: { publicUrl },
+      } = supabase.storage.from('voice-foundry').getPublicUrl(path);
+      await supabase.from('voice_packs').insert({
+        name: newVoice.name,
+        character: newVoice.name,
+        language: finalLang,
+        event_trigger: newVoice.type.toUpperCase(),
+        file_url: publicUrl,
+        source: 'DB',
+      });
+
+      notify('Uploaded', 'Voice clip saved', 'success');
+      fetchVoices();
+    } catch (err: any) {
+      notify('Error', err.message, 'error');
+    }
+    setUploading(false);
   };
 
   const handleDelete = async (id: string) => {
-      await supabase.from('voice_packs').delete().eq('id', id);
-      notify("Success", "Echo Shattered", 'success');
-      fetchVoices();
+    await supabase.from('voice_packs').delete().eq('id', id);
+    notify('Removed', 'Voice clip deleted', 'success');
+    fetchVoices();
   };
 
-  const grouped = useMemo(() => voices.reduce((acc: any, v: any) => {
-      const lang = v.language || 'en';
-      if (!acc[lang]) acc[lang] = {};
-      const char = v.character || v.name; 
-      if (!acc[lang][char]) acc[lang][char] = [];
-      acc[lang][char].push(v);
-      return acc;
-  }, {}), [voices]);
+  const grouped = useMemo(
+    () =>
+      voices.reduce((acc: any, v: any) => {
+        const lang = v.language || 'en';
+        if (!acc[lang]) acc[lang] = {};
+        const char = v.character || v.name;
+        if (!acc[lang][char]) acc[lang][char] = [];
+        acc[lang][char].push(v);
+        return acc;
+      }, {}),
+    [voices]
+  );
+
+  const langs = Object.keys(grouped)
+    .concat(['en'])
+    .filter((v, i, a) => a.indexOf(v) === i);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-       <div className="lg:col-span-2 space-y-6">
-           <Tabs defaultValue="en" className="w-full">
-               <TabsList className="bg-zinc-900/50 p-1 rounded-full border border-white/5 mb-4 h-auto flex flex-wrap gap-1">
-                   {Object.keys(grouped).concat(['en']).filter((v,i,a)=>a.indexOf(v)===i).map(lang => (
-                       <TabsTrigger key={lang} value={lang} className="rounded-full px-4 py-2 data-[state=active]:bg-fuchsia-600 text-xs font-bold uppercase">{lang}</TabsTrigger>
-                   ))}
-               </TabsList>
-               {Object.entries(grouped).map(([lang, chars]: any) => (
-                   <TabsContent key={lang} value={lang} className="space-y-2">
-                       <Accordion type="single" collapsible>
-                           {Object.entries(chars).map(([charName, list]: any) => (
-                               <AccordionItem key={charName} value={charName} className="border border-white/5 rounded-2xl bg-zinc-900/20 px-4 mb-2">
-                                   <AccordionTrigger className="hover:no-underline py-4">
-                                       <div className="flex items-center gap-3">
-                                           <div className="p-2 bg-fuchsia-900/20 rounded-full text-fuchsia-500"><Mic2 size={16}/></div>
-                                           <span className="font-bold text-white capitalize">{charName}</span>
-                                           <Badge variant="outline" className="ml-2 text-[10px] rounded-full">{list.length} Echoes</Badge>
-                                       </div>
-                                   </AccordionTrigger>
-                                   <AccordionContent className="pb-4 pt-2 border-t border-white/5 space-y-2">
-                                           {(list as any[]).map(v => (
-                                               <div key={v.id} className="flex items-center justify-between p-3 bg-black/20 rounded-xl">
-                                                   <span className="text-xs text-zinc-400 font-mono uppercase flex items-center gap-2">{v.event_trigger || v.type} {v.source === 'FILE' && <Badge variant="secondary" className="text-[8px] h-4">FILE</Badge>}</span>
-                                                   <div className="flex gap-2">
-                                                       <Button size="icon" variant="ghost" onClick={() => toggleAudio(v.file_url || v.path, v.id)} className={`h-6 w-6 rounded-full ${playing === v.id ? 'text-fuchsia-500' : 'text-green-400'}`}>{playing === v.id ? <Pause size={10}/> : <Play size={10}/>}</Button>
-                                                       {v.source !== 'FILE' && <Button size="icon" variant="ghost" onClick={() => handleDelete(v.id)} className="h-6 w-6 text-fuchsia-400 rounded-full hover:bg-fuchsia-500/20"><Trash2 size={10}/></Button>}
-                                                   </div>
-                                               </div>
-                                           ))}
-                                   </AccordionContent>
-                               </AccordionItem>
-                           ))}
-                       </Accordion>
-                   </TabsContent>
-               ))}
-           </Tabs>
-       </div>
-       
-       {/* UPLOAD SECTION (Now available for Managers) */}
-       <div className="bg-zinc-900/30 border border-white/5 p-6 rounded-[2rem] h-fit">
-           <h3 className="font-bold text-white mb-6 flex items-center gap-2"><Plus size={18}/> Synthesize Echo</h3>
-           <div className="space-y-4">
-               <div className="space-y-2">
-                   <label className="text-xs uppercase text-zinc-500 font-bold tracking-wider ml-1">Language Folder</label>
-                   <Select onValueChange={(v)=>{if(v==='new')setCustomLang('');else{setNewVoice({...newVoice,lang:v});setCustomLang('');}}} defaultValue="en">
-                       <SelectTrigger className="bg-black/40 border-white/10 h-12 rounded-xl focus:border-fuchsia-500"><SelectValue placeholder="Lang"/></SelectTrigger>
-                       <SelectContent><SelectItem value="en">English</SelectItem><SelectItem value="jp">Japanese</SelectItem><SelectItem value="new">+ New Folder</SelectItem></SelectContent>
-                   </Select>
-                   {customLang!==''&&<Input placeholder="Folder (e.g. fr)" value={customLang} onChange={e=>setCustomLang(e.target.value)} className="bg-black/40 border-white/10 mt-2 rounded-xl focus:border-fuchsia-500"/>}
-               </div>
-               <InputGroup label="Pack Name" value={newVoice.name} onChange={(v:string)=>setNewVoice({...newVoice,name:v})} placeholder="e.g. Hana" />
-               <div className="space-y-2">
-                   <label className="text-xs uppercase text-zinc-500 font-bold tracking-wider ml-1">Target Event</label>
-                   <Select onValueChange={(v)=>setNewVoice({...newVoice,type:v})} defaultValue="welcome">
-                       <SelectTrigger className="bg-black/40 border-white/10 h-12 rounded-xl focus:border-fuchsia-500"><SelectValue placeholder="Type"/></SelectTrigger>
-                       <SelectContent>{targets.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
-                   </Select>
-               </div>
-               <div onClick={()=>fileInput.current?.click()} className="mt-4 border-2 border-dashed border-white/10 rounded-2xl p-6 text-center hover:bg-white/5 cursor-pointer">
-                   {uploading ? <Loader2 className="animate-spin text-fuchsia-500 w-full"/> : <Upload className="text-zinc-500 mb-2 w-full"/>}
-                   <p className="text-xs text-zinc-400">Select Audio File</p>
-               </div>
-               <input type="file" ref={fileInput} className="hidden" accept="audio/*" onChange={handleUpload}/>
-           </div>
-       </div>
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+      <div className="space-y-4 lg:col-span-2">
+        <Tabs defaultValue="en" className="w-full">
+          <TabsList className="mb-4 flex h-auto flex-wrap gap-1 rounded-full bg-white/[0.05] p-1">
+            {langs.map((lang) => (
+              <TabsTrigger
+                key={lang}
+                value={lang}
+                className="rounded-full px-4 py-1.5 text-[12.5px] font-semibold uppercase data-[state=active]:bg-white data-[state=active]:text-[#09090b]"
+              >
+                {lang}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+
+          {Object.entries(grouped).map(([lang, chars]: any) => (
+            <TabsContent key={lang} value={lang} className="space-y-2.5">
+              <Accordion type="single" collapsible>
+                {Object.entries(chars).map(([charName, list]: any) => (
+                  <AccordionItem
+                    key={charName}
+                    value={charName}
+                    className="mb-2.5 rounded-[24px] border-0 bg-white/[0.035] px-5"
+                  >
+                    <AccordionTrigger className="py-4 hover:no-underline">
+                      <div className="flex items-center gap-3">
+                        <KagemiIcon name="mic" size={18} active className="text-white/80" />
+                        <span className="text-[15px] font-semibold capitalize text-white">
+                          {charName}
+                        </span>
+                        <span className="text-[12.5px] text-white/40 tabular-nums">
+                          {list.length} clips
+                        </span>
+                      </div>
+                    </AccordionTrigger>
+                    <AccordionContent className="space-y-2 pb-4">
+                      {(list as any[]).map((v) => (
+                        <div
+                          key={v.id}
+                          className="flex items-center justify-between rounded-[16px] bg-white/[0.04] px-4 py-2.5"
+                        >
+                          <span className="text-[13px] font-medium capitalize text-white/75">
+                            {String(v.event_trigger || v.type || '').toLowerCase()}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => toggleAudio(v.file_url || v.path, v.id)}
+                              className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.08] text-white hover:bg-white hover:text-[#09090b] cursor-pointer"
+                            >
+                              <KagemiIcon
+                                name={playing === v.id ? 'pause' : 'play'}
+                                size={13}
+                                active
+                              />
+                            </button>
+                            {v.source !== 'FILE' && (
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(v.id)}
+                                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-[#f87171] hover:bg-[#b91c1c]/20 cursor-pointer"
+                              >
+                                <KagemiIcon name="trash" size={13} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </AccordionContent>
+                  </AccordionItem>
+                ))}
+              </Accordion>
+            </TabsContent>
+          ))}
+        </Tabs>
+      </div>
+
+      {/* Upload Voice Panel */}
+      <div className="h-fit space-y-4 rounded-[30px] bg-white/[0.035] p-6">
+        <div className="flex items-center gap-2.5">
+          <KagemiIcon name="plus" size={18} active className="text-white" />
+          <h3 className="text-[17px] font-semibold text-white">Add voice clip</h3>
+        </div>
+
+        <InputGroup
+          label="Voice name"
+          value={newVoice.name}
+          onChange={(v: string) => setNewVoice({ ...newVoice, name: v })}
+          placeholder="e.g. Hana"
+        />
+
+        <div className="space-y-1.5">
+          <label className="pl-1 text-[12.5px] font-medium text-white/55">Language</label>
+          <div className="flex gap-2">
+            {(['en', 'jp'] as const).map((l) => (
+              <button
+                key={l}
+                type="button"
+                onClick={() => {
+                  setNewVoice({ ...newVoice, lang: l });
+                  setCustomLang('');
+                }}
+                className={cn(
+                  'h-10 flex-1 rounded-full text-[13px] font-semibold uppercase transition-colors cursor-pointer',
+                  newVoice.lang === l && !customLang
+                    ? 'bg-white text-[#09090b]'
+                    : 'bg-white/[0.06] text-white/65 hover:text-white'
+                )}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+          <input
+            placeholder="Custom folder (optional)"
+            value={customLang}
+            onChange={(e) => setCustomLang(e.target.value)}
+            className="mt-2 h-10 w-full rounded-full bg-white/[0.06] px-4 text-[13.5px] text-white placeholder-white/40 outline-none focus:bg-white/[0.11]"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="pl-1 text-[12.5px] font-medium text-white/55">Trigger event</label>
+          <div className="flex flex-wrap gap-1.5">
+            {targets.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setNewVoice({ ...newVoice, type: t })}
+                className={cn(
+                  'rounded-full px-3 py-1.5 text-[12px] font-semibold transition-colors cursor-pointer',
+                  newVoice.type === t
+                    ? 'bg-white text-[#09090b]'
+                    : 'bg-white/[0.06] text-white/65 hover:text-white'
+                )}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => fileInput.current?.click()}
+          className="flex h-24 w-full flex-col items-center justify-center gap-2 rounded-[22px] bg-white/[0.05] text-white/70 transition-colors hover:bg-white/[0.1] hover:text-white cursor-pointer"
+        >
+          <KagemiIcon name="upload" size={24} />
+          <span className="text-[13px] font-semibold">
+            {uploading ? 'Uploading...' : 'Choose audio file'}
+          </span>
+        </button>
+        <input
+          type="file"
+          ref={fileInput}
+          className="hidden"
+          accept="audio/*"
+          onChange={handleUpload}
+        />
+      </div>
     </div>
   );
 });
 VoiceTab.displayName = 'VoiceTab';
 
-// ==========================================
-//  TAB 5: NOTICE (Identical to Master)
-// ==========================================
 const BroadcastTab = memo(() => {
   const [msg, setMsg] = useState('');
   const [header, setHeader] = useState('');
@@ -744,50 +979,187 @@ const BroadcastTab = memo(() => {
   const [uploading, setUploading] = useState(false);
   const imgInput = useRef<HTMLInputElement>(null);
 
-  const fetchNotices = async () => { const { data } = await supabase.from('guild_notices').select('*').order('created_at', { ascending: false }); if(data) setNotices(data); };
-  useEffect(() => { fetchNotices(); }, []);
+  const fetchNotices = async () => {
+    const { data } = await supabase
+      .from('guild_notices')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (data) setNotices(data);
+  };
+
+  useEffect(() => {
+    fetchNotices();
+  }, []);
 
   const handleImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0]; if (!file) return; setUploading(true);
-      try { const url = await ImageAPI.uploadImage(file); setImageUrl(url); notify("Success", "Image Attached", 'success'); } 
-      catch { notify("Error", "Upload failed", 'error'); } setUploading(false);
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const url = await ImageAPI.uploadImage(file);
+      setImageUrl(url);
+      notify('Uploaded', 'Image attached', 'success');
+    } catch {
+      notify('Error', 'Upload failed', 'error');
+    }
+    setUploading(false);
   };
 
-  const handlePost = async () => { 
-      if (!msg) return; 
-      const { error } = await supabase.from('guild_notices').insert({ header, content: msg, image_url: imageUrl });
-      if (error) notify("Error", error.message, 'error');
-      else { notify("Posted", "Guild Notice Live", 'success'); setMsg(''); setHeader(''); setImageUrl(''); fetchNotices(); }
+  const handlePost = async () => {
+    if (!msg.trim()) return;
+    const { error } = await supabase
+      .from('guild_notices')
+      .insert({ header, content: msg, image_url: imageUrl });
+    if (error) notify('Error', error.message, 'error');
+    else {
+      notify('Posted', 'Notice published', 'success');
+      setMsg('');
+      setHeader('');
+      setImageUrl('');
+      fetchNotices();
+    }
   };
 
-  const deleteNotice = async (id: string) => { await supabase.from('guild_notices').delete().eq('id', id); notify("Removed", "Notice Deleted", 'success'); fetchNotices(); };
-  const insertFormat = (tag: string) => setMsg(prev => `${prev}${tag}`);
+  const deleteNotice = async (id: string) => {
+    await supabase.from('guild_notices').delete().eq('id', id);
+    notify('Removed', 'Notice deleted', 'success');
+    fetchNotices();
+  };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-       <div className="lg:col-span-1 space-y-6">
-           <div className="bg-zinc-900/30 border border-white/5 p-6 rounded-[2rem] text-left space-y-4 shadow-2xl h-fit">
-              <div className="flex items-center gap-3 mb-2 text-fuchsia-500"><Megaphone size={20} /><h3 className="font-bold text-white">Post Notice</h3></div>
-              <InputGroup label="Header" value={header} onChange={setHeader} placeholder="Notice Title..." />
-              <div className="space-y-2">
-                <div className="flex justify-between items-center"><label className="text-xs font-bold uppercase text-zinc-400 tracking-wider ml-1">Content</label><div className="flex gap-1"><Button size="sm" variant="ghost" onClick={()=>insertFormat('**Bold**')} className="h-6 w-6 p-0 rounded-full hover:bg-white/10"><Bold size={12}/></Button><Button size="sm" variant="ghost" onClick={()=>insertFormat('*Italic*')} className="h-6 w-6 p-0 rounded-full hover:bg-white/10"><Italic size={12}/></Button><Button size="sm" variant="ghost" onClick={()=>insertFormat('`Code`')} className="h-6 w-6 p-0 rounded-full hover:bg-white/10"><Type size={12}/></Button></div></div>
-                <Textarea value={msg} onChange={e => setMsg(e.target.value)} placeholder="Enter guild announcement..." className="bg-black/40 border-white/10 min-h-[140px] rounded-2xl text-lg resize-none focus:border-fuchsia-500/30"/>
-              </div>
-              <div className="border border-dashed border-white/10 rounded-xl p-4 text-center text-xs text-zinc-500 hover:bg-white/5 cursor-pointer relative" onClick={() => imgInput.current?.click()}>
-                  {imageUrl ? <img src={imageUrl} className="h-20 object-cover rounded-md w-full"/> : <><ImageIcon className="mb-1 w-4 h-4"/> {uploading ? "Uploading..." : "Add Image (Optional)"}</>}
-              </div>
-              <input type="file" ref={imgInput} className="hidden" accept="image/*" onChange={handleImage} />
-              <Button onClick={handlePost} disabled={uploading} className="w-full bg-fuchsia-600 hover:bg-fuchsia-700 text-white font-bold h-14 rounded-full shadow-lg shadow-fuchsia-900/20 text-lg">POST</Button>
-           </div>
-       </div>
-       <div className="lg:col-span-2 space-y-4"><div className="grid gap-4">{notices.map(n => (<div key={n.id} className="bg-zinc-900/20 border border-white/5 p-6 rounded-[2rem] flex gap-6 items-start group">{n.image_url && <img src={n.image_url} className="w-24 h-24 object-cover rounded-xl border border-white/10" />}<div className="flex-1">{n.header && <h4 className="text-fuchsia-400 font-bold mb-1 text-lg">{n.header}</h4>}<p className="text-zinc-300 text-base leading-relaxed">{n.content}</p><span className="text-xs text-zinc-600 mt-3 block">{new Date(n.created_at).toLocaleDateString()}</span></div><Button size="icon" variant="ghost" onClick={() => deleteNotice(n.id)} className="text-zinc-600 hover:text-primary-500 rounded-full"><Trash2 size={16}/></Button></div>))}</div></div>
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+      <div className="h-fit space-y-4 rounded-[30px] bg-white/[0.035] p-6">
+        <div className="flex items-center gap-2.5">
+          <KagemiIcon name="compose" size={20} active className="text-white" />
+          <h3 className="text-[17px] font-semibold text-white">Post notice</h3>
+        </div>
+
+        <InputGroup
+          label="Title"
+          value={header}
+          onChange={setHeader}
+          placeholder="Notice headline..."
+        />
+
+        <div className="space-y-1.5">
+          <label className="pl-1 text-[12.5px] font-medium text-white/55">Message</label>
+          <textarea
+            value={msg}
+            onChange={(e) => setMsg(e.target.value)}
+            placeholder="Write an announcement..."
+            className="min-h-[140px] w-full resize-none rounded-[22px] bg-white/[0.06] p-4 text-[14.5px] text-white placeholder-white/40 outline-none focus:bg-white/[0.1]"
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={() => imgInput.current?.click()}
+          className="flex h-20 w-full items-center justify-center gap-2 rounded-[20px] bg-white/[0.05] text-[13px] font-medium text-white/65 hover:bg-white/[0.1] hover:text-white cursor-pointer"
+        >
+          {imageUrl ? (
+            <img src={imageUrl} alt="Attached" className="h-14 w-auto rounded-lg object-cover" />
+          ) : (
+            <>
+              <KagemiIcon name="camera" size={18} />
+              <span>{uploading ? 'Uploading...' : 'Attach image (optional)'}</span>
+            </>
+          )}
+        </button>
+        <input
+          type="file"
+          ref={imgInput}
+          className="hidden"
+          accept="image/*"
+          onChange={handleImage}
+        />
+
+        <button
+          type="button"
+          onClick={handlePost}
+          disabled={uploading || !msg.trim()}
+          className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-white text-[14.5px] font-semibold text-[#09090b] transition-transform hover:bg-white/90 active:scale-[0.985] disabled:opacity-40 cursor-pointer"
+        >
+          <KagemiIcon name="send" size={16} active />
+          <span>Publish notice</span>
+        </button>
+      </div>
+
+      <div className="space-y-3 lg:col-span-2">
+        {notices.map((n) => (
+          <div
+            key={n.id}
+            className="flex items-start gap-4 rounded-[26px] bg-white/[0.035] p-5"
+          >
+            {n.image_url && (
+              <img
+                src={n.image_url}
+                alt=""
+                className="h-20 w-20 shrink-0 rounded-[16px] object-cover"
+              />
+            )}
+            <div className="min-w-0 flex-1">
+              {n.header && (
+                <h4 className="text-[16px] font-semibold text-white">{n.header}</h4>
+              )}
+              <p className="mt-1 text-[14px] leading-relaxed text-white/70">{n.content}</p>
+              <span className="mt-2 block text-[12px] text-white/38">
+                {new Date(n.created_at).toLocaleDateString()}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => deleteNotice(n.id)}
+              aria-label="Delete notice"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-[#f87171] hover:bg-[#b91c1c]/20 cursor-pointer"
+            >
+              <KagemiIcon name="trash" size={15} />
+            </button>
+          </div>
+        ))}
+      </div>
     </div>
   );
 });
 BroadcastTab.displayName = 'BroadcastTab';
 
-// --- HELPERS ---
-const TabBtn = memo(({ id, icon: Icon, label, active, onClick }: any) => { return (<button onClick={() => onClick(id)} className={`flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-bold transition-all whitespace-nowrap ${active === id ? 'bg-fuchsia-600 text-white shadow-lg shadow-fuchsia-900/20 scale-105' : 'text-zinc-400 hover:text-white hover:bg-white/5'}`}><Icon size={16} />{label}</button>); });
-TabBtn.displayName = 'TabBtn';
-const InputGroup = ({ label, value, onChange, placeholder, className, font, disabled }: any) => (<div className={`space-y-2 ${className}`}><label className="text-xs uppercase text-zinc-500 font-bold tracking-wider ml-1">{label}</label><Input value={value || ''} onChange={e => onChange && onChange(e.target.value)} placeholder={placeholder} disabled={disabled} className={`bg-black/40 border-white/10 h-12 rounded-xl focus:border-fuchsia-500/30 ${font} ${disabled ? 'cursor-not-allowed opacity-50' : ''}`} /></div>);
-const CmdTile = ({ label, icon: Icon, onClick, color }: any) => (<button onClick={onClick} className="flex flex-col items-center justify-center gap-3 p-6 rounded-[2rem] bg-black/20 border border-white/5 hover:border-white/20 hover:bg-white/5 transition-all group"><div className={`p-3 rounded-2xl bg-white/5 transition-colors text-${color}-500 group-hover:bg-${color}-500/20`}><Icon size={24} /></div><span className="text-sm font-bold text-zinc-300">{label}</span></button>);
+const InputGroup = ({
+  label,
+  value,
+  onChange,
+  placeholder,
+  className,
+  disabled,
+}: any) => (
+  <div className={cn('space-y-1.5', className)}>
+    <label className="pl-1 text-[12.5px] font-medium text-white/55">{label}</label>
+    <input
+      value={value || ''}
+      onChange={(e) => onChange && onChange(e.target.value)}
+      placeholder={placeholder}
+      disabled={disabled}
+      className={cn(
+        'h-11 w-full rounded-full bg-white/[0.06] px-4 text-[14px] text-white placeholder-white/40 outline-none focus:bg-white/[0.11]',
+        disabled && 'cursor-not-allowed'
+      )}
+    />
+  </div>
+);
+
+const CmdTile = ({
+  label,
+  icon,
+  onClick,
+}: {
+  label: string;
+  icon: KagemiIconName;
+  onClick: () => void;
+}) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className="flex flex-col items-center justify-center gap-2.5 rounded-[24px] bg-white/[0.05] p-5 text-white/85 transition-colors hover:bg-white/[0.1] hover:text-white active:scale-95 cursor-pointer"
+  >
+    <KagemiIcon name={icon} size={24} active />
+    <span className="text-[13px] font-semibold">{label}</span>
+  </button>
+);

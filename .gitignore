@@ -48,6 +48,8 @@ next-env.d.ts
 
 # Logs
 *.log
+hs_err_pid*.log
+replay_pid*.log
 
 # Compiled binaries
 *.exe
