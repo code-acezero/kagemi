@@ -1320,11 +1320,11 @@ export default function FlixverseWatchClient() {
                     )}
                   </div>
 
-                  <div className="flex flex-col items-center gap-2 md:items-start lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+                  <div className="flex w-full flex-col items-center gap-2 md:items-start lg:flex-row lg:items-center lg:justify-between lg:gap-4">
                     <h1 className="pb-0.5 text-[24px] sm:text-[30px] font-semibold leading-[1.12] tracking-tight text-white">
                       {displayTitle}
                     </h1>
-                    <div className="hidden lg:flex lg:shrink-0">
+                    <div className="hidden lg:ml-auto lg:flex lg:shrink-0">
                       <KagemiRatingWidget
                         mediaType={isMovie ? 'movie' : 'drama'}
                         mediaId={String(drama.id || slug)}
