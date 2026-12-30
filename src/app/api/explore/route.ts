@@ -1166,7 +1166,12 @@ function applyVisitShuffle(items: ExploreItem[], seedStr: string): ExploreItem[]
       : cached.items;
     return NextResponse.json(
       { ...cached, items, cached: true, latencyMs: Date.now() - startedAt },
-      { headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' } }
+      {
+        headers: {
+          'Cache-Control': 'public, s-maxage=600, stale-while-revalidate=3600',
+          'CDN-Cache-Control': 'public, s-maxage=600, stale-while-revalidate=3600',
+        },
+      }
     );
   }
 
@@ -1334,7 +1339,12 @@ function applyVisitShuffle(items: ExploreItem[], seedStr: string): ExploreItem[]
       : payload.items;
     return NextResponse.json(
       { ...payload, items: outItems },
-      { headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' } }
+      {
+        headers: {
+          'Cache-Control': 'public, s-maxage=600, stale-while-revalidate=3600',
+          'CDN-Cache-Control': 'public, s-maxage=600, stale-while-revalidate=3600',
+        },
+      }
     );
   }
 
@@ -1402,6 +1412,11 @@ function applyVisitShuffle(items: ExploreItem[], seedStr: string): ExploreItem[]
     : payload.items;
   return NextResponse.json(
     { ...payload, items: outSingle },
-    { headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' } }
+    {
+      headers: {
+        'Cache-Control': 'public, s-maxage=600, stale-while-revalidate=3600',
+        'CDN-Cache-Control': 'public, s-maxage=600, stale-while-revalidate=3600',
+      },
+    }
   );
 }

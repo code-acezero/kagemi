@@ -291,45 +291,45 @@ export default function HomeHubClient() {
       }
     };
 
-    // Wave 1: Critical above-the-fold realms (unblock UI the moment the first real batch lands)
+    // Wave 1: Critical above-the-fold realms (allow cold Vercel lambdas time to complete)
     const wave1 = [
-      safeExplore('realm=all&sort=trending&page=1', 5500).then((items) => {
+      safeExplore('realm=all&sort=trending&page=1', 12000).then((items) => {
         if (items.length) mergePool('all', items);
         revealIfReady();
       }),
-      safeExplore('realm=anime&status=ongoing&sort=trending&page=1', 5500).then((items) => {
+      safeExplore('realm=anime&status=ongoing&sort=trending&page=1', 12000).then((items) => {
         if (items.length) mergePool('anime', items);
         revealIfReady();
       }),
-      safeExplore('realm=cinema&sort=trending&page=1', 5500).then((items) => {
+      safeExplore('realm=cinema&sort=trending&page=1', 12000).then((items) => {
         if (items.length) mergePool('cinema', items);
         revealIfReady();
       }),
     ];
 
-    // Safety unblocker so slow networks never hang on skeleton
+    // Safety unblocker so slow networks never hang indefinitely on skeleton
     const unblocker = setTimeout(() => {
       if (!cancelled && mountedRef.current) setLoading(false);
-    }, 3200);
+    }, 5500);
 
     // Wave 2: Remaining realms stream independently into place as each resolves
     const wave2 = [
-      safeExplore('realm=hindi&page=1', 6500).then((items) => {
+      safeExplore('realm=hindi&page=1', 14000).then((items) => {
         if (items.length) mergePool('hindi', items);
       }),
-      safeExplore('realm=donghua&sort=trending&page=1', 6500).then((items) => {
+      safeExplore('realm=donghua&sort=trending&page=1', 14000).then((items) => {
         if (items.length) mergePool('donghua', items);
       }),
-      safeExplore('realm=drama&sort=trending&page=1', 6500).then((items) => {
+      safeExplore('realm=drama&sort=trending&page=1', 14000).then((items) => {
         if (items.length) mergePool('drama', items);
       }),
-      safeExplore('realm=manga&sort=trending&page=1', 6500).then((items) => {
+      safeExplore('realm=manga&sort=trending&page=1', 14000).then((items) => {
         if (items.length) mergePool('manga', items);
       }),
-      safeExplore('realm=shorts&page=1', 6500).then((items) => {
+      safeExplore('realm=shorts&page=1', 14000).then((items) => {
         if (items.length) mergePool('shorts', items);
       }),
-      fetchWithTimeout('/api/anime/airing-today?page=1&perPage=14&releasedOnly=true&audio=all', 6500)
+      fetchWithTimeout('/api/anime/airing-today?page=1&perPage=14&releasedOnly=true&audio=all', 14000)
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => (Array.isArray(j?.results) ? j.results : []))
         .catch(() => [])
@@ -343,14 +343,14 @@ export default function HomeHubClient() {
     wave3Timer = setTimeout(() => {
       if (cancelled || !mountedRef.current) return;
       Promise.allSettled([
-        fetchWithTimeout('/api/comments/global?limit=12', 6000)
+        fetchWithTimeout('/api/comments/global?limit=12', 12000)
           .then((r) => (r.ok ? r.json() : null))
           .then((j) => (Array.isArray(j?.comments) ? j.comments : []))
           .catch(() => [])
           .then((items) => {
             if (items.length) mergePool('comments', items);
           }),
-        fetchWithTimeout('/api/social/news', 6000)
+        fetchWithTimeout('/api/social/news', 12000)
           .then((r) => (r.ok ? r.json() : null))
           .then((j) => (Array.isArray(j?.threads) ? j.threads : []))
           .catch(() => [])

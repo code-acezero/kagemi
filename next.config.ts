@@ -85,6 +85,46 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  async headers() {
+    const edgeCache = "public, s-maxage=300, stale-while-revalidate=1800";
+    return [
+      {
+        source: "/api/explore",
+        headers: [
+          { key: "Cache-Control", value: "public, s-maxage=600, stale-while-revalidate=3600" },
+          { key: "CDN-Cache-Control", value: "public, s-maxage=600, stale-while-revalidate=3600" },
+        ],
+      },
+      {
+        source: "/api/anime/airing-today",
+        headers: [{ key: "Cache-Control", value: edgeCache }],
+      },
+      {
+        source: "/api/schedule/:path*",
+        headers: [{ key: "Cache-Control", value: edgeCache }],
+      },
+      {
+        source: "/api/social/news",
+        headers: [{ key: "Cache-Control", value: edgeCache }],
+      },
+      {
+        source: "/api/comments/global",
+        headers: [{ key: "Cache-Control", value: "public, s-maxage=60, stale-while-revalidate=300" }],
+      },
+      {
+        source: "/api/shorts/feed",
+        headers: [{ key: "Cache-Control", value: edgeCache }],
+      },
+      {
+        source: "/api/manga/:path*",
+        headers: [{ key: "Cache-Control", value: edgeCache }],
+      },
+      {
+        source: "/api/drama/:path*",
+        headers: [{ key: "Cache-Control", value: edgeCache }],
+      },
+    ];
+  },
 };
 
 export default withBundleAnalyzer(nextConfig);
