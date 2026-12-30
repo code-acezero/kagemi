@@ -1320,9 +1320,20 @@ export default function FlixverseWatchClient() {
                     )}
                   </div>
 
-                  <h1 className="pb-0.5 text-[24px] sm:text-[30px] font-semibold leading-[1.12] tracking-tight text-white">
-                    {displayTitle}
-                  </h1>
+                  <div className="flex flex-col items-center gap-2 md:items-start lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+                    <h1 className="pb-0.5 text-[24px] sm:text-[30px] font-semibold leading-[1.12] tracking-tight text-white">
+                      {displayTitle}
+                    </h1>
+                    <div className="hidden lg:flex lg:shrink-0">
+                      <KagemiRatingWidget
+                        mediaType={isMovie ? 'movie' : 'drama'}
+                        mediaId={String(drama.id || slug)}
+                        title={displayTitle}
+                        poster={posterUrl}
+                        externalScore={drama.rating}
+                      />
+                    </div>
+                  </div>
 
                   {drama.tagline && (
                     <p className="mt-1 text-[13.5px] font-medium text-white/50">{drama.tagline}</p>
@@ -1436,13 +1447,15 @@ export default function FlixverseWatchClient() {
                     </button>
                   )}
 
-                  <KagemiRatingWidget
-                    mediaType={isMovie ? 'movie' : 'drama'}
-                    mediaId={String(drama.id || slug)}
-                    title={displayTitle}
-                    poster={posterUrl}
-                    externalScore={drama.rating}
-                  />
+                  <div className="lg:hidden">
+                    <KagemiRatingWidget
+                      mediaType={isMovie ? 'movie' : 'drama'}
+                      mediaId={String(drama.id || slug)}
+                      title={displayTitle}
+                      poster={posterUrl}
+                      externalScore={drama.rating}
+                    />
+                  </div>
                 </div>
               </div>
             </div>
