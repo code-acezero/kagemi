@@ -1034,32 +1034,26 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
                   }}
                   onError={() => {
                     failedServersRef.current.add(activeServer.serverId);
-                    const nextSrv = currentServers.find(
-                      (s) => !failedServersRef.current.has(s.serverId)
+                    const baseKey = (raw: string) =>
+                      String(raw || '')
+                        .toLowerCase()
+                        .replace(/\([^)]*\)/g, '')
+                        .replace(/\b(hls|mp4|direct|backup|copy|embed)\b/g, '')
+                        .replace(/\s+\d+$/, '')
+                        .replace(/[^a-z0-9]/g, '');
+                    const failedBase = baseKey(activeServer.serverName);
+                    // Only auto-replace with a working copy of the SAME server
+                    const sameServerCopy = currentServers.find(
+                      (s) =>
+                        !failedServersRef.current.has(s.serverId) &&
+                        baseKey(s.serverName) === failedBase
                     );
-                    if (nextSrv) {
-                      setActiveServerId(nextSrv.serverId);
-                      toast.info(`Switching to ${nextSrv.serverName}`);
+                    if (sameServerCopy) {
+                      setActiveServerId(sameServerCopy.serverId);
+                      toast.info(`Switched to backup ${sameServerCopy.serverName}`);
                       return;
                     }
-                    const altTrack = audioTracks.find((t) =>
-                      (serversByAudio[t.id] || []).some(
-                        (s) => !failedServersRef.current.has(s.serverId)
-                      )
-                    );
-                    if (altTrack) {
-                      const altSrv = (serversByAudio[altTrack.id] || []).find(
-                        (s) => !failedServersRef.current.has(s.serverId)
-                      );
-                      if (altSrv) {
-                        setActiveAudio(altTrack.id);
-                        setActiveServerId(altSrv.serverId);
-                        toast.info(`Switched to ${altTrack.label} · ${altSrv.serverName}`);
-                        return;
-                      }
-                    }
-                    setActiveServerId('');
-                    setStreamError('All available servers failed for this episode.');
+                    toast.error(`${activeServer.serverName} failed — pick another server`);
                   }}
                   onProgress={handleProgress}
                 />

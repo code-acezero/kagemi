@@ -731,15 +731,26 @@ export default function FlixverseWatchClient() {
                   }}
                   onError={() => {
                     failedServersRef.current.add(activeServer.url);
-                    const nextSrv = allServers.find(
-                      (s) => !failedServersRef.current.has(s.url)
+                    const baseKey = (raw: string) =>
+                      String(raw || '')
+                        .toLowerCase()
+                        .replace(/\([^)]*\)/g, '')
+                        .replace(/\b(hls|mp4|direct|backup|copy|embed)\b/g, '')
+                        .replace(/\s+\d+$/, '')
+                        .replace(/[^a-z0-9]/g, '');
+                    const failedBase = baseKey(activeServer.name);
+                    // Only auto-replace with a working copy of the SAME server
+                    const sameServerCopy = allServers.find(
+                      (s) =>
+                        !failedServersRef.current.has(s.url) &&
+                        baseKey(s.name) === failedBase
                     );
-                    if (nextSrv) {
-                      const nextIdx = allServers.indexOf(nextSrv);
-                      setActiveServerUrl(nextSrv.url);
-                      toast.info(`Switched to ${cleanServerName(nextSrv.name, nextIdx)}`);
+                    if (sameServerCopy) {
+                      const nextIdx = allServers.indexOf(sameServerCopy);
+                      setActiveServerUrl(sameServerCopy.url);
+                      toast.info(`Switched to backup ${cleanServerName(sameServerCopy.name, nextIdx)}`);
                     } else {
-                      setStreamError('All available servers failed to load.');
+                      toast.error(`${cleanServerName(activeServer.name, activeServerIdx)} failed — pick another server`);
                     }
                   }}
                 />

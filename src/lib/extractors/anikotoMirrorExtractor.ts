@@ -246,9 +246,9 @@ async function resolveFromMirror(
   let intro: { start: number; end: number } | undefined;
   let outro: { start: number; end: number } | undefined;
 
-  // Resolve all server embed URLs concurrently
+  // Resolve ALL server embed URLs concurrently to extract maximum direct HLS/MP4 streams
   await Promise.allSettled(
-    pendingLinks.slice(0, 8).map(async (item, idx) => {
+    pendingLinks.map(async (item, idx) => {
       const raw = await fetchText(
         `${mirror.base}/ajax/server?get=${encodeURIComponent(item.linkId)}`,
         {
@@ -368,7 +368,8 @@ async function resolveFromMirror(
 }
 
 /**
- * Fetches playable HLS/MP4/embed servers from the first responding live mirror.
+ * Fetches playable HLS/MP4/embed servers across multiple live mirrors in parallel,
+ * merging all unique server copies so watch pages have maximum working backups.
  */
 export async function fetchAnikotoMirrorServers(
   title: string,
@@ -383,17 +384,71 @@ export async function fetchAnikotoMirrorServers(
     return cached.data;
   }
 
-  for (const mirror of MIRRORS) {
-    const res = await resolveFromMirror(mirror, cleanTitle, epNum);
-    if (res && res.servers.length > 0) {
-      if (resultCache.size > 300) {
-        const oldest = resultCache.keys().next().value;
-        if (oldest) resultCache.delete(oldest);
-      }
-      resultCache.set(cacheKey, { data: res, expiry: Date.now() + CACHE_TTL_MS });
-      return res;
+  // Query top 6 distinct live mirror groups in parallel to load maximum extracted HLS & backup copies
+  const primaryBatch = MIRRORS.slice(0, 6);
+  const settled = await Promise.allSettled(
+    primaryBatch.map((mirror) => resolveFromMirror(mirror, cleanTitle, epNum))
+  );
+
+  const mergedServers: AnikotoMirrorServer[] = [];
+  const seenUrls = new Set<string>();
+  const usedMirrors: string[] = [];
+  let subtitles: Array<{ url: string; lang: string; default?: boolean }> = [];
+  let intro: { start: number; end: number } | undefined;
+  let outro: { start: number; end: number } | undefined;
+
+  for (const outcome of settled) {
+    if (outcome.status !== 'fulfilled' || !outcome.value) continue;
+    const res = outcome.value;
+    if (!usedMirrors.includes(res.mirrorUsed)) usedMirrors.push(res.mirrorUsed);
+    if (!subtitles.length && res.subtitles.length) subtitles = res.subtitles;
+    if (!intro && res.intro) intro = res.intro;
+    if (!outro && res.outro) outro = res.outro;
+    for (const s of res.servers) {
+      if (!s?.url || seenUrls.has(s.url)) continue;
+      seenUrls.add(s.url);
+      mergedServers.push(s);
     }
   }
 
-  return null;
+  // Also query remaining backup mirrors in parallel when fewer than 2 direct HLS streams were found
+  const hlsCount = mergedServers.filter((s) => s.type === 'm3u8').length;
+  if (hlsCount < 2 && MIRRORS.length > 6) {
+    const fallbackSettled = await Promise.allSettled(
+      MIRRORS.slice(6).map((mirror) => resolveFromMirror(mirror, cleanTitle, epNum))
+    );
+    for (const outcome of fallbackSettled) {
+      if (outcome.status !== 'fulfilled' || !outcome.value) continue;
+      const res = outcome.value;
+      if (!usedMirrors.includes(res.mirrorUsed)) usedMirrors.push(res.mirrorUsed);
+      if (!subtitles.length && res.subtitles.length) subtitles = res.subtitles;
+      if (!intro && res.intro) intro = res.intro;
+      if (!outro && res.outro) outro = res.outro;
+      for (const s of res.servers) {
+        if (!s?.url || seenUrls.has(s.url)) continue;
+        seenUrls.add(s.url);
+        mergedServers.push(s);
+      }
+    }
+  }
+
+  // Always order extracted direct HLS first, then MP4, then Embeds
+  const tier = (t: AnikotoMirrorServer['type']) => (t === 'm3u8' ? 0 : t === 'mp4' ? 1 : 2);
+  mergedServers.sort((a, b) => tier(a.type) - tier(b.type));
+
+  if (mergedServers.length === 0) return null;
+
+  const combined: AnikotoMirrorResult = {
+    mirrorUsed: usedMirrors.join(',') || 'anikoto-mirrors',
+    servers: mergedServers,
+    subtitles,
+    intro,
+    outro,
+  };
+  if (resultCache.size > 300) {
+    const oldest = resultCache.keys().next().value;
+    if (oldest) resultCache.delete(oldest);
+  }
+  resultCache.set(cacheKey, { data: combined, expiry: Date.now() + CACHE_TTL_MS });
+  return combined;
 }
