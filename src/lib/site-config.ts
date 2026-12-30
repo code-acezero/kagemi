@@ -16,7 +16,7 @@ export const SITE_CONFIG = {
     'anime schedule',
     'KagePlay',
   ].join(', '),
-  ogImage: '/opengraph-image',
+  ogImage: '/og-image.jpg',
 
   // Canonical JSON-LD SiteNavigationElement entries
   navigation: [
