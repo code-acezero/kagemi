@@ -34,7 +34,7 @@ export const viewport: Viewport = {
   maximumScale: 1,
 };
 
-// --- DYNAMIC SEO FETCHING (5-min module cache prevents blocking Supabase call on every SSR nav) ---
+// --- DYNAMIC SEO FETCHING (5-min cache + 1.5s timeout so Supabase never blocks SSR on Vercel) ---
 let cachedSiteConfig: { data: Record<string, string>; expiry: number } | null = null;
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -49,24 +49,38 @@ export async function generateMetadata(): Promise<Metadata> {
     if (cachedSiteConfig && Date.now() < cachedSiteConfig.expiry) {
       Object.assign(config, cachedSiteConfig.data);
     } else if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1500);
+      try {
         const supabase = createClient(
-            process.env.NEXT_PUBLIC_SUPABASE_URL,
-            process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+          process.env.NEXT_PUBLIC_SUPABASE_URL,
+          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+          {
+            global: {
+              fetch: (input, init) => fetch(input, { ...init, signal: controller.signal }),
+            },
+          }
         );
-        const { data, error } = await supabase.from('site_config').select('*');
+        const { data, error } = await supabase.from('site_config').select('key, value');
         if (data && !error) {
-            const loaded: Record<string, string> = {};
-            data.forEach(item => {
-                if (item.value?.trim()) {
-                  config[item.key] = item.value;
-                  loaded[item.key] = item.value;
-                }
-            });
-            cachedSiteConfig = { data: loaded, expiry: Date.now() + 5 * 60 * 1000 };
+          const loaded: Record<string, string> = {};
+          data.forEach((item: any) => {
+            if (item.value?.trim()) {
+              config[item.key] = item.value;
+              loaded[item.key] = item.value;
+            }
+          });
+          cachedSiteConfig = { data: loaded, expiry: Date.now() + 5 * 60 * 1000 };
+        } else {
+          // Negative-cache failures briefly so cold lambdas don't retry every request
+          cachedSiteConfig = { data: {}, expiry: Date.now() + 60 * 1000 };
         }
+      } finally {
+        clearTimeout(timer);
+      }
     }
-  } catch (e) {
-      console.warn("⚠️ SEO Fetch Failed, using shared defaults:", e);
+  } catch {
+    cachedSiteConfig = { data: {}, expiry: Date.now() + 60 * 1000 };
   }
 
   return {
