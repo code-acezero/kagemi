@@ -1186,7 +1186,7 @@ export default function FlixverseWatchClient() {
                     ))}
                   </div>
                 ) : filteredEpisodes.length === 0 ? (
-                  <p className="py-12 text-center text-[13px] text-white/42">No episodes found</p>
+                  <p className="py-12 text-center text-[13px] text-white/40">No episodes found</p>
                 ) : epView === 'grid' ? (
                   <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-4 gap-2 py-2">
                     {filteredEpisodes.map((ep) => {
@@ -1466,11 +1466,11 @@ export default function FlixverseWatchClient() {
             <dl className="grid w-full grid-cols-2 gap-x-6 gap-y-4 border-t border-white/[0.06] pt-5 sm:grid-cols-4">
               {drama.status && (
                 <div className="min-w-0">
-                  <dt className="text-[11.5px] font-semibold text-white/42">Status</dt>
+                  <dt className="text-[11.5px] font-semibold text-white/40">Status</dt>
                   <dd className="mt-0.5 text-[14px] font-semibold">
                     <Link
                       href={`/explore?realm=${realm}&status=${encodeURIComponent(drama.status.toLowerCase())}`}
-                      className="text-white/90 hover:text-[#f3e6cc] hover:underline underline-offset-4"
+                      className="text-white/75 hover:text-[#f3e6cc] hover:underline underline-offset-4"
                     >
                       {drama.status}
                     </Link>
@@ -1480,11 +1480,11 @@ export default function FlixverseWatchClient() {
 
               {(drama.releaseDate || drama.year) && (
                 <div className="min-w-0">
-                  <dt className="text-[11.5px] font-semibold text-white/42">Release Date</dt>
+                  <dt className="text-[11.5px] font-semibold text-white/40">Release Date</dt>
                   <dd className="mt-0.5 text-[14px] font-semibold tabular-nums">
                     <Link
                       href={`/explore?realm=${realm}&year=${encodeURIComponent(String(drama.year || drama.releaseDate?.slice(0, 4) || ''))}`}
-                      className="text-white/90 hover:text-[#f3e6cc] hover:underline underline-offset-4"
+                      className="text-white/75 hover:text-[#f3e6cc] hover:underline underline-offset-4"
                     >
                       {drama.releaseDate || drama.year}
                     </Link>
@@ -1494,11 +1494,11 @@ export default function FlixverseWatchClient() {
 
               {drama.type && (
                 <div className="min-w-0">
-                  <dt className="text-[11.5px] font-semibold text-white/42">Type</dt>
+                  <dt className="text-[11.5px] font-semibold text-white/40">Type</dt>
                   <dd className="mt-0.5 text-[14px] font-semibold">
                     <Link
                       href={`/explore?realm=${realm}&type=${encodeURIComponent(drama.type.toLowerCase())}`}
-                      className="text-white/90 hover:text-[#f3e6cc] hover:underline underline-offset-4"
+                      className="text-white/75 hover:text-[#f3e6cc] hover:underline underline-offset-4"
                     >
                       {drama.type}
                     </Link>
@@ -1508,11 +1508,11 @@ export default function FlixverseWatchClient() {
 
               {drama.country && (
                 <div className="min-w-0">
-                  <dt className="text-[11.5px] font-semibold text-white/42">Country</dt>
+                  <dt className="text-[11.5px] font-semibold text-white/40">Country</dt>
                   <dd className="mt-0.5 text-[14px] font-semibold">
                     <Link
                       href={`/explore?realm=${realm}&q=${encodeURIComponent(drama.country)}`}
-                      className="text-white/90 hover:text-[#f3e6cc] hover:underline underline-offset-4"
+                      className="text-white/75 hover:text-[#f3e6cc] hover:underline underline-offset-4"
                     >
                       {drama.country}
                     </Link>
@@ -1522,11 +1522,11 @@ export default function FlixverseWatchClient() {
 
               {drama.rating && (
                 <div className="min-w-0">
-                  <dt className="text-[11.5px] font-semibold text-white/42">Score</dt>
+                  <dt className="text-[11.5px] font-semibold text-white/40">Score</dt>
                   <dd className="mt-0.5 text-[14px] font-semibold tabular-nums">
                     <Link
                       href={`/explore?realm=${realm}&sort=score`}
-                      className="text-white/90 hover:text-[#f3e6cc] hover:underline underline-offset-4"
+                      className="text-white/75 hover:text-[#f3e6cc] hover:underline underline-offset-4"
                     >
                       {drama.rating}
                     </Link>
@@ -1535,19 +1535,19 @@ export default function FlixverseWatchClient() {
               )}
 
               <div className="min-w-0">
-                <dt className="text-[11.5px] font-semibold text-white/42">Audio</dt>
-                <dd className="mt-0.5 text-[14px] font-semibold text-white/90">
+                <dt className="text-[11.5px] font-semibold text-white/40">Audio</dt>
+                <dd className="mt-0.5 text-[14px] font-semibold text-white/75">
                   {hasMultiAudio ? `${audioLabels.og}, ${audioLabels.multi}` : audioLabels.og}
                 </dd>
               </div>
 
               {drama.director && (
                 <div className="min-w-0">
-                  <dt className="text-[11.5px] font-semibold text-white/42">Director</dt>
+                  <dt className="text-[11.5px] font-semibold text-white/40">Director</dt>
                   <dd className="mt-0.5 text-[14px] font-semibold">
                     <Link
                       href={`/explore?realm=${realm}&q=${encodeURIComponent(drama.director)}`}
-                      className="text-white/90 hover:text-[#f3e6cc] hover:underline underline-offset-4"
+                      className="text-white/75 hover:text-[#f3e6cc] hover:underline underline-offset-4"
                     >
                       {drama.director}
                     </Link>
@@ -1557,14 +1557,14 @@ export default function FlixverseWatchClient() {
 
               {Array.isArray(drama.studios) && drama.studios.length > 0 && (
                 <div className="min-w-0">
-                  <dt className="text-[11.5px] font-semibold text-white/42">Studios</dt>
+                  <dt className="text-[11.5px] font-semibold text-white/40">Studios</dt>
                   <dd className="mt-0.5 text-[14px] font-semibold">
                     {drama.studios.slice(0, 3).map((s, idx) => (
                       <React.Fragment key={s.name}>
                         {idx > 0 && <span className="text-white/40">, </span>}
                         <Link
                           href={`/explore?realm=${realm}&q=${encodeURIComponent(s.name)}`}
-                          className="text-white/90 hover:text-[#f3e6cc] hover:underline underline-offset-4"
+                          className="text-white/75 hover:text-[#f3e6cc] hover:underline underline-offset-4"
                         >
                           {s.name}
                         </Link>
@@ -1576,14 +1576,14 @@ export default function FlixverseWatchClient() {
 
               {Array.isArray(drama.producers) && drama.producers.length > 0 && (
                 <div className="min-w-0 col-span-2 sm:col-span-2">
-                  <dt className="text-[11.5px] font-semibold text-white/42">Producers</dt>
+                  <dt className="text-[11.5px] font-semibold text-white/40">Producers</dt>
                   <dd className="mt-0.5 text-[14px] font-semibold">
                     {drama.producers.slice(0, 5).map((name, idx) => (
                       <React.Fragment key={name}>
                         {idx > 0 && <span className="text-white/40">, </span>}
                         <Link
                           href={`/explore?realm=${realm}&q=${encodeURIComponent(name)}`}
-                          className="text-white/90 hover:text-[#f3e6cc] hover:underline underline-offset-4"
+                          className="text-white/75 hover:text-[#f3e6cc] hover:underline underline-offset-4"
                         >
                           {name}
                         </Link>
