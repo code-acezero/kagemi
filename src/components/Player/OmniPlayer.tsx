@@ -2284,13 +2284,6 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
             title={title || 'Player'}
           />
         </IframeAdShield>
-
-        {title && (
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 bg-black/70 backdrop-blur-md border border-white/10 rounded-full px-4 py-1.5 pointer-events-none z-40 shadow-lg shadow-black/50">
-            <span className="text-[9px] font-black text-white uppercase tracking-widest truncate max-w-xs block">{title}</span>
-          </div>
-        )}
-
       </div>
     );
   }
