@@ -1668,7 +1668,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
                   ))}
                 </div>
               ) : filteredEpisodes.length === 0 ? (
-                <p className="py-12 text-center text-[13px] text-white/42">
+                <p className="py-12 text-center text-[13px] text-white/40">
                   No matching episodes
                 </p>
               ) : (
@@ -2228,7 +2228,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
                   <dl className="grid w-full grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
                     {airingStatus && statusHref && (
                       <div className="min-w-0">
-                        <dt className="text-[11.5px] font-semibold text-white/42">Airing Status</dt>
+                        <dt className="text-[11.5px] font-semibold text-white/40">Airing Status</dt>
                         <dd className="mt-0.5 text-[14px] font-semibold leading-snug">
                           <Link href={statusHref} className={linkClass}>
                             {airingStatus}
@@ -2239,7 +2239,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
 
                     {releaseLabel && (
                       <div className="min-w-0">
-                        <dt className="text-[11.5px] font-semibold text-white/42">Release Date</dt>
+                        <dt className="text-[11.5px] font-semibold text-white/40">Release Date</dt>
                         <dd className="mt-0.5 text-[14px] font-semibold leading-snug tabular-nums">
                           <Link href={releaseHref} className={linkClass}>
                             {releaseLabel}
@@ -2249,7 +2249,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
                     )}
 
                     <div className="min-w-0">
-                      <dt className="text-[11.5px] font-semibold text-white/42">Dub</dt>
+                      <dt className="text-[11.5px] font-semibold text-white/40">Dub</dt>
                       <dd className="mt-0.5 text-[14px] font-semibold leading-snug">
                         {dubItems.map((item, idx) => (
                           <React.Fragment key={item.label}>
@@ -2263,7 +2263,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
                     </div>
 
                     <div className="min-w-0">
-                      <dt className="text-[11.5px] font-semibold text-white/42">Age</dt>
+                      <dt className="text-[11.5px] font-semibold text-white/40">Age</dt>
                       <dd className="mt-0.5 text-[14px] font-semibold leading-snug tabular-nums">
                         <Link href={ageHref} className={linkClass}>
                           {ageLabel}
@@ -2272,7 +2272,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
                     </div>
 
                     <div className="min-w-0">
-                      <dt className="text-[11.5px] font-semibold text-white/42">Type</dt>
+                      <dt className="text-[11.5px] font-semibold text-white/40">Type</dt>
                       <dd className="mt-0.5 text-[14px] font-semibold leading-snug">
                         <Link href={typeHref} className={linkClass}>
                           {typeLabel}
@@ -2282,7 +2282,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
 
                     {scoreLabel && (
                       <div className="min-w-0">
-                        <dt className="text-[11.5px] font-semibold text-white/42">Score</dt>
+                        <dt className="text-[11.5px] font-semibold text-white/40">Score</dt>
                         <dd className="mt-0.5 text-[14px] font-semibold leading-snug tabular-nums">
                           <Link href={`/explore?realm=${realm}&sort=score`} className={linkClass}>
                             {scoreLabel}
@@ -2293,7 +2293,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
 
                     {studiosList.length > 0 && (
                       <div className="min-w-0">
-                        <dt className="text-[11.5px] font-semibold text-white/42">Studios</dt>
+                        <dt className="text-[11.5px] font-semibold text-white/40">Studios</dt>
                         <dd className="mt-0.5 text-[14px] font-semibold leading-snug">
                           {studiosList.slice(0, 4).map((studio, idx) => (
                             <React.Fragment key={studio}>
@@ -2312,7 +2312,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
 
                     {producersList.length > 0 && (
                       <div className="min-w-0">
-                        <dt className="text-[11.5px] font-semibold text-white/42">Producers</dt>
+                        <dt className="text-[11.5px] font-semibold text-white/40">Producers</dt>
                         <dd className="mt-0.5 text-[14px] font-semibold leading-snug">
                           {producersList.slice(0, 4).map((producer, idx) => (
                             <React.Fragment key={producer}>
@@ -2332,7 +2332,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
 
                   {rawSynonyms.length > 0 && (
                     <div className="pt-1">
-                      <dt className="text-[11.5px] font-semibold text-white/42">Other Titles</dt>
+                      <dt className="text-[11.5px] font-semibold text-white/40">Other Titles</dt>
                       <dd className="mt-1 text-[13.5px] font-medium leading-relaxed text-white/72">
                         {rawSynonyms.slice(0, 5).join(', ')}
                       </dd>
@@ -2370,7 +2370,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
                   <h2 className="text-[20px] sm:text-[22px] font-semibold leading-none text-white">
                     Characters &amp; Cast
                   </h2>
-                  <span className="text-[18px] font-semibold leading-none text-white/42 tabular-nums">
+                  <span className="text-[18px] font-semibold leading-none text-white/40 tabular-nums">
                     {chars.length}
                   </span>
                 </div>
@@ -2553,7 +2553,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
                 <h2 className="text-[20px] sm:text-[22px] font-semibold leading-none text-white">
                   Relations
                 </h2>
-                <span className="text-[18px] font-semibold leading-none text-white/42 tabular-nums">
+                <span className="text-[18px] font-semibold leading-none text-white/40 tabular-nums">
                   {sortedRelations.length}
                 </span>
               </div>
