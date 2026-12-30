@@ -27,9 +27,10 @@ export default function IosScrollGlide() {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
 
-    const DAMPING = 0.075; // Heavy luxury inertia
-    const STOP_THRESHOLD = 0.45;
-    const WHEEL_MULTIPLIER = 1.12;
+    const DAMPING = 0.16; // Smooth weighted glide without severe fast-scroll lag/ghosting
+    const STOP_THRESHOLD = 0.5;
+    const WHEEL_MULTIPLIER = 1.05;
+    const MAX_LAG = 620;
 
     const winState: GlideState = {
       current: window.scrollY,
@@ -268,7 +269,12 @@ export default function IosScrollGlide() {
         winState.target = window.scrollY;
         updateWinMax();
       }
-      winState.target = Math.max(0, Math.min(cachedWinMax, winState.target + rawY * WHEEL_MULTIPLIER));
+      const desired = Math.max(0, Math.min(cachedWinMax, winState.target + rawY * WHEEL_MULTIPLIER));
+      // Clamp maximum inertia lag so fast flicks stay crisp with zero tearing
+      winState.target = Math.max(
+        Math.max(0, winState.current - MAX_LAG),
+        Math.min(Math.min(cachedWinMax, winState.current + MAX_LAG), desired)
+      );
       runGlide(
         winState,
         () => cachedWinMax,

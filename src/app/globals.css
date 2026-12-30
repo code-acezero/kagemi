@@ -321,10 +321,9 @@ h1, h2, h3, h4, h5, h6,
   contain: layout style;
 }
 
-/* Below-the-fold rendering optimization for long feeds/sections */
+/* Below-the-fold layout containment (no content-visibility pop/ghosting on fast scroll) */
 .perf-section {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 380px;
+  contain: layout style;
 }
 
 /* 2. Safe area padding for notched phones and Nav Menus */
@@ -456,27 +455,7 @@ img {
     will-change: transform;
   }
 
-  /* Keep scrolling crisp with zero opacity/scale ghosting on tall feed sections */
-  @keyframes ios-liquid-enter {
-    from {
-      opacity: 1;
-      transform: translate3d(0, 0, 0);
-    }
-    to {
-      opacity: 1;
-      transform: translate3d(0, 0, 0);
-    }
-  }
-
-  @supports (animation-timeline: view()) {
-    .ios-scroll-glide,
-    .page-safe-area main section:not([data-no-glide]),
-    .page-safe-area section:not([data-no-glide]) {
-      animation: ios-liquid-enter linear both;
-      animation-timeline: view();
-      animation-range: entry 0% cover 20%;
-    }
-  }
+  /* Disabled scroll-driven view-timeline animations to prevent ghosting/trailing on fast scroll */
 
   @media (prefers-reduced-motion: reduce) {
     html {
