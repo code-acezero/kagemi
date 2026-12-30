@@ -570,7 +570,7 @@ export default function LandingClient() {
                       exit={{ opacity: 0, y: -12 }}
                       transition={{ duration: 0.34, ease: [0.32, 0.72, 0, 1] }}
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 truncate text-left text-[15.5px] font-medium text-white/28 select-none"
+                      className="pointer-events-none absolute inset-x-0 truncate text-left text-[15.5px] font-medium text-white/40 select-none"
                     >
                       {SEARCH_SUGGESTIONS[suggestionIdx]}
                     </motion.span>
@@ -584,7 +584,7 @@ export default function LandingClient() {
                   onChange={(e) => setLandingQuery(e.target.value)}
                   aria-label="Search anime, movies, or manga"
                   placeholder={searchFocused ? 'Search anime, movies, or manga...' : ''}
-                  className="relative z-10 w-full bg-transparent text-[15.5px] font-medium text-white placeholder-white/28 outline-none"
+                  className="relative z-10 w-full bg-transparent text-[15.5px] font-medium text-white placeholder:text-white/40 outline-none"
                 />
               </div>
               <button
