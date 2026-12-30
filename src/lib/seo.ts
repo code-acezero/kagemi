@@ -7,7 +7,7 @@ export const SITE_URL = (
     ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
     : '') ||
   (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '') ||
-  'https://kagemi.site'
+  'https://kagemigo.vercel.app'
 ).replace(/\/+$/, '');
 
 export interface SmartPageSeoOptions {
