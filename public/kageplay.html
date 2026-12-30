@@ -3697,7 +3697,7 @@
       if (typeof updateGenshinHUD === "function") updateGenshinHUD(d);
       if (typeof kagemiTargetScrollY !== 'undefined' && typeof kagemiScrollY !== 'undefined' && Math.abs(kagemiTargetScrollY - kagemiScrollY) > 0.1) {
         kagemiScrollY += (kagemiTargetScrollY - kagemiScrollY) * 0.18;
-        if (kagemiScreenTex) {
+        if (kagemiScreenTex && !kagemiScreenTex.isVideoTexture) {
           kagemiScreenTex.offset.y = Math.max(0, Math.min(1 - kagemiViewRatio, (kagemiTotalH - kagemiViewH - kagemiScrollY) / kagemiTotalH));
         }
       }
@@ -7083,17 +7083,12 @@ totalEmissiveRadiance*=rTm;`);
     function renderBottomBarCanvas(ctx) {
       const W = 2560, H = 56;
       ctx.save();
-      // Frosted dark bottom interaction bar
-      ctx.fillStyle = 'rgba(5, 7, 12, 0.94)';
+      ctx.fillStyle = 'rgba(9, 9, 11, 0.88)';
       ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = 'rgba(168, 85, 247, 0.3)';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(0, 0, W, H);
-
-      ctx.fillStyle = '#cbd5e1';
-      ctx.font = 'bold 20px monospace';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.font = '600 22px Fredoka, ui-rounded, system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('⚡ SCROLL WITH MOUSE WHEEL TO BROWSE • CLICK SCREEN TO LAUNCH FULL KAGEMI SANCTUARY', W / 2, 36);
+      ctx.fillText('Now Playing · Kagemi Demo   •   Click screen to enter Kagemi', W / 2, 36);
       ctx.restore();
     }
 
@@ -7179,38 +7174,49 @@ totalEmissiveRadiance*=rTm;`);
       kagemiTerminalGroup.add(topCrown);
 
       // =====================================================================
-      // 3. COMPLETE AUTHENTIC MASTER LANDING CANVAS (Zero-Lag UV GPU Scrolling)
+      // 3. LIVE 3D BILLBOARD DEMO VIDEO (replaces legacy landing page canvas)
       // =====================================================================
-      kagemiMasterCanvas = document.createElement('canvas');
-      kagemiMasterCanvas.width = 2560;
-      kagemiMasterCanvas.height = 7200;
-      kagemiMasterCtx = kagemiMasterCanvas.getContext('2d');
+      const demoVideo = document.createElement('video');
+      demoVideo.src = '/videos/demo.mp4';
+      demoVideo.muted = true;
+      demoVideo.defaultMuted = true;
+      demoVideo.loop = true;
+      demoVideo.playsInline = true;
+      demoVideo.setAttribute('playsinline', '');
+      demoVideo.setAttribute('webkit-playsinline', '');
+      demoVideo.setAttribute('muted', '');
+      demoVideo.autoplay = true;
+      demoVideo.preload = 'auto';
+      demoVideo.crossOrigin = 'anonymous';
+      demoVideo.play().catch(() => {});
 
-      renderMasterLandingCanvas(kagemiMasterCtx);
+      // Retry playback automatically on first user interaction if browser blocks autoplay
+      const resumeDemoVideo = () => {
+        if (demoVideo.paused) demoVideo.play().catch(() => {});
+      };
+      window.addEventListener('pointerdown', resumeDemoVideo, { passive: true, once: true });
+      window.addEventListener('keydown', resumeDemoVideo, { passive: true, once: true });
 
-      kagemiScreenTex = new THREE.CanvasTexture(kagemiMasterCanvas);
+      kagemiScreenTex = new THREE.VideoTexture(demoVideo);
       kagemiScreenTex.wrapS = THREE.ClampToEdgeWrapping;
       kagemiScreenTex.wrapT = THREE.ClampToEdgeWrapping;
-      kagemiScreenTex.repeat.set(1.0, kagemiViewRatio);
-      kagemiScreenTex.offset.set(0.0, (kagemiTotalH - kagemiViewH) / kagemiTotalH);
-      kagemiScreenTex.generateMipmaps = true;
-      kagemiScreenTex.minFilter = THREE.LinearMipmapLinearFilter;
+      kagemiScreenTex.generateMipmaps = false;
+      kagemiScreenTex.minFilter = THREE.LinearFilter;
       kagemiScreenTex.magFilter = THREE.LinearFilter;
-      kagemiScreenTex.anisotropy = 16;
       if ('colorSpace' in kagemiScreenTex) {
         kagemiScreenTex.colorSpace = THREE.SRGBColorSpace;
       } else if ('encoding' in kagemiScreenTex) {
         kagemiScreenTex.encoding = THREE.sRGBEncoding;
       }
 
-      // Self-luminous emissive material for crystal clarity in night atmosphere
+      // Self-luminous emissive material for crisp playback in the night sky
       const screenMat = new THREE.MeshStandardMaterial({
         map: kagemiScreenTex,
         emissiveMap: kagemiScreenTex,
         emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: 0.94,
-        roughness: 0.28,
-        metalness: 0.05,
+        emissiveIntensity: 0.96,
+        roughness: 0.24,
+        metalness: 0.04,
         side: THREE.FrontSide
       });
 
@@ -7218,44 +7224,7 @@ totalEmissiveRadiance*=rTm;`);
       kagemiScreenMesh.position.set(0, 780, 32);
       kagemiTerminalGroup.add(kagemiScreenMesh);
 
-      // =====================================================================
-      // 3B. PINNED FROSTED GLASS TOP NAVBAR (Never Scrolls, Always Padded & Crisp)
-      // =====================================================================
-      kagemiTopNavCanvas = document.createElement('canvas');
-      kagemiTopNavCanvas.width = 2560;
-      kagemiTopNavCanvas.height = 104;
-      kagemiTopNavCtx = kagemiTopNavCanvas.getContext('2d');
-      renderTopNavCanvas(kagemiTopNavCtx);
-
-      kagemiTopNavTex = new THREE.CanvasTexture(kagemiTopNavCanvas);
-      kagemiTopNavTex.generateMipmaps = true;
-      kagemiTopNavTex.minFilter = THREE.LinearMipmapLinearFilter;
-      kagemiTopNavTex.magFilter = THREE.LinearFilter;
-      if ('colorSpace' in kagemiTopNavTex) {
-        kagemiTopNavTex.colorSpace = THREE.SRGBColorSpace;
-      } else if ('encoding' in kagemiTopNavTex) {
-        kagemiTopNavTex.encoding = THREE.sRGBEncoding;
-      }
-
-      const navMat = new THREE.MeshStandardMaterial({
-        map: kagemiTopNavTex,
-        emissiveMap: kagemiTopNavTex,
-        emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: 0.95,
-        roughness: 0.2,
-        metalness: 0.05,
-        transparent: true,
-        side: THREE.FrontSide
-      });
-
-      kagemiTopNavMesh = new THREE.Mesh(new THREE.PlaneGeometry(2240, 86), navMat);
-      // Pinned exactly at top of screen mesh: 780 + 1260/2 - 43 = 1367
-      kagemiTopNavMesh.position.set(0, 1367, 33);
-      kagemiTerminalGroup.add(kagemiTopNavMesh);
-
-      // =====================================================================
-      // 3C. PINNED FROSTED GLASS BOTTOM HELP BAR (Zero Lag)
-      // =====================================================================
+      // Clean minimal bottom caption bar (legacy top nav overlay intentionally omitted)
       kagemiBottomBarCanvas = document.createElement('canvas');
       kagemiBottomBarCanvas.width = 2560;
       kagemiBottomBarCanvas.height = 56;
@@ -7281,7 +7250,6 @@ totalEmissiveRadiance*=rTm;`);
       });
 
       kagemiBottomBarMesh = new THREE.Mesh(new THREE.PlaneGeometry(2240, 48), bottomMat);
-      // Pinned exactly at bottom of screen mesh: 780 - 1260/2 + 24 = 174
       kagemiBottomBarMesh.position.set(0, 174, 33);
       kagemiTerminalGroup.add(kagemiBottomBarMesh);
 
