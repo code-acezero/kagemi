@@ -1308,8 +1308,8 @@ export default function FlixverseWatchClient() {
                 />
               </div>
 
-              <div className="flex min-w-0 flex-1 flex-col items-center justify-between gap-4 text-center md:items-start md:text-left">
-                <div className="flex flex-col items-center md:items-start">
+              <div className="flex w-full min-w-0 flex-1 flex-col items-center justify-between gap-4 text-center md:items-start md:text-left">
+                <div className="flex w-full flex-col items-center md:items-start">
                   <div className="mb-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[13px] font-semibold md:justify-start">
                     <span style={{ color: palette.primary }}>HD</span>
                     {!isMovie && episodes.length > 0 && (
