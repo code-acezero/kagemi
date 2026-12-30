@@ -253,7 +253,7 @@ async function fetchHindiDramaServers(
       if (l.includes('morencius') || l.includes('vidmoly')) return 'VidMoly (Hindi)';
       if (l.includes('streamtape')) return 'Streamtape (Hindi)';
       if (l.includes('mixdrop') || l.includes('mxdrop')) return 'MixDrop (Hindi)';
-      if (l.includes('vidly.pro')) return 'Vidly (Hindi)';
+      if (l.includes('vidly.pro')) return 'Vidly (Multi-Audio · Manual)';
       if (l.includes('rpm') || l.includes('bolly')) return 'RPM (Hindi)';
       return `Server ${idKey} (Hindi)`;
     };

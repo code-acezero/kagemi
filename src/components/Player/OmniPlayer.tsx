@@ -2276,6 +2276,7 @@ const OmniPlayer = forwardRef<OmniPlayerRef, OmniPlayerProps>(({
       >
         <IframeAdShield enabled={true} className="relative w-full h-full">
           <iframe
+            key={activeIframeSrc}
             src={activeIframeSrc}
             className="w-full h-full border-0"
             allowFullScreen
