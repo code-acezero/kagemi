@@ -32,14 +32,19 @@ interface MirrorDef {
   name: string;
   base: string;
   searchPath: string;
+  watchPrefix?: string;
 }
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
-// Ordered live, non-CF-challenged mirrors (anikoto.cz excluded when CF-gated)
+// Ordered live, non-CF-challenged mirrors (anikoto.cz skipped due to CF challenge)
 const MIRRORS: MirrorDef[] = [
   { name: 'anikototv', base: 'https://anikototv.bz', searchPath: '/filter?keyword=' },
+  { name: '9animez', base: 'https://9animez.org', searchPath: '/filter?keyword=' },
+  { name: 'anichi', base: 'https://anichi.cz', searchPath: '/search?keyword=', watchPrefix: '/anime/' },
+  { name: 'anichi-bz', base: 'https://anichi.bz', searchPath: '/search?keyword=', watchPrefix: '/anime/' },
+  { name: 'anichi-moe', base: 'https://anichi.moe', searchPath: '/search?keyword=', watchPrefix: '/anime/' },
   { name: 'hianimez', base: 'https://hianimez.org', searchPath: '/search?keyword=' },
   { name: 'animesogo', base: 'https://animesogo.to', searchPath: '/filter?keyword=' },
   { name: 'anisuge', base: 'https://anisuge.tv', searchPath: '/filter?keyword=' },
@@ -123,9 +128,12 @@ async function resolveFromMirror(
   const searchHtml = await fetchText(searchUrl, { 'User-Agent': UA, Referer: `${mirror.base}/` }, 4200);
   if (!searchHtml) return null;
 
-  // Find candidate /watch/... links
+  // Find candidate /watch/... or /anime/... links
   const candidates = new Set<string>();
-  for (const m of searchHtml.matchAll(/href="(https?:\/\/[^"]+\/watch\/[^"]+|\/watch\/[^"]+)"/gi)) {
+  const linkRegex = mirror.watchPrefix
+    ? /href="(https?:\/\/[^"]+\/anime\/[^"]+|\/anime\/[^"]+)"/gi
+    : /href="(https?:\/\/[^"]+\/watch\/[^"]+|\/watch\/[^"]+)"/gi;
+  for (const m of searchHtml.matchAll(linkRegex)) {
     const href = m[1];
     if (href.includes('watch2gether')) continue;
     candidates.add(href.startsWith('http') ? href : `${mirror.base}${href}`);
@@ -144,7 +152,7 @@ async function resolveFromMirror(
 
   // Normalize to requested episode watch page
   const cleanWatchBase = bestUrl.replace(/\/ep-\d+.*$/, '');
-  const watchPageUrl = `${cleanWatchBase}/ep-${epNum}`;
+  const watchPageUrl = mirror.watchPrefix ? cleanWatchBase : `${cleanWatchBase}/ep-${epNum}`;
   const watchHtml = await fetchText(watchPageUrl, { 'User-Agent': UA, Referer: searchUrl }, 4200);
   if (!watchHtml) return null;
 
@@ -181,16 +189,36 @@ async function resolveFromMirror(
   const epIds = epMatch ? epMatch[1] || epMatch[2] : '';
   if (!epIds) return null;
 
-  // Fetch server list JSON for this episode
-  const srvListRaw = await fetchText(
-    `${mirror.base}/ajax/server/list?servers=${encodeURIComponent(epIds)}`,
-    {
-      'User-Agent': UA,
-      Referer: watchPageUrl,
-      'X-Requested-With': 'XMLHttpRequest',
-    },
-    4200
-  );
+  // Extract Anichi KuMapper attributes (data-mal, data-slug, data-timestamp) when present
+  const epTagMatch = epHtml.match(new RegExp(`<(?:a|li)[^>]*data-num="${epNum}"[^>]*>`, 'i'));
+  const epTag = epTagMatch ? epTagMatch[0] : '';
+  const mapMal = epTag.match(/data-mal="([^"]+)"/i)?.[1] || '';
+  const mapSlug = epTag.match(/data-slug="([^"]+)"/i)?.[1] || '';
+  const mapTs = epTag.match(/data-timestamp="([^"]+)"/i)?.[1] || '';
+
+  // Fetch server list JSON for this episode (+ KuMapper external sources in parallel)
+  const [srvListRaw, mapperRaw] = await Promise.all([
+    fetchText(
+      `${mirror.base}/ajax/server/list?servers=${encodeURIComponent(epIds)}`,
+      {
+        'User-Agent': UA,
+        Referer: watchPageUrl,
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      4200
+    ),
+    mapMal && mapSlug && mapTs
+      ? fetchText(
+          `https://mapper.nekostream.site/api/mal/${encodeURIComponent(mapMal)}/${encodeURIComponent(mapSlug)}/${encodeURIComponent(mapTs)}`,
+          {
+            'User-Agent': UA,
+            Referer: `${mirror.base}/`,
+            Origin: mirror.base,
+          },
+          4200
+        )
+      : Promise.resolve(null),
+  ]);
   if (!srvListRaw) return null;
 
   let srvHtml = '';
@@ -305,6 +333,35 @@ async function resolveFromMirror(
       });
     })
   );
+
+  if (servers.length === 0 && !mapperRaw) return null;
+
+  // Merge KuMapper external stream URLs (Vidstream / Vibe-Stream / Kiwi-Stream) when present
+  if (mapperRaw) {
+    try {
+      const mPayload = JSON.parse(mapperRaw);
+      for (const [sourceKey, entry] of Object.entries<any>(mPayload || {})) {
+        if (sourceKey === 'status' || !entry || typeof entry !== 'object') continue;
+        for (const bucket of ['sub', 'dub'] as const) {
+          const streamUrl = String(entry?.[bucket]?.url || '').trim();
+          if (!streamUrl || !streamUrl.startsWith('http') || seenUrls.has(streamUrl)) continue;
+          seenUrls.add(streamUrl);
+          const shortName = shortServerLabel(sourceKey, streamUrl, bucket);
+          const isM3u8 = /\.m3u8(\?|$)/i.test(streamUrl);
+          const isMp4 = /\.mp4(\?|$)/i.test(streamUrl);
+          servers.push({
+            serverId: `mapper-${sourceKey}-${bucket}`,
+            serverName: shortName,
+            url: streamUrl,
+            type: isM3u8 ? 'm3u8' : isMp4 ? 'mp4' : 'embed',
+            referer: 'https://mapper.nekostream.site/',
+            audio: bucket,
+            source: 'anichi-mapper',
+          });
+        }
+      }
+    } catch {}
+  }
 
   if (servers.length === 0) return null;
   return { mirrorUsed: mirror.name, servers, subtitles, intro, outro };

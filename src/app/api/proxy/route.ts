@@ -41,6 +41,9 @@ const REFERER_MAP: Record<string, string> = {
     'anisuge': 'https://anisuge.tv/',
     'anixtv': 'https://anixtv.me/',
     'animixplay': 'https://animixplay.cz/',
+    '9animez': 'https://9animez.org/',
+    'anichi': 'https://anichi.cz/',
+    'nekostream': 'https://mapper.nekostream.site/',
 
     // --- Blakite / Rumble Cloud (Hindi & Special Dubs) ---
     'blakite': 'https://blakiteapi.xyz/',
