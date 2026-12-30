@@ -114,13 +114,13 @@ function buildBoltTree(
 }
 
 /**
- * Sample the live RGB color matching the sphere's 8s Warm Mint -> Blue-Green Teal -> Seafoam cycle.
+ * Sample the live RGB color matching the sphere's 8s Crisp Orange -> Amber -> White-Orange cycle.
  */
 function sampleCycleRgb(tSec: number): [number, number, number] {
     const p = ((tSec % 8) + 8) % 8 / 8; // 0..1
-    const c0: [number, number, number] = [45, 212, 191];   // Warm mint teal (#2dd4bf)
-    const c1: [number, number, number] = [20, 184, 166];   // Balanced blue-green (#14b8a6)
-    const c2: [number, number, number] = [110, 231, 183];  // Soft warm mint (#6ee7b7)
+    const c0: [number, number, number] = [249, 115, 22];   // Crisp orange (#f97316)
+    const c1: [number, number, number] = [234, 88, 12];    // Deep orange (#ea580c)
+    const c2: [number, number, number] = [251, 146, 60];   // Warm bright orange (#fb923c)
 
     const lerp = (a: [number, number, number], b: [number, number, number], f: number): [number, number, number] => [
         Math.round(a[0] + (b[0] - a[0]) * f),
@@ -522,43 +522,35 @@ const ShadowLogo = ({
                 <svg className="absolute w-0 h-0 pointer-events-none" aria-hidden="true">
                     <defs>
                         <linearGradient id={`frosted_white_${id}`} x1="12%" y1="4%" x2="88%" y2="96%">
-                            <stop offset="0%" stopColor="#fffaf0" stopOpacity="0.98" />
-                            <stop offset="48%" stopColor="#f3e6cc" stopOpacity="0.94" />
-                            <stop offset="100%" stopColor="#e2cfa8" stopOpacity="0.9">
-                                <animate
-                                    attributeName="stop-color"
-                                    values="#e2cfa8;#ccfbf1;#e7dcbf;#e2cfa8"
-                                    keyTimes="0;0.35;0.68;1"
-                                    dur="8s"
-                                    repeatCount="indefinite"
-                                />
-                            </stop>
+                            <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
+                            <stop offset="55%" stopColor="#f4f4f5" stopOpacity="0.96" />
+                            <stop offset="100%" stopColor="#e4e4e7" stopOpacity="0.92" />
                         </linearGradient>
 
                         <linearGradient id={`crimson_purple_${id}`} x1="8%" y1="0%" x2="92%" y2="100%">
-                            <stop offset="0%" stopColor="#5eead4">
+                            <stop offset="0%" stopColor="#fb923c">
                                 <animate
                                     attributeName="stop-color"
-                                    values="#5eead4;#2dd4bf;#6ee7b7;#5eead4"
-                                    keyTimes="0;0.35;0.68;1"
+                                    values="#fb923c;#f97316;#18181b;#fb923c"
+                                    keyTimes="0;0.38;0.72;1"
                                     dur="8s"
                                     repeatCount="indefinite"
                                 />
                             </stop>
-                            <stop offset="48%" stopColor="#14b8a6">
+                            <stop offset="50%" stopColor="#f97316">
                                 <animate
                                     attributeName="stop-color"
-                                    values="#14b8a6;#0d9488;#10b981;#14b8a6"
-                                    keyTimes="0;0.35;0.68;1"
+                                    values="#f97316;#ea580c;#09090b;#f97316"
+                                    keyTimes="0;0.38;0.72;1"
                                     dur="8s"
                                     repeatCount="indefinite"
                                 />
                             </stop>
-                            <stop offset="100%" stopColor="#115e59">
+                            <stop offset="100%" stopColor="#9a3412">
                                 <animate
                                     attributeName="stop-color"
-                                    values="#115e59;#134e4a;#0f766e;#115e59"
-                                    keyTimes="0;0.35;0.68;1"
+                                    values="#9a3412;#c2410c;#000000;#9a3412"
+                                    keyTimes="0;0.38;0.72;1"
                                     dur="8s"
                                     repeatCount="indefinite"
                                 />
@@ -566,37 +558,37 @@ const ShadowLogo = ({
                         </linearGradient>
 
                         <radialGradient id={`inner_frost_${id}`} cx="36%" cy="28%" r="72%">
-                            <stop offset="0%" stopColor="#fffaf0" stopOpacity="0.32" />
-                            <stop offset="45%" stopColor="#f3e6cc" stopOpacity="0.09" />
+                            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.32" />
+                            <stop offset="45%" stopColor="#ffffff" stopOpacity="0.08" />
                             <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
                         </radialGradient>
 
                         <linearGradient id={`specular_glare_${id}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                            <stop offset="0%" stopColor="#fffaf0" stopOpacity="0.54" />
-                            <stop offset="48%" stopColor="#f3e6cc" stopOpacity="0.12" />
+                            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.54" />
+                            <stop offset="48%" stopColor="#ffffff" stopOpacity="0.12" />
                             <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
                         </linearGradient>
 
                         <linearGradient id={`rim_glass_${id}`} x1="0%" y1="0%" x2="100%" y2="100%">
-                            <stop offset="0%" stopColor="#fffaf0" stopOpacity="0.96" />
-                            <stop offset="50%" stopColor="#2dd4bf" stopOpacity="0.9">
+                            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.96" />
+                            <stop offset="50%" stopColor="#f97316" stopOpacity="0.92">
                                 <animate
                                     attributeName="stop-color"
-                                    values="#2dd4bf;#14b8a6;#5eead4;#2dd4bf"
-                                    keyTimes="0;0.35;0.68;1"
+                                    values="#f97316;#fb923c;#27272a;#f97316"
+                                    keyTimes="0;0.38;0.72;1"
                                     dur="8s"
                                     repeatCount="indefinite"
                                 />
                             </stop>
-                            <stop offset="100%" stopColor="#f3e6cc" stopOpacity="0.78" />
+                            <stop offset="100%" stopColor="#ffffff" stopOpacity="0.76" />
                         </linearGradient>
                     </defs>
                 </svg>
 
-                {/* Ambient Warm Cream & Blue-Green Mint Glow Wrapper (static filter = zero repaint cost) */}
+                {/* Ambient White, Black & Orange Glow Wrapper (static filter = zero repaint cost) */}
                 <div
                     className="shadow-logo-sphere w-full h-full flex items-center justify-center"
-                    style={{ filter: 'drop-shadow(0 2px 9px rgba(45, 212, 191, 0.45))' }}
+                    style={{ filter: 'drop-shadow(0 2px 9px rgba(249, 115, 22, 0.45))' }}
                 >
                     <svg
                         viewBox="0 0 32 32"

@@ -32,7 +32,7 @@
     --accent-deep: #7f1d1d;      /* Blood Crimson */
     --accent-bright: #dc2626;    /* Signal Crimson */
     --accent-soft: #f87171;      /* Legible Red on Dark */
-    --accent-glow: rgba(45, 212, 191, 0.32);
+    --accent-glow: rgba(249, 115, 22, 0.36);
 
     /* 3. Legacy Variables & Nav Safe Areas */
     --primary-color: #ffffff; 
@@ -253,12 +253,12 @@ button:focus:not(:focus-visible),
 
 /* 3. Global Selection Color (Deep Crimson Glass — Crisp Contrast) */
 ::selection {
-  background: rgba(45, 212, 191, 0.32);
+  background: rgba(249, 115, 22, 0.38);
   color: #ffffff;
 }
 html.light ::selection,
 .light ::selection {
-  background: rgba(20, 184, 166, 0.24);
+  background: rgba(249, 115, 22, 0.24);
   color: #09090b;
 }
 
