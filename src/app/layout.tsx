@@ -83,8 +83,18 @@ export async function generateMetadata(): Promise<Metadata> {
     cachedSiteConfig = { data: {}, expiry: Date.now() + 60 * 1000 };
   }
 
+  const resolvedSiteUrl = (
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : '') ||
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '') ||
+    'https://kagemi.site'
+  ).replace(/\/+$/, '');
+  const resolvedOgImage = `${resolvedSiteUrl}${SITE_CONFIG.ogImage}`;
+
   return {
-    metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://kagemi.site'),
+    metadataBase: new URL(resolvedSiteUrl),
     title: {
       default: config.seo_title,
       template: `%s, ${config.site_name}`
@@ -112,17 +122,25 @@ export async function generateMetadata(): Promise<Metadata> {
       type: "website",
       locale: "en_US",
       alternateLocale: SITE_CONFIG.locales,
-      url: "https://kagemi.site",
+      url: resolvedSiteUrl,
       siteName: config.site_name,
       title: config.seo_title,
       description: config.seo_desc,
-      images: [{ url: SITE_CONFIG.ogImage, width: 1200, height: 630, alt: config.site_name }],
+      images: [
+        {
+          url: resolvedOgImage,
+          width: 1200,
+          height: 630,
+          type: resolvedOgImage.endsWith('.png') ? 'image/png' : 'image/jpeg',
+          alt: config.site_name,
+        },
+      ],
     },
     twitter: {
       card: "summary_large_image",
       title: config.seo_title,
       description: config.seo_desc,
-      images: [SITE_CONFIG.ogImage],
+      images: [resolvedOgImage],
       creator: "@KagemiAnime",
     },
     icons: {

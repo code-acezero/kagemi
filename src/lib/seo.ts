@@ -1,7 +1,14 @@
 import type { Metadata } from 'next';
 import { SITE_CONFIG } from '@/lib/site-config';
 
-export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://kagemi.site').replace(/\/+$/, '');
+export const SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : '') ||
+  (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '') ||
+  'https://kagemi.site'
+).replace(/\/+$/, '');
 
 export interface SmartPageSeoOptions {
   /** Short page title WITHOUT "| Kagemi" (root template appends it once) */
@@ -77,7 +84,15 @@ export function buildPageMetadata(opts: SmartPageSeoOptions): Metadata {
       siteName: SITE_CONFIG.name,
       title: fullTitle,
       description: opts.description,
-      images: [{ url: ogImage, width: 1200, height: 630, alt: fullTitle }],
+      images: [
+        {
+          url: ogImage,
+          width: 1200,
+          height: 630,
+          type: ogImage.endsWith('.png') ? 'image/png' : 'image/jpeg',
+          alt: fullTitle,
+        },
+      ],
     },
     twitter: {
       card: 'summary_large_image',
