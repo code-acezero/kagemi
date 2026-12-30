@@ -80,10 +80,14 @@ function scoreSlugMatch(queryTitle: string, candidateHref: string): number {
   const ratio = hits / qTokens.length;
   if (ratio < 0.6) return 0;
 
-  // Penalize unwanted season mismatches if query doesn't specify a season
-  const qHasS2 = /\b(?:season\s*2|2nd\s*season|s2)\b/i.test(queryTitle);
-  const sHasS2 = /\b(?:season-2|2nd-season|s2)\b/i.test(slug);
-  if (qHasS2 !== sHasS2) return ratio * 0.5;
+  // Normalize ordinal season numbers so "Season 2" matches "2nd Season" / "s2" cleanly
+  const seasonNumOf = (str: string) => {
+    const m = str.match(/\b(?:season\s*(\d+)|(\d+)(?:st|nd|rd|th)\s*season|s(\d+))\b/i);
+    return m ? m[1] || m[2] || m[3] : '';
+  };
+  const qSeason = seasonNumOf(queryTitle);
+  const sSeason = seasonNumOf(slug.replace(/-/g, ' '));
+  if (qSeason !== sSeason) return ratio * 0.45;
 
   // Penalize mini-anime / OVA spin-offs unless requested
   const qHasSpecial = /\b(?:mini|ova|special|recap|chibi)\b/i.test(queryTitle);

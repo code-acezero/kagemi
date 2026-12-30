@@ -357,8 +357,11 @@ export default function FlixverseWatchClient() {
     const found = activeServerUrl
       ? allServers.findIndex((s) => s.url === activeServerUrl)
       : -1;
-    return found >= 0 ? found : 0;
-  }, [allServers, activeServerUrl]);
+    if (found >= 0 && serverPings[allServers[found].url] !== 'error') return found;
+    // Never stay stuck on a timed-out/broken server when a working one is available
+    const firstWorking = allServers.findIndex((s) => serverPings[s.url] !== 'error');
+    return firstWorking >= 0 ? firstWorking : (found >= 0 ? found : 0);
+  }, [allServers, activeServerUrl, serverPings]);
 
   const activeServer: DramaServer | null = activeServerIdx >= 0 ? allServers[activeServerIdx] : null;
   const isEmbedStream = activeServer?.type === 'iframe';
@@ -397,13 +400,24 @@ export default function FlixverseWatchClient() {
           }
           const ms = Math.max(24, Math.round(performance.now() - start));
           results.push({ url: srv.url, type: srv.type, ms });
-          setServerPings((prev) => ({ ...prev, [srv.url]: ms }));
-          // Start immediately on the very first responding server matching user's language preference
-          if (autoPick && !userSelectedServerRef.current) {
-            setActiveServerUrl((curr) => curr || srv.url);
-          }
+          setServerPings((prev) => {
+            const next = { ...prev, [srv.url]: ms };
+            if (autoPick && !userSelectedServerRef.current) {
+              setActiveServerUrl((curr) => (!curr || next[curr] === 'error' ? srv.url : curr));
+            }
+            return next;
+          });
         } catch {
-          setServerPings((prev) => ({ ...prev, [srv.url]: 'error' }));
+          setServerPings((prev) => {
+            const next: Record<string, number | 'checking' | 'error'> = { ...prev, [srv.url]: 'error' };
+            if (autoPick && !userSelectedServerRef.current) {
+              const fallback = servers.find((c) => c.url !== srv.url && next[c.url] !== 'error');
+              if (fallback) {
+                setActiveServerUrl((curr) => (curr === srv.url ? fallback.url : curr));
+              }
+            }
+            return next;
+          });
         }
       })
     );

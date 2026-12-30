@@ -559,8 +559,13 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
     });
   }, [currentServers, serverPings]);
 
-  const activeServer =
-    rankedServers.find((s) => s.serverId === activeServerId) || rankedServers[0] || null;
+  const activeServer = useMemo(() => {
+    const picked = rankedServers.find((s) => s.serverId === activeServerId);
+    if (picked && serverPings[picked.serverId] !== 'error') return picked;
+    // Never stay stuck on a timed-out/broken server if a working server is available
+    const firstWorking = rankedServers.find((s) => serverPings[s.serverId] !== 'error');
+    return firstWorking || picked || rankedServers[0] || null;
+  }, [rankedServers, activeServerId, serverPings]);
 
   const measureServerPings = useCallback(async (servers: StreamServer[], autoPickBest = false) => {
     if (!servers.length) return;
@@ -597,13 +602,25 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
           }
           const ms = Math.max(12, Math.round(performance.now() - start));
           results.push({ serverId: srv.serverId, type: srv.type, ms });
-          setServerPings((prev) => ({ ...prev, [srv.serverId]: ms }));
-          // Start immediately on the very first responding server matching user's language preference
-          if (autoPickBest && !userPickedServerRef.current) {
-            setActiveServerId((curr) => curr || srv.serverId);
-          }
+          setServerPings((prev) => {
+            const next = { ...prev, [srv.serverId]: ms };
+            // Start immediately on first working server, and replace if currently stuck on a failed one
+            if (autoPickBest && !userPickedServerRef.current) {
+              setActiveServerId((curr) => (!curr || next[curr] === 'error' ? srv.serverId : curr));
+            }
+            return next;
+          });
         } catch {
-          setServerPings((prev) => ({ ...prev, [srv.serverId]: 'error' }));
+          setServerPings((prev) => {
+            const next: Record<string, number | 'checking' | 'error'> = { ...prev, [srv.serverId]: 'error' };
+            if (autoPickBest && !userPickedServerRef.current) {
+              const fallback = servers.find((c) => c.serverId !== srv.serverId && next[c.serverId] !== 'error');
+              if (fallback) {
+                setActiveServerId((curr) => (curr === srv.serverId ? fallback.serverId : curr));
+              }
+            }
+            return next;
+          });
         } finally {
           clearTimeout(timeout);
         }
