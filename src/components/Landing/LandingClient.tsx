@@ -160,7 +160,6 @@ export default function LandingClient() {
     right: { x: number; w: number };
   } | null>(null);
   const [bgImage, setBgImage] = useState<string>(HERO_BG_IMAGES[0]);
-  const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [trending, setTrending] = useState<UniversalAnimeBase[]>([]);
   const [socialPosts, setSocialPosts] = useState<any[]>([]);
 
@@ -200,7 +199,7 @@ export default function LandingClient() {
       ro?.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [installPrompt, isCheckingAuth]);
+  }, [isCheckingAuth]);
 
   useEffect(() => {
     if (heroHovering) {
@@ -280,12 +279,6 @@ export default function LandingClient() {
   useEffect(() => {
     setBgImage(HERO_BG_IMAGES[Math.floor(Math.random() * HERO_BG_IMAGES.length)]);
 
-    const pwaHandler = (e: Event) => {
-      e.preventDefault();
-      setInstallPrompt(e);
-    };
-    window.addEventListener('beforeinstallprompt', pwaHandler);
-
     const init = async () => {
       const isAndroidAPK =
         typeof window !== 'undefined' &&
@@ -352,9 +345,6 @@ export default function LandingClient() {
     };
 
     init();
-    return () => {
-      window.removeEventListener('beforeinstallprompt', pwaHandler);
-    };
   }, [router, isEmbedded]);
 
   const initializeAudio = useCallback(() => {
@@ -373,13 +363,6 @@ export default function LandingClient() {
     initializeAudio();
     router.push('/home');
   }, [initializeAudio, router]);
-
-  const handleInstallClick = useCallback(async () => {
-    if (!installPrompt) return;
-    installPrompt.prompt();
-    const { outcome } = await installPrompt.userChoice;
-    if (outcome === 'accepted') setInstallPrompt(null);
-  }, [installPrompt]);
 
   const shareUrl = typeof window !== 'undefined' ? window.location.origin : 'https://kagemi.site';
   const shareText = 'Stream anime, cinema, shorts, and manga on Kagemi.';
@@ -777,21 +760,6 @@ export default function LandingClient() {
                       Explore
                     </motion.span>
                   </Link>
-
-                  {installPrompt && (
-                    <button
-                      type="button"
-                      onClick={handleInstallClick}
-                      className={`relative z-10 ios-tap inline-flex h-12 items-center gap-2 rounded-full px-5 text-[15px] font-semibold transition-colors duration-500 cursor-pointer ${
-                        isExpanded
-                          ? 'text-[#09090b] font-bold'
-                          : 'text-[#f3e6cc] hover:text-white'
-                      }`}
-                    >
-                      <KagemiIcon name="download" size={17} />
-                      <span>Install</span>
-                    </button>
-                  )}
                 </div>
               );
             })()}
