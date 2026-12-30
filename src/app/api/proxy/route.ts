@@ -31,7 +31,16 @@ const REFERER_MAP: Record<string, string> = {
     'megaplay': 'https://megaplay.buzz/',
     'megap': 'https://megaplay.buzz/',
     'tcdn': 'https://megaplay.buzz/',
-    'anikoto': 'https://anikoto.net/',
+    'anikoto': 'https://anikototv.bz/',
+    'vidtube': 'https://vidtube.site/',
+    'mysubsplay': 'https://megaplay.buzz/',
+    'emeralddrift': 'https://megaplay.buzz/',
+    'crystaldrift': 'https://vidtube.site/',
+    'hianimez': 'https://hianimez.org/',
+    'animesogo': 'https://animesogo.to/',
+    'anisuge': 'https://anisuge.tv/',
+    'anixtv': 'https://anixtv.me/',
+    'animixplay': 'https://animixplay.cz/',
 
     // --- Blakite / Rumble Cloud (Hindi & Special Dubs) ---
     'blakite': 'https://blakiteapi.xyz/',

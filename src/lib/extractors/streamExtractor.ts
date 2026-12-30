@@ -10,6 +10,7 @@ import {
   dissectMegaPlay,
   type DissectedEmbedResult,
 } from './embedDissector';
+import { fetchAnikotoMirrorServers } from './anikotoMirrorExtractor';
 
 export const NHOLM_DEAD_HOSTS_REMOVED = [
   'vidsrc.icu',
@@ -1170,6 +1171,39 @@ export async function resolveUnifiedStreams({
           if (kgServers?.length) {
             for (const s of kgServers) pushUniqueServer(serversByAudio.hi, s);
           }
+        })
+        .catch(() => {})
+    );
+
+    // D4. Anikoto / HiAnimez / AnimeSogo / AniSuge / AnixTV / AnimixPlay live mirror aggregator
+    sourcesChecked.push('anikoto-mirrors');
+    tasks.push(
+      fetchAnikotoMirrorServers(title, epNum)
+        .then((mirrorRes) => {
+          if (!mirrorRes) return;
+          for (const s of mirrorRes.servers) {
+            const targetBucket = s.audio === 'dub' ? serversByAudio.en : serversByAudio[primarySubId];
+            pushUniqueServer(targetBucket, {
+              serverId: s.serverId,
+              serverName: s.serverName,
+              url: s.url,
+              type: s.type,
+              quality: s.quality,
+              referer: s.referer,
+              source: s.source,
+            });
+          }
+          if (mirrorRes.subtitles.length && globalSubtitles.length === 0) {
+            globalSubtitles = mirrorRes.subtitles.map((t) => ({
+              url: t.url,
+              lang: t.lang,
+              label: t.lang,
+              kind: 'captions',
+              ...(t.default ? { default: true } : {}),
+            }));
+          }
+          if (mirrorRes.intro && !introData) introData = mirrorRes.intro;
+          if (mirrorRes.outro && !outroData) outroData = mirrorRes.outro;
         })
         .catch(() => {})
     );
