@@ -811,26 +811,7 @@ export default function HomeSpotlight({
                 </button>
               </div>
             ) : (
-              {(() => {
-              const prevItem = safe[(activeIdx - 1 + len) % len]?.item;
-              return prevItem ? (
-                <div className="hidden justify-start lg:flex">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playGummyTap();
-                      go(index - 1, -1);
-                    }}
-                    className="inline-flex max-w-[220px] items-center gap-1.5 truncate text-[12.5px] font-medium text-zinc-400 transition-colors hover:text-[color:var(--exp-cream)] cursor-pointer"
-                  >
-                    <KagemiIcon name="chevron-left" size={13} className="shrink-0" />
-                    <span className="truncate">{cleanTitle(prevItem.title)}</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="hidden lg:block" />
-              );
-            })()}
+              <div className="hidden lg:block" />
             )}
           </div>
         )}
