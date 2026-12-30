@@ -140,12 +140,12 @@ export const AscendingOmniPlayerLoader = memo(({
       <svg className="pointer-events-none absolute h-0 w-0" aria-hidden="true">
         <defs>
           <linearGradient id={`kagemi_white_${id}`} x1="12%" y1="4%" x2="88%" y2="96%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.98" />
-            <stop offset="48%" stopColor="#f8f4ff" stopOpacity="0.92" />
-            <stop offset="100%" stopColor="#ffe4e6" stopOpacity="0.88">
+            <stop offset="0%" stopColor="#fffaf0" stopOpacity="0.98" />
+            <stop offset="48%" stopColor="#f3e6cc" stopOpacity="0.94" />
+            <stop offset="100%" stopColor="#e2cfa8" stopOpacity="0.9">
               <animate
                 attributeName="stop-color"
-                values="#ffe4e6;#fce7f3;#ede9fe;#ffe4e6"
+                values="#e2cfa8;#ccfbf1;#e7dcbf;#e2cfa8"
                 keyTimes="0;0.35;0.68;1"
                 dur="7.2s"
                 repeatCount="indefinite"
@@ -154,28 +154,28 @@ export const AscendingOmniPlayerLoader = memo(({
           </linearGradient>
 
           <linearGradient id={`kagemi_accent_${id}`} x1="8%" y1="0%" x2="92%" y2="100%">
-            <stop offset="0%" stopColor="#c8102e">
+            <stop offset="0%" stopColor="#5eead4">
               <animate
                 attributeName="stop-color"
-                values="#c8102e;#db2777;#9333ea;#c8102e"
+                values="#5eead4;#2dd4bf;#6ee7b7;#5eead4"
                 keyTimes="0;0.35;0.68;1"
                 dur="7.2s"
                 repeatCount="indefinite"
               />
             </stop>
-            <stop offset="48%" stopColor="#9b0b22">
+            <stop offset="48%" stopColor="#14b8a6">
               <animate
                 attributeName="stop-color"
-                values="#9b0b22;#9d174d;#6d28d9;#9b0b22"
+                values="#14b8a6;#0d9488;#10b981;#14b8a6"
                 keyTimes="0;0.35;0.68;1"
                 dur="7.2s"
                 repeatCount="indefinite"
               />
             </stop>
-            <stop offset="100%" stopColor="#560516">
+            <stop offset="100%" stopColor="#115e59">
               <animate
                 attributeName="stop-color"
-                values="#560516;#500724;#3b0764;#560516"
+                values="#115e59;#134e4a;#0f766e;#115e59"
                 keyTimes="0;0.35;0.68;1"
                 dur="7.2s"
                 repeatCount="indefinite"
@@ -184,29 +184,29 @@ export const AscendingOmniPlayerLoader = memo(({
           </linearGradient>
 
           <radialGradient id={`kagemi_inner_${id}`} cx="36%" cy="28%" r="72%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.3" />
-            <stop offset="45%" stopColor="#ffffff" stopOpacity="0.08" />
+            <stop offset="0%" stopColor="#fffaf0" stopOpacity="0.32" />
+            <stop offset="45%" stopColor="#f3e6cc" stopOpacity="0.09" />
             <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
           </radialGradient>
 
           <linearGradient id={`kagemi_spec_${id}`} x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.52" />
-            <stop offset="48%" stopColor="#ffffff" stopOpacity="0.12" />
+            <stop offset="0%" stopColor="#fffaf0" stopOpacity="0.54" />
+            <stop offset="48%" stopColor="#f3e6cc" stopOpacity="0.12" />
             <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
           </linearGradient>
 
           <linearGradient id={`kagemi_rim_${id}`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.96" />
-            <stop offset="50%" stopColor="#e11d48" stopOpacity="0.92">
+            <stop offset="0%" stopColor="#fffaf0" stopOpacity="0.96" />
+            <stop offset="50%" stopColor="#2dd4bf" stopOpacity="0.9">
               <animate
                 attributeName="stop-color"
-                values="#e11d48;#ec4899;#a855f7;#e11d48"
+                values="#2dd4bf;#14b8a6;#5eead4;#2dd4bf"
                 keyTimes="0;0.35;0.68;1"
                 dur="7.2s"
                 repeatCount="indefinite"
               />
             </stop>
-            <stop offset="100%" stopColor="#ffffff" stopOpacity="0.72" />
+            <stop offset="100%" stopColor="#f3e6cc" stopOpacity="0.78" />
           </linearGradient>
         </defs>
       </svg>
@@ -218,7 +218,7 @@ export const AscendingOmniPlayerLoader = memo(({
             className="kagemi-aura-layer absolute inset-0 rounded-full will-change-[opacity]"
             style={{
               background:
-                'radial-gradient(circle, rgba(200,16,46,0.22) 0%, rgba(155,11,34,0.08) 42%, rgba(0,0,0,0) 72%)',
+                'radial-gradient(circle, rgba(45,212,191,0.2) 0%, rgba(15,118,110,0.08) 42%, rgba(0,0,0,0) 72%)',
               animation: 'kagemi-fuse-crimson 7.2s ease-in-out infinite',
             }}
           />
@@ -226,7 +226,7 @@ export const AscendingOmniPlayerLoader = memo(({
             className="kagemi-aura-layer absolute inset-0 rounded-full will-change-[opacity]"
             style={{
               background:
-                'radial-gradient(circle, rgba(219,39,119,0.2) 0%, rgba(157,23,77,0.08) 42%, rgba(0,0,0,0) 72%)',
+                'radial-gradient(circle, rgba(20,184,166,0.2) 0%, rgba(17,94,89,0.08) 42%, rgba(0,0,0,0) 72%)',
               animation: 'kagemi-fuse-rose 7.2s ease-in-out infinite',
             }}
           />
@@ -234,7 +234,7 @@ export const AscendingOmniPlayerLoader = memo(({
             className="kagemi-aura-layer absolute inset-0 rounded-full will-change-[opacity]"
             style={{
               background:
-                'radial-gradient(circle, rgba(147,51,234,0.24) 0%, rgba(109,40,217,0.09) 42%, rgba(0,0,0,0) 72%)',
+                'radial-gradient(circle, rgba(243,230,204,0.18) 0%, rgba(94,234,212,0.09) 42%, rgba(0,0,0,0) 72%)',
               animation: 'kagemi-fuse-purple 7.2s ease-in-out infinite',
             }}
           />
@@ -257,7 +257,7 @@ export const AscendingOmniPlayerLoader = memo(({
               className="kagemi-ripple-layer"
               style={{
                 background:
-                  'radial-gradient(circle, rgba(200,16,46,0) 40%, rgba(200,16,46,0.14) 58%, rgba(225,29,72,0.34) 68%, rgba(255,255,255,0.14) 72%, rgba(155,11,34,0.08) 79%, rgba(0,0,0,0) 90%)',
+                  'radial-gradient(circle, rgba(45,212,191,0) 40%, rgba(45,212,191,0.14) 58%, rgba(94,234,212,0.34) 68%, rgba(255,250,240,0.16) 72%, rgba(15,118,110,0.08) 79%, rgba(0,0,0,0) 90%)',
                 animation: 'kagemi-fuse-crimson 7.2s ease-in-out infinite',
               }}
             />
@@ -265,7 +265,7 @@ export const AscendingOmniPlayerLoader = memo(({
               className="kagemi-ripple-layer"
               style={{
                 background:
-                  'radial-gradient(circle, rgba(219,39,119,0) 40%, rgba(219,39,119,0.14) 58%, rgba(236,72,153,0.32) 68%, rgba(255,255,255,0.14) 72%, rgba(157,23,77,0.08) 79%, rgba(0,0,0,0) 90%)',
+                  'radial-gradient(circle, rgba(20,184,166,0) 40%, rgba(20,184,166,0.14) 58%, rgba(45,212,191,0.32) 68%, rgba(243,230,204,0.14) 72%, rgba(17,94,89,0.08) 79%, rgba(0,0,0,0) 90%)',
                 animation: 'kagemi-fuse-rose 7.2s ease-in-out infinite',
               }}
             />
@@ -273,7 +273,7 @@ export const AscendingOmniPlayerLoader = memo(({
               className="kagemi-ripple-layer"
               style={{
                 background:
-                  'radial-gradient(circle, rgba(147,51,234,0) 40%, rgba(147,51,234,0.14) 58%, rgba(168,85,247,0.36) 68%, rgba(255,255,255,0.14) 72%, rgba(109,40,217,0.08) 79%, rgba(0,0,0,0) 90%)',
+                  'radial-gradient(circle, rgba(110,231,183,0) 40%, rgba(110,231,183,0.12) 58%, rgba(243,230,204,0.28) 68%, rgba(255,250,240,0.14) 72%, rgba(20,184,166,0.08) 79%, rgba(0,0,0,0) 90%)',
                 animation: 'kagemi-fuse-purple 7.2s ease-in-out infinite',
               }}
             />
@@ -292,7 +292,7 @@ export const AscendingOmniPlayerLoader = memo(({
               className="kagemi-ripple-layer"
               style={{
                 background:
-                  'radial-gradient(circle, rgba(200,16,46,0) 42%, rgba(225,29,72,0.22) 68%, rgba(155,11,34,0.06) 78%, rgba(0,0,0,0) 90%)',
+                  'radial-gradient(circle, rgba(45,212,191,0) 42%, rgba(94,234,212,0.2) 68%, rgba(15,118,110,0.06) 78%, rgba(0,0,0,0) 90%)',
                 animation: 'kagemi-fuse-crimson 7.2s ease-in-out infinite',
               }}
             />
@@ -300,7 +300,7 @@ export const AscendingOmniPlayerLoader = memo(({
               className="kagemi-ripple-layer"
               style={{
                 background:
-                  'radial-gradient(circle, rgba(219,39,119,0) 42%, rgba(236,72,153,0.2) 68%, rgba(157,23,77,0.06) 78%, rgba(0,0,0,0) 90%)',
+                  'radial-gradient(circle, rgba(20,184,166,0) 42%, rgba(45,212,191,0.2) 68%, rgba(17,94,89,0.06) 78%, rgba(0,0,0,0) 90%)',
                 animation: 'kagemi-fuse-rose 7.2s ease-in-out infinite',
               }}
             />
@@ -308,7 +308,7 @@ export const AscendingOmniPlayerLoader = memo(({
               className="kagemi-ripple-layer"
               style={{
                 background:
-                  'radial-gradient(circle, rgba(147,51,234,0) 42%, rgba(168,85,247,0.24) 68%, rgba(109,40,217,0.06) 78%, rgba(0,0,0,0) 90%)',
+                  'radial-gradient(circle, rgba(243,230,204,0) 42%, rgba(110,231,183,0.2) 68%, rgba(20,184,166,0.06) 78%, rgba(0,0,0,0) 90%)',
                 animation: 'kagemi-fuse-purple 7.2s ease-in-out infinite',
               }}
             />

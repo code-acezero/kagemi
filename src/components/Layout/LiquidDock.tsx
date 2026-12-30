@@ -317,13 +317,13 @@ export default function LiquidDock({ variant }: LiquidDockProps) {
       )}
       style={{
         backgroundColor: isLight
-          ? 'rgba(248, 248, 250, 0.72)'
-          : 'rgba(20, 20, 24, 0.62)',
-        backdropFilter: 'blur(28px) saturate(1.75)',
-        WebkitBackdropFilter: 'blur(28px) saturate(1.75)',
+          ? 'rgba(248, 248, 250, 0.84)'
+          : 'rgba(18, 18, 22, 0.82)',
+        backdropFilter: 'blur(12px) saturate(1.2)',
+        WebkitBackdropFilter: 'blur(12px) saturate(1.2)',
         boxShadow: isLight
-          ? 'inset 0 1px 0 rgba(255,255,255,0.85), 0 16px 40px -10px rgba(0,0,0,0.18)'
-          : 'inset 0 1px 0 rgba(255,255,255,0.16), 0 20px 50px -10px rgba(0,0,0,0.72)',
+          ? 'inset 0 1px 0 rgba(255,255,255,0.85), 0 14px 32px -10px rgba(0,0,0,0.16)'
+          : 'inset 0 1px 0 rgba(255,255,255,0.14), 0 16px 36px -10px rgba(0,0,0,0.68)',
       }}
     >
       <div

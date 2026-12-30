@@ -435,7 +435,7 @@ export default function LandingClient() {
           className="kagemi-ambient-orb absolute -left-[12%] -top-[18%] h-[68vh] w-[62vw] rounded-full opacity-[0.42] blur-[90px] transform-gpu will-change-transform"
           style={{
             background:
-              'radial-gradient(circle, rgba(200,16,46,0.72) 0%, rgba(127,29,29,0.34) 42%, transparent 72%)',
+              'radial-gradient(circle, rgba(45,212,191,0.52) 0%, rgba(15,118,110,0.28) 42%, transparent 72%)',
             animation: 'kagemi-orb-red 16s ease-in-out infinite',
           }}
         />
@@ -443,7 +443,7 @@ export default function LandingClient() {
           className="kagemi-ambient-orb absolute -right-[10%] -top-[8%] h-[72vh] w-[64vw] rounded-full opacity-[0.4] blur-[96px] transform-gpu will-change-transform"
           style={{
             background:
-              'radial-gradient(circle, rgba(124,58,237,0.68) 0%, rgba(88,28,135,0.34) 44%, transparent 74%)',
+              'radial-gradient(circle, rgba(243,230,204,0.32) 0%, rgba(20,184,166,0.22) 44%, transparent 74%)',
             animation: 'kagemi-orb-purple 19s ease-in-out infinite',
           }}
         />
@@ -1019,7 +1019,7 @@ export default function LandingClient() {
             className="flex flex-col items-center justify-center rounded-[38px] bg-[#121216] px-6 py-16 text-center sm:py-20"
             style={{
               backgroundImage:
-                'radial-gradient(ellipse 56% 70% at 50% 0%, rgba(200,16,46,0.16), rgba(147,51,234,0.08) 46%, transparent 76%)',
+                'radial-gradient(ellipse 56% 70% at 50% 0%, rgba(45,212,191,0.16), rgba(243,230,204,0.08) 46%, transparent 76%)',
             }}
           >
             <h2 className="pb-1.5 text-[36px] font-bold leading-[1.1] tracking-tight text-white sm:text-[52px]">
