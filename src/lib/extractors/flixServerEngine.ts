@@ -249,13 +249,13 @@ async function fetchHindiDramaServers(
     const extracted: Array<{ name: string; url: string }> = [];
     const labelFor = (sUrl: string, idKey: string) => {
       const l = sUrl.toLowerCase();
-      if (l.includes('byse')) return 'Byse (Hindi)';
-      if (l.includes('morencius') || l.includes('vidmoly')) return 'VidMoly (Hindi)';
-      if (l.includes('streamtape')) return 'Streamtape (Hindi)';
-      if (l.includes('mixdrop') || l.includes('mxdrop')) return 'MixDrop (Hindi)';
-      if (l.includes('vidly.pro')) return 'Vidly (Multi-Audio · Manual)';
-      if (l.includes('rpm') || l.includes('bolly')) return 'RPM (Hindi)';
-      return `Server ${idKey} (Hindi)`;
+      if (l.includes('byse')) return 'Byse';
+      if (l.includes('morencius') || l.includes('vidmoly')) return 'VidMoly';
+      if (l.includes('streamtape')) return 'Streamtape';
+      if (l.includes('mixdrop') || l.includes('mxdrop')) return 'MixDrop';
+      if (l.includes('vidly.pro')) return 'Vidly';
+      if (l.includes('rpm') || l.includes('bolly')) return 'RPM';
+      return `Server ${idKey}`;
     };
 
     const sourcesMatch = srvHtml.match(/var\s+sources\s*=\s*(\{[\s\S]*?\});/i);
@@ -280,13 +280,8 @@ async function fetchHindiDramaServers(
       extracted.map(async (srv) => {
         const ex = await extractPlayableFromEmbed(srv.url, targetEpPageUrl);
         for (const d of ex.direct) {
-          const base = srv.name.replace(/\s*\(Hindi\)/i, '');
-          const label =
-            d.audioLangs && d.audioLangs.length > 1
-              ? `${base} Multi-Audio`
-              : d.type === 'm3u8'
-                ? `${base} HLS (Hindi)`
-                : `${base} Direct (Hindi)`;
+          const base = srv.name.replace(/\s*\([^)]*\)/g, '').trim();
+          const label = d.type === 'm3u8' ? `${base} HLS` : `${base} MP4`;
           out.push({
             name: label,
             url: d.url,
