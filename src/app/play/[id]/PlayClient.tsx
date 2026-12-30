@@ -1579,13 +1579,14 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
             </div>
           </div>
 
-          {/* Episodes Sidebar Panel */}
-          <aside
-            className="flex max-h-[540px] flex-col rounded-[28px] p-4 backdrop-blur-xl lg:col-span-4"
-            style={{
-              backgroundColor: `color-mix(in srgb, ${palette.surfaceLow} 72%, transparent)`,
-            }}
-          >
+          {/* Episodes Sidebar Panel (symmetrically matches Player + Toolbox height on desktop) */}
+          <div className="relative z-10 lg:col-span-4">
+            <aside
+              className="flex max-h-[540px] flex-col rounded-[28px] p-4 backdrop-blur-xl lg:absolute lg:inset-0 lg:max-h-none"
+              style={{
+                backgroundColor: `color-mix(in srgb, ${palette.surfaceLow} 72%, transparent)`,
+              }}
+            >
             {/* Pinned Header */}
             <div className="shrink-0 space-y-3 pb-3">
               <div className="flex items-center justify-between gap-2">
@@ -1945,7 +1946,8 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
                 </>
               )}
             </div>
-          </aside>
+            </aside>
+          </div>
         </div>
 
         {/* ── 3. Symmetrical Info & 5-Level Cute Rating Card (z-30 keeps watchlist dropdown above sections below) ── */}
@@ -1966,8 +1968,8 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
               />
             </div>
 
-            <div className="flex min-w-0 flex-1 flex-col items-center justify-between gap-4 text-center md:self-stretch md:items-start md:text-left">
-              <div className="flex flex-col items-center md:items-start">
+            <div className="flex w-full min-w-0 flex-1 flex-col items-center justify-between gap-4 text-center md:self-stretch md:items-start md:text-left">
+              <div className="flex w-full flex-col items-center md:items-start">
                 <div className="mb-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[13px] font-semibold md:justify-start">
                   <span style={{ color: palette.primary }}>
                     {media?.stats?.quality || 'HD'}
@@ -1977,9 +1979,20 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
                   )}
                 </div>
 
-                <h1 className="pb-0.5 text-[24px] sm:text-[30px] font-semibold leading-[1.12] tracking-tight text-white">
-                  {displayTitle}
-                </h1>
+                <div className="flex w-full flex-col items-center gap-2 md:items-start lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+                  <h1 className="pb-0.5 text-[24px] sm:text-[30px] font-semibold leading-[1.12] tracking-tight text-white">
+                    {displayTitle}
+                  </h1>
+                  <div className="hidden lg:ml-auto lg:flex lg:shrink-0">
+                    <KagemiRatingWidget
+                      mediaType={isDonghua ? 'donghua' : 'anime'}
+                      mediaId={String(media.id || rawId)}
+                      title={displayTitle}
+                      poster={posterUrl}
+                      externalScore={media.score || media.rating || media.malScore}
+                    />
+                  </div>
+                </div>
 
                 {(() => {
                   const genreList: string[] = Array.isArray(media?.info?.genres) && media.info.genres.length > 0
@@ -2010,7 +2023,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-3 md:justify-start">
+              <div className="flex w-full flex-wrap items-center justify-end gap-3 md:justify-start">
                 {/* Watchlist Dropdown */}
                 <div ref={listMenuRef} className="relative">
                   <button
@@ -2084,14 +2097,16 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
                   </AnimatePresence>
                 </div>
 
-                {/* Inline 5-Level Cute Mood Rating Bar */}
-                <KagemiRatingWidget
-                  mediaType={isDonghua ? 'donghua' : 'anime'}
-                  mediaId={String(media.id || rawId)}
-                  title={displayTitle}
-                  poster={posterUrl}
-                  externalScore={media.score || media.rating || media.malScore}
-                />
+                {/* Inline 5-Level Cute Mood Rating Bar (mobile/tablet — desktop sits flush right in title row) */}
+                <div className="ml-auto lg:hidden">
+                  <KagemiRatingWidget
+                    mediaType={isDonghua ? 'donghua' : 'anime'}
+                    mediaId={String(media.id || rawId)}
+                    title={displayTitle}
+                    poster={posterUrl}
+                    externalScore={media.score || media.rating || media.malScore}
+                  />
+                </div>
               </div>
             </div>
             </div>
