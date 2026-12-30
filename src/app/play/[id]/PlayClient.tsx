@@ -598,6 +598,10 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
           const ms = Math.max(12, Math.round(performance.now() - start));
           results.push({ serverId: srv.serverId, type: srv.type, ms });
           setServerPings((prev) => ({ ...prev, [srv.serverId]: ms }));
+          // Start immediately on the very first responding server matching user's language preference
+          if (autoPickBest && !userPickedServerRef.current) {
+            setActiveServerId((curr) => curr || srv.serverId);
+          }
         } catch {
           setServerPings((prev) => ({ ...prev, [srv.serverId]: 'error' }));
         } finally {
@@ -605,16 +609,6 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
         }
       })
     );
-
-    if (autoPickBest && results.length > 0 && !userPickedServerRef.current) {
-      const rank = (t: StreamServer['type']) => (t === 'm3u8' ? 0 : t === 'mp4' ? 1 : 2);
-      results.sort((a, b) => {
-        const rDiff = rank(a.type) - rank(b.type);
-        if (rDiff !== 0) return rDiff;
-        return a.ms - b.ms;
-      });
-      setActiveServerId(results[0].serverId);
-    }
   }, []);
 
   useEffect(() => {

@@ -398,21 +398,15 @@ export default function FlixverseWatchClient() {
           const ms = Math.max(24, Math.round(performance.now() - start));
           results.push({ url: srv.url, type: srv.type, ms });
           setServerPings((prev) => ({ ...prev, [srv.url]: ms }));
+          // Start immediately on the very first responding server matching user's language preference
+          if (autoPick && !userSelectedServerRef.current) {
+            setActiveServerUrl((curr) => curr || srv.url);
+          }
         } catch {
           setServerPings((prev) => ({ ...prev, [srv.url]: 'error' }));
         }
       })
     );
-
-    if (autoPick && !userSelectedServerRef.current && results.length > 0) {
-      const rank = (t: DramaServer['type']) => (t === 'hls' ? 0 : t === 'mp4' ? 1 : 2);
-      results.sort((a, b) => {
-        const rDiff = rank(a.type) - rank(b.type);
-        if (rDiff !== 0) return rDiff;
-        return a.ms - b.ms;
-      });
-      setActiveServerUrl(results[0].url);
-    }
   }, []);
 
   useEffect(() => {
