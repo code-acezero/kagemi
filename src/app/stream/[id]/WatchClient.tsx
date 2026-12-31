@@ -54,9 +54,9 @@ function writePlayedMap(slug: string, map: Record<string, number>) {
 function cleanServerName(raw?: string, idx = 0): string {
   const s = (raw || `Server ${idx + 1}`)
     .replace(/^Hindi\s+Drama\s+HD/i, 'Hindi HD')
-    .replace(/\s*\(iframe\)\s*/gi, '')
-    .replace(/\s*\(embed\)\s*/gi, '')
-    .replace(/\s*\(hls\)\s*/gi, '')
+    .replace(/^MoviesBazar\s+/i, 'Mirror ')
+    .replace(/\s*\((?:iframe|embed|hls|hindi|dub|sub|multi[^)]*)\)\s*/gi, '')
+    .replace(/\s+Direct\b/gi, '')
     .trim();
   return s || `Server ${idx + 1}`;
 }
@@ -808,7 +808,7 @@ export default function FlixverseWatchClient() {
 
             {/* Unified Toolbox + Audio + Server Bar */}
             <div
-              className="relative z-30 rounded-[26px] p-3.5 backdrop-blur-xl space-y-3"
+              className="relative z-30 rounded-[24px] p-3 space-y-2.5 sm:rounded-[26px] sm:p-3.5 sm:space-y-3 sm:backdrop-blur-xl"
               style={{
                 backgroundColor: `color-mix(in srgb, ${palette.surfaceLow} 72%, transparent)`,
               }}
@@ -1128,7 +1128,7 @@ export default function FlixverseWatchClient() {
           {!isMovie && (
             <div className="relative z-10 lg:col-span-4">
               <aside
-                className="flex max-h-[540px] flex-col rounded-[28px] p-4 backdrop-blur-xl lg:absolute lg:inset-0 lg:max-h-none"
+                className="flex max-h-[540px] flex-col rounded-[24px] p-3.5 sm:rounded-[28px] sm:p-4 sm:backdrop-blur-xl lg:absolute lg:inset-0 lg:max-h-none"
                 style={{
                   backgroundColor: `color-mix(in srgb, ${palette.surfaceLow} 72%, transparent)`,
                 }}
@@ -1314,7 +1314,7 @@ export default function FlixverseWatchClient() {
         {/* ── 2. Symmetrical Info & 5-Level Rating Card ── */}
         {drama && (
           <section
-            className="relative z-30 flex flex-col gap-6 rounded-[32px] p-5 backdrop-blur-xl sm:p-7"
+            className="relative z-30 flex flex-col gap-5 rounded-[26px] p-4 sm:gap-6 sm:rounded-[32px] sm:p-7 sm:backdrop-blur-xl"
             style={{
               backgroundColor: `color-mix(in srgb, ${palette.surfaceLow} 68%, transparent)`,
             }}

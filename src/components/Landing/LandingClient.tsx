@@ -432,26 +432,26 @@ export default function LandingClient() {
         className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
       >
         <div
-          className="kagemi-ambient-orb absolute -left-[12%] -top-[18%] h-[68vh] w-[62vw] rounded-full opacity-[0.42] blur-[90px] transform-gpu will-change-transform"
+          className="kagemi-ambient-orb absolute -left-[16%] -top-[20%] h-[78vh] w-[72vw] rounded-full opacity-[0.44] transform-gpu will-change-transform"
           style={{
             background:
-              'radial-gradient(circle, rgba(249,115,22,0.52) 0%, rgba(194,65,12,0.28) 42%, transparent 72%)',
+              'radial-gradient(circle, rgba(249,115,22,0.52) 0%, rgba(194,65,12,0.22) 38%, rgba(9,9,11,0) 70%)',
             animation: 'kagemi-orb-red 16s ease-in-out infinite',
           }}
         />
         <div
-          className="kagemi-ambient-orb absolute -right-[10%] -top-[8%] h-[72vh] w-[64vw] rounded-full opacity-[0.4] blur-[96px] transform-gpu will-change-transform"
+          className="kagemi-ambient-orb absolute -right-[14%] -top-[10%] h-[80vh] w-[72vw] rounded-full opacity-[0.38] transform-gpu will-change-transform"
           style={{
             background:
-              'radial-gradient(circle, rgba(255,255,255,0.22) 0%, rgba(234,88,12,0.18) 44%, transparent 74%)',
+              'radial-gradient(circle, rgba(255,255,255,0.2) 0%, rgba(234,88,12,0.14) 40%, rgba(9,9,11,0) 70%)',
             animation: 'kagemi-orb-purple 19s ease-in-out infinite',
           }}
         />
         <div
-          className="kagemi-ambient-orb absolute bottom-[-22%] left-[18%] h-[58vh] w-[60vw] rounded-full opacity-[0.22] blur-[100px] transform-gpu will-change-transform"
+          className="kagemi-ambient-orb absolute bottom-[-24%] left-[12%] h-[68vh] w-[70vw] rounded-full opacity-[0.24] transform-gpu will-change-transform"
           style={{
             background:
-              'radial-gradient(circle, rgba(155,11,34,0.62) 0%, rgba(109,40,217,0.38) 46%, transparent 74%)',
+              'radial-gradient(circle, rgba(194,65,12,0.42) 0%, rgba(249,115,22,0.16) 40%, rgba(9,9,11,0) 70%)',
             animation: 'kagemi-orb-crimson-low 22s ease-in-out infinite',
           }}
         />
@@ -460,7 +460,7 @@ export default function LandingClient() {
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(ellipse 80% 70% at 50% 45%, rgba(255,255,255,0.035) 0%, rgba(9,9,11,0.22) 60%, rgba(9,9,11,0.65) 100%)',
+              'radial-gradient(ellipse 80% 70% at 50% 45%, rgba(255,255,255,0.03) 0%, rgba(9,9,11,0.24) 60%, rgba(9,9,11,0.68) 100%)',
           }}
         />
       </div>
@@ -608,7 +608,7 @@ export default function LandingClient() {
                   ref={heroTrackRef}
                   onMouseEnter={() => setHeroHovering(true)}
                   onMouseLeave={() => setHeroHovering(false)}
-                  className="relative mt-7 inline-flex flex-wrap items-center justify-center gap-1 rounded-full bg-white/[0.06] p-1.5"
+                  className="relative mt-7 flex w-full max-w-[340px] flex-col items-stretch gap-1.5 rounded-[28px] bg-white/[0.06] p-1.5 sm:inline-flex sm:w-auto sm:max-w-none sm:flex-row sm:items-center sm:justify-center sm:gap-1 sm:rounded-full"
                 >
                   {/* Liquid Pill A (Left lobe: merges at mid, expands left, or splits to KagePlay) */}
                   <motion.span
@@ -655,7 +655,7 @@ export default function LandingClient() {
                   <Link
                     ref={heroLeftBtnRef}
                     href="/kageplay"
-                    className={`relative z-10 ios-tap inline-flex h-12 items-center gap-2.5 rounded-full px-6 text-[15px] transition-colors duration-500 ${
+                    className={`relative z-10 ios-tap inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-full px-6 text-[15px] transition-colors duration-500 sm:w-auto ${
                       sideActive
                         ? 'text-[#09090b] font-bold'
                         : 'text-white/75 font-semibold hover:text-white'
@@ -690,7 +690,7 @@ export default function LandingClient() {
                     ref={heroMidBtnRef}
                     type="button"
                     onClick={handleEnterApp}
-                    className={`relative z-10 ios-tap inline-flex h-12 items-center gap-2 rounded-full px-7 text-[15px] font-bold transition-colors duration-500 cursor-pointer ${
+                    className={`relative z-10 ios-tap inline-flex h-12 w-full items-center justify-center gap-2 rounded-full px-7 text-[15px] font-bold transition-colors duration-500 cursor-pointer sm:w-auto ${
                       midActive
                         ? heroRects
                           ? 'bg-white text-[#09090b] sm:bg-transparent'
@@ -730,7 +730,7 @@ export default function LandingClient() {
                   <Link
                     ref={heroRightBtnRef}
                     href="/explore"
-                    className={`relative z-10 ios-tap inline-flex h-12 items-center gap-2 rounded-full px-5 text-[15px] transition-colors duration-500 ${
+                    className={`relative z-10 ios-tap inline-flex h-12 w-full items-center justify-center gap-2 rounded-full px-5 text-[15px] transition-colors duration-500 sm:w-auto ${
                       sideActive
                         ? 'text-[#09090b] font-bold'
                         : 'text-white/75 font-semibold hover:text-white'

@@ -39,17 +39,22 @@ function setCached(key: string, data: MoviesBazarServer[], ttlSeconds = 1800) {
 
 function formatHostName(url: string, idx: number): string {
   const lower = url.toLowerCase();
-  if (lower.includes('turboembed')) return 'TurboEmbed (Hindi)';
-  if (lower.includes('abyssplayer')) return 'AbyssPlayer (Hindi)';
-  if (lower.includes('vidmoly') || lower.includes('morencius')) return 'VidMoly (Hindi)';
-  if (lower.includes('streamtape')) return 'Streamtape (Hindi)';
-  if (lower.includes('mixdrop') || lower.includes('mxdrop') || lower.includes('mixdroop'))
-    return 'MixDrop (Hindi)';
-  if (lower.includes('ok.ru')) return 'OK.ru (Hindi)';
-  if (lower.includes('filemoon')) return 'FileMoon (Hindi)';
-  if (lower.includes('streamwish')) return 'StreamWish (Hindi)';
-  if (lower.includes('vidsrc')) return 'MoviesBazar VidSrc';
-  return `MoviesBazar ${idx + 1} (Hindi)`;
+  if (lower.includes('rpmplay') || lower.includes('rpmvid') || lower.includes('rpmshare')) return 'RPMPlay';
+  if (lower.includes('turboembed')) return 'TurboEmbed';
+  if (lower.includes('abyssplayer')) return 'Abyss';
+  if (lower.includes('vidmoly') || lower.includes('morencius')) return 'VidMoly';
+  if (lower.includes('streamtape')) return 'Streamtape';
+  if (lower.includes('mixdrop') || lower.includes('mxdrop') || lower.includes('mixdroop')) return 'MixDrop';
+  if (lower.includes('ok.ru')) return 'OK.ru';
+  if (lower.includes('filemoon')) return 'FileMoon';
+  if (lower.includes('streamwish') || lower.includes('wishembed') || lower.includes('sfastwish')) return 'StreamWish';
+  if (lower.includes('dood') || lower.includes('do7go') || lower.includes('d000d')) return 'Dood';
+  if (lower.includes('vidhide') || lower.includes('vidx') || lower.includes('smoothpre')) return 'VidHide';
+  if (lower.includes('lulustream') || lower.includes('luluvdo')) return 'LuluStream';
+  if (lower.includes('vidsrc')) return 'VidSrc';
+  if (lower.includes('vidlink')) return 'VidLink';
+  if (lower.includes('vidly')) return 'Vidly';
+  return `Server ${idx + 1}`;
 }
 
 function extractSlugWords(url: string): string[] {
@@ -206,6 +211,24 @@ export async function resolveMoviesBazarServers(
       trembedUrls.push(raw);
     }
 
+    // Also probe additional trembed=1..3 slots when trid is present (loads ALL multi/Hindi mirrors)
+    const firstTr = trembedUrls.find((u) => /trid=(\d+)/i.test(u));
+    if (firstTr) {
+      const tridMatch = firstTr.match(/trid=(\d+)/i);
+      const trtypeMatch = firstTr.match(/trtype=(\d+)/i);
+      const trid = tridMatch?.[1];
+      const trtype = trtypeMatch?.[1] || (isMovie ? '1' : '2');
+      if (trid) {
+        for (let slot = 0; slot <= 3; slot++) {
+          const candidate = `${MOVIESBAZAR_BASE}/?trembed=${slot}&trid=${trid}&trtype=${trtype}`;
+          if (!seenTr.has(candidate)) {
+            seenTr.add(candidate);
+            trembedUrls.push(candidate);
+          }
+        }
+      }
+    }
+
     if (!trembedUrls.length) {
       setCached(ck, [], 900);
       return [];
@@ -220,7 +243,7 @@ export async function resolveMoviesBazarServers(
     };
 
     await Promise.allSettled(
-      trembedUrls.slice(0, 4).map(async (trUrl, idx) => {
+      trembedUrls.slice(0, 6).map(async (trUrl, idx) => {
         let innerUrl = trUrl;
         if (/moviesbazar\.sx\/\?trembed=/i.test(trUrl)) {
           try {
@@ -246,7 +269,7 @@ export async function resolveMoviesBazarServers(
         const ex = await extractPlayableFromEmbed(innerUrl, playPageUrl);
         for (const d of ex.direct) {
           push({
-            name: `${formatHostName(innerUrl, idx).replace(/\s*\(Hindi\)/i, '')}${d.type === 'm3u8' ? ' HLS' : ' Direct'} (Hindi)`,
+            name: `${formatHostName(innerUrl, idx)} ${d.type === 'm3u8' ? 'HLS' : 'MP4'}`,
             url: d.url,
             type: d.type === 'm3u8' ? 'hls' : 'mp4',
             quality: d.quality,

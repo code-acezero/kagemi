@@ -415,13 +415,15 @@ async function fetchHindiMoviesToServers(
       if (!/^https?:\/\//i.test(src) || seenRaw.has(src)) continue;
       seenRaw.add(src);
 
-      let label = `Hindi Mirror ${i + 1}`;
-      if (src.includes('ok.ru')) label = 'OK.ru (Hindi)';
-      else if (src.includes('pkvideo')) label = 'PKVideo (Hindi)';
-      else if (src.includes('do7go') || src.includes('dood')) label = 'DoodStream (Hindi)';
-      else if (src.includes('mxdrop') || src.includes('mixdrop')) label = 'MixDrop (Hindi)';
-      else if (src.includes('streamtape')) label = 'Streamtape (Hindi)';
-      else if (src.includes('vidmoly') || src.includes('morencius')) label = 'VidMoly (Hindi)';
+      let label = `Mirror ${i + 1}`;
+      if (src.includes('ok.ru')) label = 'OK.ru';
+      else if (src.includes('pkvideo')) label = 'PKVideo';
+      else if (src.includes('do7go') || src.includes('dood')) label = 'Dood';
+      else if (src.includes('mxdrop') || src.includes('mixdrop')) label = 'MixDrop';
+      else if (src.includes('streamtape')) label = 'Streamtape';
+      else if (src.includes('vidmoly') || src.includes('morencius')) label = 'VidMoly';
+      else if (src.includes('rpmplay') || src.includes('rpmvid')) label = 'RPMPlay';
+      else if (src.includes('vidhide')) label = 'VidHide';
       rawEmbeds.push({ name: label, url: src });
     }
 
@@ -435,9 +437,9 @@ async function fetchHindiMoviesToServers(
       rawEmbeds.map(async (srv) => {
         const ex = await extractPlayableFromEmbed(srv.url, detailUrl);
         for (const d of ex.direct) {
-          const base = srv.name.replace(/\s*\(Hindi\)/i, '');
+          const base = srv.name.replace(/\s*\([^)]*\)/g, '').trim();
           out.push({
-            name: `${base}${d.quality ? ` ${d.quality}` : ''}${d.type === 'm3u8' ? ' HLS' : ' Direct'} (Hindi)`,
+            name: `${base} ${d.type === 'm3u8' ? 'HLS' : 'MP4'}`,
             url: d.url,
             type: d.type === 'm3u8' ? 'hls' : 'mp4',
             quality: d.quality,
@@ -519,7 +521,7 @@ export async function resolveFlixBundle(params: {
   const origLang = (params.originalLanguage || '').toLowerCase();
   const isIndianNative = ['hi', 'ta', 'te', 'ml', 'kn', 'bn', 'pa', 'mr'].includes(origLang);
 
-  const cacheKey = `flix_bundle_v8_${id}_s${season}_e${episode}_${isMovie ? 'm' : 'tv'}`;
+  const cacheKey = `flix_bundle_v9_${id}_s${season}_e${episode}_${isMovie ? 'm' : 'tv'}`;
   const cached = bundleCache.get(cacheKey);
   if (cached && Date.now() < cached.expiry) {
     return { ...cached.data, cached: true };

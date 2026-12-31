@@ -891,7 +891,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
           <img
             src={posterUrl}
             alt=""
-            className="h-full w-full scale-110 object-cover object-top blur-[76px] saturate-150"
+            className="hidden sm:block h-full w-full scale-110 object-cover object-top blur-[60px] saturate-125"
           />
           <div
             className="absolute inset-0"
@@ -1167,7 +1167,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
 
             {/* Unified Full Toolbox + Audio + Server Strip */}
             <div
-              className="relative z-30 flex flex-col gap-3.5 rounded-[28px] px-4 py-4 backdrop-blur-xl sm:px-5 sm:py-4.5"
+              className="relative z-30 flex flex-col gap-3 rounded-[24px] px-3.5 py-3.5 sm:gap-3.5 sm:rounded-[28px] sm:px-5 sm:py-4.5 sm:backdrop-blur-xl"
               style={{
                 backgroundColor: `color-mix(in srgb, ${palette.surfaceLow} 76%, transparent)`,
               }}
@@ -1587,7 +1587,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
           {/* Episodes Sidebar Panel (symmetrically matches Player + Toolbox height on desktop) */}
           <div className="relative z-10 lg:col-span-4">
             <aside
-              className="flex max-h-[540px] flex-col rounded-[28px] p-4 backdrop-blur-xl lg:absolute lg:inset-0 lg:max-h-none"
+              className="flex max-h-[540px] flex-col rounded-[24px] p-3.5 sm:rounded-[28px] sm:p-4 sm:backdrop-blur-xl lg:absolute lg:inset-0 lg:max-h-none"
               style={{
                 backgroundColor: `color-mix(in srgb, ${palette.surfaceLow} 72%, transparent)`,
               }}
@@ -1958,7 +1958,7 @@ export default function PlayClient({ initialMedia }: { initialMedia: any }) {
         {/* ── 3. Symmetrical Info & 5-Level Cute Rating Card (z-30 keeps watchlist dropdown above sections below) ── */}
         {media && (
           <section
-            className="relative z-30 flex flex-col gap-6 rounded-[32px] p-5 backdrop-blur-xl sm:p-7"
+            className="relative z-30 flex flex-col gap-5 rounded-[26px] p-4 sm:gap-6 sm:rounded-[32px] sm:p-7 sm:backdrop-blur-xl"
             style={{
               backgroundColor: `color-mix(in srgb, ${palette.surfaceLow} 68%, transparent)`,
             }}
