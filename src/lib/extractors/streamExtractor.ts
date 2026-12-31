@@ -472,7 +472,7 @@ export async function fetchAnimeSaltHindiStream(
     if (!Array.isArray(rawServers) || !rawServers.length) return out;
 
     await Promise.allSettled(
-      rawServers.slice(0, 8).map(async (srv, idx) => {
+      rawServers.slice(0, 10).map(async (srv, idx) => {
         const langStr = String(srv?.lang || 'hindi').toLowerCase();
         const targetBucket =
           langStr.includes('hindi') || langStr.includes('hi')

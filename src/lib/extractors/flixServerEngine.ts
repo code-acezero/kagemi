@@ -521,7 +521,7 @@ export async function resolveFlixBundle(params: {
   const origLang = (params.originalLanguage || '').toLowerCase();
   const isIndianNative = ['hi', 'ta', 'te', 'ml', 'kn', 'bn', 'pa', 'mr'].includes(origLang);
 
-  const cacheKey = `flix_bundle_v9_${id}_s${season}_e${episode}_${isMovie ? 'm' : 'tv'}`;
+  const cacheKey = `flix_bundle_v10_${id}_s${season}_e${episode}_${isMovie ? 'm' : 'tv'}`;
   const cached = bundleCache.get(cacheKey);
   if (cached && Date.now() < cached.expiry) {
     return { ...cached.data, cached: true };

@@ -393,7 +393,7 @@ export async function resolveHdMoviesSources(
 
         // Extract direct MP4/HLS from every Streamtape/MixDrop link (skip dead/deleted files!)
         await Promise.allSettled([
-          ...playableEmbeds.slice(0, 4).map(async (emb) => {
+          ...playableEmbeds.slice(0, 10).map(async (emb) => {
             const ex = await extractPlayableFromEmbed(emb.url, post.url);
             if (ex.direct.length > 0) {
               const best = ex.direct[0];

@@ -211,7 +211,7 @@ export async function resolveMoviesBazarServers(
       trembedUrls.push(raw);
     }
 
-    // Also probe additional trembed=1..3 slots when trid is present (loads ALL multi/Hindi mirrors)
+    // Also probe additional trembed=0..9 slots when trid is present (loads ALL multi/Hindi mirrors)
     const firstTr = trembedUrls.find((u) => /trid=(\d+)/i.test(u));
     if (firstTr) {
       const tridMatch = firstTr.match(/trid=(\d+)/i);
@@ -219,7 +219,7 @@ export async function resolveMoviesBazarServers(
       const trid = tridMatch?.[1];
       const trtype = trtypeMatch?.[1] || (isMovie ? '1' : '2');
       if (trid) {
-        for (let slot = 0; slot <= 3; slot++) {
+        for (let slot = 0; slot <= 9; slot++) {
           const candidate = `${MOVIESBAZAR_BASE}/?trembed=${slot}&trid=${trid}&trtype=${trtype}`;
           if (!seenTr.has(candidate)) {
             seenTr.add(candidate);
@@ -243,7 +243,7 @@ export async function resolveMoviesBazarServers(
     };
 
     await Promise.allSettled(
-      trembedUrls.slice(0, 6).map(async (trUrl, idx) => {
+      trembedUrls.slice(0, 10).map(async (trUrl, idx) => {
         let innerUrl = trUrl;
         if (/moviesbazar\.sx\/\?trembed=/i.test(trUrl)) {
           try {
