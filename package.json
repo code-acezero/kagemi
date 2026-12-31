@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "node --max-old-space-size=8192 ./node_modules/next/dist/bin/next dev",
     "hybrid": "node scripts/start-hybrid.js",
-    "build": "node --max-old-space-size=4096 ./node_modules/next/dist/bin/next build",
+    "build": "node -e \"const r=require('child_process').spawnSync(process.execPath,['--max-old-space-size=4096','./node_modules/next/dist/bin/next','build'],{stdio:'inherit',env:{...process.env,NODE_ENV:'production'}});process.exit(r.status??1)\"",
     "start": "next start",
     "lint": "eslint .",
     "clean": "rm -rf node_modules package-lock.json && npm cache clean --force",
